@@ -9,7 +9,6 @@ use egui_plot::{Line, Plot, PlotPoints, Points};
 pub fn legend_ids() -> (egui::Id, egui::Id) {
     (egui::Id::new("gpu_chart_show_engine"), egui::Id::new("gpu_chart_show_vram"))
 }
-
 fn legend_item(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -92,7 +91,8 @@ pub fn draw_hud_scanner(
         plot_rect.y_range(),
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 212, 255, 140)),
     );
-    let mut tip = vec![(fmt_time(ago), colors::TEXT_PRIMARY)];
+    let mut first_x: Option<f64> = None;
+    let mut tip: Vec<(String, egui::Color32)> = Vec::new();
     for (enabled, pts, color, label) in [
         (show_engine, engine_segments, colors::ACCENT_PURPLE, "GPU Engine"),
         (show_vram, vram_segments, colors::ACCENT_CYAN, "VRAM"),
@@ -101,15 +101,17 @@ pub fn draw_hud_scanner(
             continue;
         }
         let Some(pt) = nearest_in_segments(pts, -ago) else { continue };
+        if first_x.is_none() {
+            first_x = Some(pt[0]);
+        }
         let value = pt[1].clamp(0.0, 100.0);
         let y = plot_rect.bottom() - (value as f32 / 100.0) * plot_rect.height();
         let x = plot_rect.left() + ((pt[0] + span_min) / span_min) as f32 * plot_rect.width();
         painter.circle_filled(egui::pos2(x, y), 4.0, color);
         tip.push((format!("{label}: {value:.1}%"), color));
     }
-    if tip.len() <= 1 {
-        return;
-    }
+    let Some(x) = first_x else { return };
+    tip.insert(0, (fmt_time(-x), colors::TEXT_PRIMARY));
     let (tw, th) = (150.0, tip.len() as f32 * 15.0 + 8.0);
     let x = (pos.x + 14.0)
         .clamp(plot_rect.left() + 4.0, (plot_rect.right() - tw - 4.0).max(plot_rect.left() + 4.0));
@@ -133,7 +135,6 @@ pub fn draw_hud_scanner(
         );
     }
 }
-
 fn nearest_in_segments(segments: &[Vec<[f64; 2]>], x: f64) -> Option<[f64; 2]> {
     segments
         .iter()
@@ -250,7 +251,6 @@ pub fn draw_gpu_plot(
     draw_hud_scanner(ui, frame, span_min, engine_segments, vram_segments, show_engine, show_vram);
     let _ = draw_hud_legend(ui, frame);
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

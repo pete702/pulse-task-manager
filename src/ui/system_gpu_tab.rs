@@ -31,18 +31,23 @@ fn adapters_slot() -> &'static Mutex<Vec<DxgiGpuAdapter>> {
     ADAPTERS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn spawn_adapter_refresh() {
-    let _ = std::thread::Builder::new().name("pulse-dxgi-adapters".into()).spawn(|| loop {
-        let list = crate::platform::dxgi_gpu::query_dxgi_gpus();
-        *adapters_slot().lock().unwrap_or_else(|e| e.into_inner()) = list;
-        std::thread::sleep(std::time::Duration::from_secs(2));
-    });
+fn spawn_adapter_refresh() -> bool {
+    std::thread::Builder::new()
+        .name("pulse-dxgi-adapters".into())
+        .spawn(|| loop {
+            let list = crate::platform::dxgi_gpu::query_dxgi_gpus();
+            *adapters_slot().lock().unwrap_or_else(|e| e.into_inner()) = list;
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        })
+        .is_ok()
 }
 
 /// Latest DXGI adapter limits; refreshed off the UI thread.
 pub fn background_adapters() -> Vec<DxgiGpuAdapter> {
     static START: OnceLock<()> = OnceLock::new();
-    START.get_or_init(spawn_adapter_refresh);
+    if START.get().is_none() && spawn_adapter_refresh() {
+        let _ = START.set(());
+    }
     adapters_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 

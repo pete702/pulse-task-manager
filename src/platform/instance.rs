@@ -72,34 +72,34 @@ pub(crate) fn reacquire_ok(handle: isize, last_error: u32) -> bool {
     handle != 0 && last_error != ERROR_ALREADY_EXISTS
 }
 
-/// Re-acquires the mutex after a cancelled UAC prompt; true when held again.
 #[cfg(target_os = "windows")]
-pub fn reacquire_single_instance_mutex() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
-        use windows_sys::Win32::System::Threading::CreateMutexW;
-        let name: Vec<u16> = "Local\\PulseTaskManagerSingleInstance\0".encode_utf16().collect();
-        #[allow(unsafe_code)]
-        unsafe {
-            SetLastError(0);
-        }
-        #[allow(unsafe_code)]
-        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) } as isize;
-        #[allow(unsafe_code)]
-        let err = unsafe { GetLastError() };
-        if !reacquire_ok(handle, err) {
-            close_mutex_handle(handle);
-            return false;
-        }
-        INSTANCE_MUTEX_HANDLE.store(handle, Ordering::SeqCst);
-        true
+enum Reacquire {
+    Held,
+    OtherOwner,
+    Failed,
+}
+
+/// Re-acquires the mutex after a cancelled UAC prompt.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn reacquire_status() -> Reacquire {
+    use windows_sys::Win32::Foundation::{GetLastError, SetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "Local\\PulseTaskManagerSingleInstance\0".encode_utf16().collect();
+    unsafe {
+        SetLastError(0);
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        INSTANCE_MUTEX_HANDLE.store(1, Ordering::SeqCst);
-        true
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) } as isize;
+    let err = unsafe { GetLastError() };
+    if handle == 0 {
+        return Reacquire::Failed;
     }
+    if !reacquire_ok(handle, err) {
+        close_mutex_handle(handle);
+        return Reacquire::OtherOwner;
+    }
+    INSTANCE_MUTEX_HANDLE.store(handle, Ordering::SeqCst);
+    Reacquire::Held
 }
 
 /// Failed elevated relaunch without ownership: drop any stale handle and mark failure.
@@ -132,12 +132,17 @@ pub fn restart_as_admin(portable: bool) -> bool {
         let exe = match std::env::current_exe() {
             Ok(p) => p,
             Err(_) => {
-                if !reacquire_single_instance_mutex() {
-                    admin_restart_teardown();
-                    // Another instance owns the mutex; close this one to avoid two live processes.
-                    return true;
-                }
-                return false;
+                return match reacquire_status() {
+                    Reacquire::Held => false,
+                    Reacquire::OtherOwner => {
+                        admin_restart_teardown();
+                        true
+                    }
+                    Reacquire::Failed => {
+                        admin_restart_teardown();
+                        false
+                    }
+                };
             }
         };
         let file: Vec<u16> =
@@ -152,12 +157,17 @@ pub fn restart_as_admin(portable: bool) -> bool {
         if shell_execute_succeeded(code) {
             true
         } else {
-            if !reacquire_single_instance_mutex() {
-                admin_restart_teardown();
-                // Another instance owns the mutex; close this one to avoid two live processes.
-                return true;
+            match reacquire_status() {
+                Reacquire::Held => false,
+                Reacquire::OtherOwner => {
+                    admin_restart_teardown();
+                    true
+                }
+                Reacquire::Failed => {
+                    admin_restart_teardown();
+                    false
+                }
             }
-            false
         }
     }
     #[cfg(not(target_os = "windows"))]

@@ -221,13 +221,16 @@ pub fn save_hotkey_enabled(enabled: bool) {
 }
 pub fn save_if_due(s: &PersistedState) -> bool {
     let Some(path) = state_path() else { return true };
+    WRITE_PENDING.fetch_add(1, Ordering::Relaxed);
     match save_sender().try_send((path, persist_codec::serialize(s))) {
         Ok(()) => {
-            WRITE_PENDING.fetch_add(1, Ordering::Relaxed);
             clear_staged_state();
             true
         }
-        Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => false,
+        Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) => {
+            WRITE_PENDING.fetch_sub(1, Ordering::Relaxed);
+            false
+        }
     }
 }
 pub fn config_write_failed() -> bool {

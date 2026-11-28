@@ -183,7 +183,7 @@ pub fn render_gpu_table(
                     sort_header(ui, "SHARED", COL_SHARED, sort, asc);
                     sort_header(ui, "PAGED (est)", COL_PAGED, sort, asc);
                     ui.label(egui::RichText::new("FLAGS / AI").size(10.5));
-                    ui.label("");
+                    ui.allocate_space(egui::vec2(ui.available_width().max(1.0), 1.0));
                     ui.end_row();
                     for r in &rows {
                         let pid_click = pid_pill(ui, r.pid);
