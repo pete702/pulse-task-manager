@@ -72,25 +72,25 @@ pub(crate) fn parse_kv(
             }
         }
         "active_tab" => s.active_tab = clamp_u8(v, 5, i),
-        "group_clones" => s.group_clones = parse_bool(v),
-        "compact_rows" => s.compact_rows = parse_bool(v),
+        "group_clones" => s.group_clones = parse_bool(v, true, i),
+        "compact_rows" => s.compact_rows = parse_bool(v, true, i),
         "sort_col" => s.sort_col = sort_col_from_str(v),
-        "sort_asc" => s.sort_asc = parse_bool(v),
-        "cpu_show_grid" => s.cpu_show_grid = parse_bool(v),
+        "sort_asc" => s.sort_asc = parse_bool(v, false, i),
+        "cpu_show_grid" => s.cpu_show_grid = parse_bool(v, false, i),
         "mem_window_secs" => s.mem_window_secs = clamp_window(v, 60, i),
         "cpu_window_secs" => s.cpu_window_secs = clamp_window(v, 60, i),
         "storage_window_secs" => s.storage_window_secs = clamp_window(v, 300, i) as u64,
         "network_window_secs" => s.network_window_secs = clamp_window(v, 300, i) as u64,
         "network_chart_mode" => s.network_chart_mode = clamp_u8(v, 2, i),
-        "network_probe_enabled" => s.network_probe_enabled = parse_bool(v),
+        "network_probe_enabled" => s.network_probe_enabled = parse_bool(v, true, i),
         "process_quick_filter" => s.process_quick_filter = clamp_u8(v, 3, i),
-        "sidebar_hidden" => s.sidebar_hidden = parse_bool(v),
+        "sidebar_hidden" => s.sidebar_hidden = parse_bool(v, false, i),
         "win_w" => {
             s.win_w = parse_f32(v, 1180.0, crate::core::persist::MIN_WINDOW_WIDTH, 3840.0, i)
         }
         "win_h" => s.win_h = parse_f32(v, 760.0, 560.0, 2160.0, i),
         "cpu_col_widths" => s.cpu_col_widths = parse_col_widths(v, i),
-        "global_hotkey_enabled" => s.global_hotkey_enabled = parse_bool(v),
+        "global_hotkey_enabled" => s.global_hotkey_enabled = parse_bool(v, true, i),
         _ => *i += 1,
     }
 }
@@ -130,8 +130,15 @@ fn parse_f32(v: &str, def: f32, lo: f32, hi: f32, i: &mut u32) -> f32 {
     }
     c
 }
-fn parse_bool(v: &str) -> bool {
-    matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+fn parse_bool(v: &str, default: bool, i: &mut u32) -> bool {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" => true,
+        "0" | "false" | "no" => false,
+        _ => {
+            *i += 1;
+            default
+        }
+    }
 }
 fn sort_col_str(col: CpuSortCol) -> &'static str {
     ["cpu", "name", "pid", "ram", "clones", "delta", "disk_io"][col as usize]
@@ -158,6 +165,20 @@ mod tests {
         let text = serialize(&hidden);
         assert!(text.contains("sidebar_hidden=1"));
         assert!(parse(&text).sidebar_hidden);
+    }
+
+    #[test]
+    fn malformed_boolean_uses_default_and_counts_correction() {
+        let s = parse(
+            "version=1\ngroup_clones=maybe\nsort_asc=oops\nsidebar_hidden=wat\n\
+             network_probe_enabled=nah\n",
+        );
+        assert!(s.group_clones, "default true");
+        assert!(!s.sort_asc, "default false");
+        assert!(!s.sidebar_hidden, "default false");
+        assert!(s.network_probe_enabled, "default true");
+        assert!(!parse("version=1\nglobal_hotkey_enabled=no\n").global_hotkey_enabled);
+        assert!(parse("version=1\nglobal_hotkey_enabled=yes\n").global_hotkey_enabled);
     }
 
     #[test]

@@ -1,8 +1,4 @@
 //! Full-width sortable per-process GPU and VRAM consumer table.
-use std::sync::{Mutex, OnceLock};
-
-use eframe::egui;
-
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
 use crate::modules::cpu::model::RawProcessCpuRow;
@@ -12,6 +8,9 @@ use crate::platform::pdh_gpu::{detect_ai_model_tag, is_vram_spill, GpuTelemetryS
 use crate::theme::{card_frame, colors};
 use crate::ui::primitives::pill_button_colored;
 use colors::ACCENT_CYAN;
+use eframe::egui;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 const MIB: f64 = 1_048_576.0;
 const ACTIVE_LOCAL: u64 = 1024 * 1024;
 const ACTIVE_SHARED: u64 = 16 * 1024 * 1024;
@@ -71,23 +70,29 @@ fn build_rows(
     snap: &GpuTelemetrySnapshot,
     ad: &[DxgiGpuAdapter],
 ) -> Vec<GpuRow> {
-    let mut out = Vec::new();
+    let mut map: HashMap<u32, GpuRow> = HashMap::new();
     for p in ps {
+        let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
+            .unwrap_or_default();
         for t in snap.processes.values().filter(|t| t.pid == p.pid) {
-            out.push(GpuRow {
+            let e = map.entry(p.pid).or_insert_with(|| GpuRow {
                 pid: p.pid,
                 name: p.name.to_string(),
-                gpu: t.gpu_pct,
-                local: if t.local_valid { t.local_bytes } else { 0 },
-                shared: if t.non_local_valid { t.non_local_bytes } else { 0 },
-                paged: t.paged_est_bytes,
-                discrete: discrete_for_luid(t.luid, ad),
-                flag: detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
-                    .unwrap_or_default(),
+                flag: flag.clone(),
+                ..GpuRow::default()
             });
+            e.local = e.local.saturating_add(if t.local_valid { t.local_bytes } else { 0 });
+            e.shared =
+                e.shared.saturating_add(if t.non_local_valid { t.non_local_bytes } else { 0 });
+            e.paged = e.paged.saturating_add(t.paged_est_bytes);
+            e.discrete |= discrete_for_luid(t.luid, ad);
+            e.gpu = match (e.gpu, t.gpu_pct) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
         }
     }
-    out
+    map.into_values().collect()
 }
 fn flags_for(r: &GpuRow) -> String {
     let mut out = String::new();
@@ -156,15 +161,14 @@ pub fn render_gpu_table(
     cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
-    let st = table_ui().lock().unwrap_or_else(|e| e.into_inner());
-    let (sort, asc, active_only, search) = (st.sort, st.asc, st.active_only, st.search.clone());
+    let (sort, asc, active_only, search) = {
+        let st = table_ui().lock().unwrap_or_else(|e| e.into_inner());
+        (st.sort, st.asc, st.active_only, st.search.clone())
+    };
     let mut rows = filter_rows(build_rows(processes, snap, adapters), active_only, &search);
     sort_rows(&mut rows, sort, asc);
     card_frame().show(ui, |ui| {
-        ui.label(
-            egui::RichText::new("PROCESS GPU & VRAM CONSUMERS")
-                .font(egui::FontId::proportional(12.0)),
-        );
+        ui.label(egui::RichText::new("PROCESS GPU & VRAM CONSUMERS").size(12.0));
         let height = ui.available_height().max(200.0);
         egui::ScrollArea::vertical().max_height(height).auto_shrink([false, false]).show(
             ui,
@@ -178,13 +182,8 @@ pub fn render_gpu_table(
                     sort_header(ui, "LOCAL VRAM", COL_LOCAL, sort, asc);
                     sort_header(ui, "SHARED", COL_SHARED, sort, asc);
                     sort_header(ui, "PAGED (est)", COL_PAGED, sort, asc);
-                    ui.label(
-                        egui::RichText::new("FLAGS / AI").font(egui::FontId::proportional(10.5)),
-                    );
-                    ui.allocate_exact_size(
-                        egui::vec2(ui.available_width().max(1.0), 1.0),
-                        egui::Sense::hover(),
-                    );
+                    ui.label(egui::RichText::new("FLAGS / AI").size(10.5));
+                    ui.label("");
                     ui.end_row();
                     for r in &rows {
                         let pid_click = pid_pill(ui, r.pid);
@@ -197,6 +196,8 @@ pub fn render_gpu_table(
                         if pid_click || name.clicked() {
                             cpu_state.search_query = r.pid.to_string();
                             cpu_state.selected_pid = Some(r.pid);
+                            cpu_state.selected_start_time = None;
+                            cpu_state.selected_name = None;
                             cpu_state.mark_dirty();
                             cmds.push(AppCommand::SetTab(ActiveTab::Processes));
                             cmds.push(AppCommand::RequestProcessScan);
@@ -238,7 +239,6 @@ pub fn render_gpu_table(
         );
     });
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

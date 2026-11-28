@@ -10,7 +10,7 @@ use crate::ui::primitives::pill_button_colored;
 use crate::ui::system_gpu_tab::system_gpu_chart_hud::{draw_gpu_plot, legend_ids, segments};
 use eframe::egui;
 
-const CAP: usize = 512;
+const CAP: usize = 960;
 const WINDOWS: [ChartWindow; 3] =
     [ChartWindow::OneMin, ChartWindow::FiveMin, ChartWindow::FifteenMin];
 
@@ -55,10 +55,11 @@ pub fn total_gpu_pct(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -
         return None;
     }
     let active = adapters.first().map(|a| a.luid);
-    active
-        .and_then(|luid| snap.engine_pct_by_luid.get(&luid).copied())
-        .or_else(|| snap.engine_pct_by_luid.values().copied().max_by(f32::total_cmp))
-        .map(|v| v.clamp(0.0, 100.0))
+    let value = match active {
+        Some(luid) => snap.engine_pct_by_luid.get(&luid).copied(),
+        None => snap.engine_pct_by_luid.values().copied().max_by(f32::total_cmp),
+    };
+    value.map(|v| v.clamp(0.0, 100.0))
 }
 
 /// Last GPU engine percentages as an Option tail: missing samples stay gaps.

@@ -1,5 +1,8 @@
 # Changelog
 All notable PULSE changes are in this file. Earlier 0.1.x entries are in CHANGELOG_ARCHIVE.md.
+## [0.6.8] - 2026-11-28
+- **core/lifecycle**: staged-cancel persistence, async write settlement with exit retry, worker panic backoff, minimized wake/interval, capacity-only overflow and non-fail-open single instance.
+- **gpu**: fixed table deadlock, LUID merge, 15m CAP, honest engine gaps and selection reset.
 ## [0.6.7] - 2026-11-25
 - **ui/honesty**: 60s sparklines, fixed scales, gap-safe GPU tail, no fake Processes line; bounded charts and Ctrl+K SelectProcess fix.
 ## [0.6.6] - 2026-11-25
@@ -83,10 +86,4 @@ All notable PULSE changes are in this file. Earlier 0.1.x entries are in CHANGEL
 ## [0.5.18] - 2026-11-21
 - **privacy/admin**: status bar ADMIN/USER badge, portable indicator and Restart as Admin with mutex handoff and UAC cancel fallback.
 - **portable mode**: `--portable` or side-by-side `pulse.cfg` keeps config and panic logs in the executable directory.
-## [0.5.17] - 2026-11-20
-- **cpu/pick-window**: armable crosshair picker resolves an external window's root PID and selects its row with a status message.
-- **ui**: persistent repaint feedback while picking; Escape cancels, filter clears on a valid pick.
-## [0.5.16] - 2026-11-20
-- **cpu/collector**: cache formatted CommandLine/User per (pid, start_time) in the bounded FIFO and reuse strings across ticks.
-- **maintainability**: extract pure helpers from cpu table and storage collector for line-count headroom.
 

@@ -39,7 +39,7 @@ pub mod colors {
     /// Muted text: #64748B
     pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x64, 0x74, 0x8B);
 
-    /// Accent cyan: #22D3EE (green nudged by one for lossless alpha round-trips)
+    /// Accent cyan: #21D2EE (green nudged by one for lossless alpha round-trips)
     pub const ACCENT_CYAN: Color32 = Color32::from_rgb(0x21, 0xD2, 0xEE);
     /// Accent amber: #F59E0B
     pub const ACCENT_AMBER: Color32 = Color32::from_rgb(0xF5, 0x9E, 0x0B);

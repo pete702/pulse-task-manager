@@ -42,7 +42,7 @@ pub fn maybe_self_trim(
     last: &mut Instant,
     startup_frames: u32,
     just_minimized: bool,
-    is_minimized: bool,
+    _is_minimized: bool,
 ) {
     let start = STARTUP_INSTANT.get_or_init(Instant::now);
     if !STARTUP_TRIM_DONE.load(Ordering::Relaxed)
@@ -56,12 +56,8 @@ pub fn maybe_self_trim(
     if !should_trigger_self_trim(last.elapsed(), startup_frames, just_minimized) {
         return;
     }
-    if is_minimized {
-        let ok = crate::core::win32::self_trim_working_set();
-        *last = next_last_after_attempt(Instant::now(), ok);
-    } else {
-        *last = Instant::now();
-    }
+    let ok = crate::core::win32::self_trim_working_set();
+    *last = next_last_after_attempt(Instant::now(), ok);
 }
 
 #[cfg(test)]

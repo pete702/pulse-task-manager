@@ -96,6 +96,8 @@ fn execute(
         PaletteAction::SelectProcess(pid) => {
             *active_tab = ActiveTab::Processes;
             crate::core::request_process_scan();
+            cpu_state.quick_filter = crate::modules::cpu::table_state::ProcessQuickFilter::All;
+            cpu_state.set_view_mode(crate::modules::cpu::table_tree::CpuViewMode::Flat);
             cpu_state.search_query.clear();
             cpu_state.selected_pid = Some(pid);
             cpu_state.selected_start_time = None;

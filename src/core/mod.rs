@@ -39,7 +39,7 @@ pub struct SystemSnapshot {
     pub storage: StorageSnapshot,
     /// OS-level network snapshot (adapters, rates, esports grade).
     pub network: NetworkSnapshot,
-    /// GPU telemetry sampled once per epoch by the 1 Hz worker.
+    /// GPU telemetry recorded once per 1 Hz tick; deduped by (uptime, snapshot_id).
     pub gpu: Option<GpuTelemetrySnapshot>,
     /// OS scheduler jitter in milliseconds (how much the 1000ms sleep overshot).
     pub os_scheduler_jitter_ms: u32,
@@ -103,12 +103,9 @@ impl LatestSlot {
         Self::default()
     }
 
-    /// Pushes a snapshot to the FIFO queue and counts an overflow when unread values exist.
+    /// Pushes a snapshot to the FIFO queue; counts an overflow only on capacity eviction.
     pub fn store(&self, value: Arc<SystemSnapshot>) {
         let mut queue = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if !queue.is_empty() {
-            self.overflows.fetch_add(1, Ordering::Relaxed);
-        }
         if let Some(prev) = queue.back_mut() {
             if Arc::strong_count(prev) == 1 {
                 let prev_mut = Arc::make_mut(prev);
@@ -123,6 +120,7 @@ impl LatestSlot {
         }
         if queue.len() >= 960 {
             queue.pop_front();
+            self.overflows.fetch_add(1, Ordering::Relaxed);
         }
         queue.push_back(value);
     }
@@ -161,6 +159,18 @@ pub use worker_loop::request_process_scan;
 #[cfg(test)]
 mod latest_slot_tests {
     use super::*;
+
+    #[test]
+    fn overflow_counts_only_capacity_evictions() {
+        let slot = LatestSlot::new();
+        slot.store(Arc::new(SystemSnapshot::new_with_jitter(1, 1.0, None, None, 0)));
+        slot.store(Arc::new(SystemSnapshot::new_with_jitter(2, 1.0, None, None, 0)));
+        assert_eq!(slot.overflow_count(), 0, "unread values below capacity do not overflow");
+        for i in 3..=961u64 {
+            slot.store(Arc::new(SystemSnapshot::new_with_jitter(i, 1.0, None, None, 0)));
+        }
+        assert_eq!(slot.overflow_count(), 1, "capacity eviction counts once");
+    }
 
     #[test]
     fn trim_cold_buffers_syncs_cpu_process_count() {

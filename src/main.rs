@@ -83,7 +83,7 @@ fn print_help() {
     println!("Usage: pulse_manager [--self-test | --version | --help]");
     println!();
     println!("Options:");
-    println!("  --self-test    Run self-test (headless in CI, GUI locally)");
+    println!("  --self-test    Run self-test (headless in CI, GUI locally; alias --selftest)");
     println!("  --portable     Store config and logs next to the executable");
     println!("  --version, -V  Print version and exit");
     println!("  --help, -h, /? Print this help and exit");
@@ -162,16 +162,18 @@ fn main() -> eframe::Result<()> {
                 | "-V"
                 | "--selftest"
                 | "--self-test"
-                | "--smoke"
                 | "--portable"
         ) || arg1.starts_with("--lang=");
         if arg1.starts_with('-') && !recognized {
             eprintln!("Unknown option: {arg1}. Use --help for usage.");
         }
     }
-    let has_cli_exit_flag = args_skip
-        .iter()
-        .any(|a| matches!(a.as_str(), "--version" | "-V" | "--help" | "-h" | "/?" | "--self-test"));
+    let has_cli_exit_flag = args_skip.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--version" | "-V" | "--help" | "-h" | "/?" | "--self-test" | "--selftest"
+        )
+    });
     if has_cli_exit_flag {
         #[allow(unsafe_code)]
         #[cfg(target_os = "windows")]
@@ -235,13 +237,10 @@ fn main() -> eframe::Result<()> {
     } else {
         let instance_outcome = crate::platform::instance::acquire_single_instance();
         #[cfg(target_os = "windows")]
-        if let crate::platform::instance::AcquireOutcome::AlreadyRunningWoken = instance_outcome {
-            return Ok(());
-        }
-        #[cfg(target_os = "windows")]
         let _instance_guard = match instance_outcome {
             crate::platform::instance::AcquireOutcome::Primary(g) => g,
-            crate::platform::instance::AcquireOutcome::AlreadyRunningWoken => unreachable!(),
+            crate::platform::instance::AcquireOutcome::AlreadyRunning
+            | crate::platform::instance::AcquireOutcome::AlreadyRunningWoken => return Ok(()),
         };
         #[cfg(not(target_os = "windows"))]
         let crate::platform::instance::AcquireOutcome::Primary(_instance_guard) = instance_outcome;

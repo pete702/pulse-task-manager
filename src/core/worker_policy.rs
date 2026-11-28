@@ -16,8 +16,8 @@ pub fn is_tray_hidden() -> bool {
 /// Worker tick interval when UI is visible (1 second).
 pub const WORKER_INTERVAL_VISIBLE: Duration = Duration::from_millis(1000);
 
-/// Worker tick interval when UI is minimized (1 second telemetry).
-pub const WORKER_INTERVAL_MINIMIZED: Duration = Duration::from_millis(1000);
+/// Worker tick interval when UI is minimized (2 second telemetry).
+pub const WORKER_INTERVAL_MINIMIZED: Duration = Duration::from_millis(2000);
 
 pub fn worker_tick_interval(minimized: bool) -> Duration {
     if minimized {
@@ -61,6 +61,14 @@ pub fn should_scan_processes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn minimized_interval_is_slower_than_visible() {
+        assert_eq!(WORKER_INTERVAL_VISIBLE, Duration::from_millis(1000));
+        assert_eq!(WORKER_INTERVAL_MINIMIZED, Duration::from_millis(2000));
+        assert_eq!(worker_tick_interval(false), WORKER_INTERVAL_VISIBLE);
+        assert_eq!(worker_tick_interval(true), WORKER_INTERVAL_MINIMIZED);
+    }
+
     #[test]
     fn tray_hidden_pauses_scan() {
         set_tray_hidden(true);

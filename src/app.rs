@@ -24,7 +24,6 @@ pub struct PulseApp {
     pub(crate) cpu_sub_view: CpuSubView,
     pub(crate) prev_cpu_sub_view: CpuSubView,
     pub(crate) cpu_table_state: CpuTableState,
-    pub(crate) frame_count: u64,
     pub(crate) last_ui_ms: f32,
     pub(crate) memory_history: MemoryHistory,
     pub(crate) cpu_history: CpuHistory,
@@ -66,7 +65,6 @@ impl PulseApp {
             cpu_sub_view: CpuSubView::default(),
             prev_cpu_sub_view: CpuSubView::default(),
             cpu_table_state: CpuTableState::default(),
-            frame_count: 0,
             last_ui_ms: 0.0,
             memory_history: MemoryHistory::new(),
             cpu_history: CpuHistory::new(),
@@ -117,6 +115,7 @@ impl eframe::App for PulseApp {
         crate::app_tray::update(self, ctx);
         let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         self.worker.set_minimized(is_minimized);
+        self.worker.set_paused(self.telemetry_paused);
         let just_minimized = is_minimized && !self.was_minimized;
         self.was_minimized = is_minimized;
         crate::app_trim::maybe_self_trim(
@@ -131,8 +130,6 @@ impl eframe::App for PulseApp {
             return;
         }
         let paused_before = self.telemetry_paused;
-        let hotkey_tab = self.active_tab;
-        let hotkey_paused = self.telemetry_paused;
         if crate::app_tabs::handle_global_hotkeys(
             ctx,
             &mut self.active_tab,
@@ -145,31 +142,22 @@ impl eframe::App for PulseApp {
         ) {
             ctx.request_repaint();
         }
-        if self.active_tab != hotkey_tab {
-            let tab = std::mem::replace(&mut self.active_tab, hotkey_tab);
-            self.apply_command(crate::app_cmd::AppCommand::SetTab(tab));
-        }
-        if self.telemetry_paused != hotkey_paused {
-            self.telemetry_paused = hotkey_paused;
-            self.apply_command(crate::app_cmd::AppCommand::TogglePause);
-        }
         if !paused_before && self.telemetry_paused {
             self.paused_pending_snapshot = None;
         }
         let ingested = self.poll_snapshots();
         if paused_before && !self.telemetry_paused {
             if let Some(pending) = self.paused_pending_snapshot.take() {
-                let last_id = self
-                    .latest_snapshot
-                    .as_ref()
-                    .and_then(|s| s.memory.as_ref())
-                    .map(|m| m.snapshot_id);
+                let latest = self.latest_snapshot.as_ref();
+                let latest_uptime = latest.map(|s| s.uptime_secs);
+                let latest_id = latest.and_then(|s| s.memory.as_ref()).map(|m| m.snapshot_id);
                 let pending_id = pending.memory.as_ref().map(|m| m.snapshot_id);
-                let should_apply = self.latest_snapshot.is_none()
-                    || pending.uptime_secs
-                        > self.latest_snapshot.as_ref().map(|s| s.uptime_secs).unwrap_or(0)
-                    || pending_id != last_id;
-                if should_apply {
+                if crate::app_persist::should_apply_pending(
+                    pending.uptime_secs,
+                    pending_id,
+                    latest_uptime,
+                    latest_id,
+                ) {
                     let _ = self.ingest_snapshot(&pending);
                 }
             }
@@ -179,7 +167,6 @@ impl eframe::App for PulseApp {
             ctx.request_repaint();
         }
         self.worker.set_fast_process_cadence(should_use_fast_process_cadence(self.active_tab));
-        self.worker.set_paused(self.telemetry_paused);
         crate::modules::network::latency_probe::set_fast_probe_mode(
             self.active_tab == crate::app_tabs::ActiveTab::Network && !self.telemetry_paused,
         );
@@ -201,7 +188,6 @@ impl eframe::App for PulseApp {
             self.prev_cpu_sub_view = self.cpu_sub_view;
         }
         let _ = &self.latency_probe;
-        self.frame_count = self.frame_count.wrapping_add(1);
         if let Some(rect) = ctx.input(|i| i.viewport().inner_rect.or(i.viewport().outer_rect)) {
             let size = rect.size();
             if crate::ui::mini_hud::should_persist_window_size(

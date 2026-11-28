@@ -47,12 +47,12 @@ mod tests {
         slot.store(Arc::new(SystemSnapshot::new(20, 2.0, Some(Default::default()))));
         assert_eq!(slot.overflow_count(), 0, "write->read->write cycle has no overflow");
         slot.store(Arc::new(SystemSnapshot::new(30, 3.0, Some(Default::default()))));
-        assert_eq!(slot.overflow_count(), 1, "two consecutive writes without read overflow once");
+        assert_eq!(slot.overflow_count(), 0, "below capacity no snapshot is evicted");
         let taken = slot.take().expect("newest value");
         assert_eq!(taken.uptime_secs, 30);
         assert!(slot.take().is_none(), "take clears the slot");
         slot.store(Arc::new(SystemSnapshot::new(40, 4.0, Some(Default::default()))));
-        assert_eq!(slot.overflow_count(), 1, "take keeps counter; fill after take not overflow");
+        assert_eq!(slot.overflow_count(), 0, "take keeps counter; fill after take not overflow");
     }
     #[test]
     fn test_latest_slot_wins_when_channel_is_full() {
@@ -65,7 +65,7 @@ mod tests {
 
         let newest = Arc::new(SystemSnapshot::new(20, 2.0, Some(Default::default())));
         assert!(matches!(publish(&tx, &slot, newest, &wakeup, false), PublishResult::Full));
-        assert_eq!(slot.overflow_count(), 1);
+        assert_eq!(slot.overflow_count(), 0, "slot keeps both snapshots below capacity");
 
         let stored = slot.get().expect("slot always holds the newest");
         assert_eq!(stored.uptime_secs, 20);

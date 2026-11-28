@@ -177,15 +177,18 @@ impl PulseApp {
         }
         let cur = self.collect_persisted();
         if force {
-            if cur != self.last_saved {
+            if cur != self.last_saved || persist::config_write_failed() {
                 persist::save_now(&cur);
                 self.last_saved = cur;
-                self.dirty_since = None;
-                self.dirty_state_snapshot = None;
             }
+            self.dirty_since = None;
+            self.dirty_state_snapshot = None;
             return;
         }
         if cur == self.last_saved {
+            persist::clear_staged_state();
+            self.dirty_state_snapshot = None;
+            self.dirty_since = None;
             return;
         }
         if self.dirty_state_snapshot.as_ref() != Some(&cur) {
@@ -194,13 +197,33 @@ impl PulseApp {
             self.dirty_since = Some(Instant::now());
             return;
         }
+        if self.dirty_since.is_none() {
+            if persist::write_settled() {
+                if persist::config_write_failed() {
+                    self.dirty_since = Some(Instant::now());
+                } else {
+                    self.last_saved = cur;
+                    self.dirty_state_snapshot = None;
+                }
+            }
+            return;
+        }
         let due = self.dirty_since.is_some_and(|t| t.elapsed() >= Duration::from_millis(500));
         if due && persist::save_if_due(&cur) {
-            self.last_saved = cur;
             self.dirty_since = None;
-            self.dirty_state_snapshot = None;
         }
     }
+}
+
+/// Applies a paused snapshot only when it is strictly newer by id and not older by uptime.
+pub(crate) fn should_apply_pending(
+    pending_uptime: u64,
+    pending_id: Option<u64>,
+    latest_uptime: Option<u64>,
+    latest_id: Option<u64>,
+) -> bool {
+    let Some(latest) = latest_uptime else { return true };
+    pending_uptime >= latest && matches!((pending_id, latest_id), (Some(p), Some(l)) if p > l)
 }
 
 #[cfg(test)]
@@ -241,5 +264,15 @@ mod tests {
             restored_normal_size(Some(egui::vec2(f32::NAN, 10.0))),
             egui::vec2(DEFAULT_WIDTH, DEFAULT_HEIGHT)
         );
+    }
+
+    #[test]
+    fn pending_snapshot_requires_newer_id_and_uptime() {
+        assert!(should_apply_pending(10, Some(2), None, None));
+        assert!(should_apply_pending(10, Some(3), Some(9), Some(2)));
+        assert!(!should_apply_pending(8, Some(3), Some(9), Some(2)));
+        assert!(!should_apply_pending(10, Some(2), Some(9), Some(2)));
+        assert!(!should_apply_pending(10, Some(1), Some(9), Some(2)));
+        assert!(!should_apply_pending(10, Some(3), Some(9), None));
     }
 }

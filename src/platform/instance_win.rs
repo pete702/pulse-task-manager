@@ -35,7 +35,7 @@ pub(crate) fn acquire() -> AcquireOutcome {
     unsafe { SetLastError(0) };
     let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if mutex == 0 {
-        return AcquireOutcome::Primary(SingleInstanceGuard);
+        return AcquireOutcome::AlreadyRunning;
     }
     let err = unsafe { GetLastError() };
     if err != ERROR_ALREADY_EXISTS {
@@ -43,11 +43,18 @@ pub(crate) fn acquire() -> AcquireOutcome {
         return AcquireOutcome::Primary(SingleInstanceGuard);
     }
     unsafe { CloseHandle(mutex) };
-    let woken = wake_existing_pulse_window();
+    let mut woken = false;
+    for _ in 0..5 {
+        woken = wake_existing_pulse_window();
+        if woken {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     if decide_already_exists_outcome(woken) {
         AcquireOutcome::AlreadyRunningWoken
     } else {
-        AcquireOutcome::Primary(SingleInstanceGuard)
+        AcquireOutcome::AlreadyRunning
     }
 }
 

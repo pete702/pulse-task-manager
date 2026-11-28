@@ -68,7 +68,9 @@ pub fn publish(
         }
         Err(mpsc::TrySendError::Full(_)) => {
             DROPPED_SNAPSHOTS.fetch_add(1, Ordering::Relaxed);
-            (wakeup)();
+            if !minimized {
+                (wakeup)();
+            }
             PublishResult::Full
         }
         Err(mpsc::TrySendError::Disconnected(_)) => PublishResult::Disconnected,
@@ -121,4 +123,30 @@ where
     F: FnOnce() + std::panic::UnwindSafe,
 {
     catch_collector_tick(f, counter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn full_publish_respects_minimized_throttle() {
+        let (tx, _rx) = mpsc::sync_channel(1);
+        let slot = LatestSlot::new();
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&count);
+        let wakeup: Wakeup = Arc::new(move || {
+            c.fetch_add(1, Ordering::Relaxed);
+        });
+        let first = Arc::new(SystemSnapshot::new(1, 1.0, None));
+        assert!(matches!(publish(&tx, &slot, first, &wakeup, true), PublishResult::Sent));
+        assert_eq!(count.load(Ordering::Relaxed), 0, "minimized Sent must not wake");
+        let second = Arc::new(SystemSnapshot::new(2, 1.0, None));
+        assert!(matches!(publish(&tx, &slot, second, &wakeup, true), PublishResult::Full));
+        assert_eq!(count.load(Ordering::Relaxed), 0, "minimized Full must not wake");
+        let third = Arc::new(SystemSnapshot::new(3, 1.0, None));
+        assert!(matches!(publish(&tx, &slot, third, &wakeup, false), PublishResult::Full));
+        assert_eq!(count.load(Ordering::Relaxed), 1, "visible Full wakes");
+    }
 }

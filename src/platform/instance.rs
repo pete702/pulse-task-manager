@@ -12,6 +12,8 @@ pub struct SingleInstanceGuard;
 pub enum AcquireOutcome {
     Primary(SingleInstanceGuard),
     #[cfg(target_os = "windows")]
+    AlreadyRunning,
+    #[cfg(target_os = "windows")]
     AlreadyRunningWoken,
 }
 
@@ -132,6 +134,8 @@ pub fn restart_as_admin(portable: bool) -> bool {
             Err(_) => {
                 if !reacquire_single_instance_mutex() {
                     admin_restart_teardown();
+                    // Another instance owns the mutex; close this one to avoid two live processes.
+                    return true;
                 }
                 return false;
             }
@@ -150,6 +154,8 @@ pub fn restart_as_admin(portable: bool) -> bool {
         } else {
             if !reacquire_single_instance_mutex() {
                 admin_restart_teardown();
+                // Another instance owns the mutex; close this one to avoid two live processes.
+                return true;
             }
             false
         }

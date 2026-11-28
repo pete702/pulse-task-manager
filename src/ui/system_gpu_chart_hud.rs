@@ -101,10 +101,11 @@ pub fn draw_hud_scanner(
         if !enabled {
             continue;
         }
-        let Some(pt) = find_nearest_point(pts, -ago, f64::INFINITY) else { continue };
+        let Some(pt) = find_nearest_point(pts, -ago, 0.5) else { continue };
         let value = pt[1].clamp(0.0, 100.0);
         let y = plot_rect.bottom() - (value as f32 / 100.0) * plot_rect.height();
-        painter.circle_filled(egui::pos2(pos.x, y), 4.0, color);
+        let x = plot_rect.left() + ((pt[0] + span_min) / span_min) as f32 * plot_rect.width();
+        painter.circle_filled(egui::pos2(x, y), 4.0, color);
         tip.push((format!("{label}: {value:.1}%"), color));
     }
     if tip.len() <= 1 {

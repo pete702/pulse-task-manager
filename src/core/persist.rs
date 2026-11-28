@@ -3,7 +3,7 @@ use crate::modules::cpu::table_state::CpuSortCol;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -27,9 +27,13 @@ impl SaveWorker {
                 while let Ok((p, s)) = rx.recv() {
                     let failed = write_config_file(&p, &s).is_err();
                     WRITE_FAILED.store(failed, Ordering::Relaxed);
+                    WRITE_PENDING.fetch_sub(1, Ordering::Relaxed);
                 }
             })
             .ok();
+        if handle.is_none() {
+            WRITE_FAILED.store(true, Ordering::Relaxed);
+        }
         Self { tx, handle }
     }
 }
@@ -56,6 +60,7 @@ pub fn join_save_worker() {
 }
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 static WRITE_FAILED: AtomicBool = AtomicBool::new(false);
+static WRITE_PENDING: AtomicU64 = AtomicU64::new(0);
 static PORTABLE_MODE: AtomicBool = AtomicBool::new(false);
 
 /// Pure path rule: portable mode uses `pulse.cfg` beside the executable.
@@ -218,6 +223,7 @@ pub fn save_if_due(s: &PersistedState) -> bool {
     let Some(path) = state_path() else { return true };
     match save_sender().try_send((path, persist_codec::serialize(s))) {
         Ok(()) => {
+            WRITE_PENDING.fetch_add(1, Ordering::Relaxed);
             clear_staged_state();
             true
         }
@@ -227,11 +233,15 @@ pub fn save_if_due(s: &PersistedState) -> bool {
 pub fn config_write_failed() -> bool {
     WRITE_FAILED.load(Ordering::Relaxed)
 }
-#[allow(unused_imports)]
+/// True when every queued asynchronous write has completed.
+pub fn write_settled() -> bool {
+    WRITE_PENDING.load(Ordering::Relaxed) == 0
+}
 pub use crate::core::persist_codec::{
-    active_tab_from_index, active_tab_index, chart_window_from_secs, parse, parse_col_widths,
-    secs_from_chart_window, serialize,
+    active_tab_from_index, active_tab_index, chart_window_from_secs, parse, secs_from_chart_window,
 };
+#[cfg(test)]
+pub use crate::core::persist_codec::{parse_col_widths, serialize};
 
 #[cfg(test)]
 mod portable_tests {
