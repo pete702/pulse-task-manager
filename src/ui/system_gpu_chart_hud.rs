@@ -6,7 +6,6 @@ use crate::ui::chart_kit::find_nearest_point;
 use crate::ui::chart_scale::{lock_time_chart_bounds, x_grid_spacer, PERCENT_Y_GRID};
 use eframe::egui;
 use egui_plot::{Line, Plot, PlotPoints, Points};
-
 pub fn legend_ids() -> (egui::Id, egui::Id) {
     (egui::Id::new("gpu_chart_show_engine"), egui::Id::new("gpu_chart_show_vram"))
 }
@@ -72,8 +71,8 @@ pub fn draw_hud_scanner(
     ui: &egui::Ui,
     plot_rect: egui::Rect,
     span_min: f64,
-    engine_pts: &[[f64; 2]],
-    vram_pts: &[[f64; 2]],
+    engine_segments: &[Vec<[f64; 2]>],
+    vram_segments: &[Vec<[f64; 2]>],
     show_engine: bool,
     show_vram: bool,
 ) {
@@ -95,13 +94,13 @@ pub fn draw_hud_scanner(
     );
     let mut tip = vec![(fmt_time(ago), colors::TEXT_PRIMARY)];
     for (enabled, pts, color, label) in [
-        (show_engine, engine_pts, colors::ACCENT_PURPLE, "GPU Engine"),
-        (show_vram, vram_pts, colors::ACCENT_CYAN, "VRAM"),
+        (show_engine, engine_segments, colors::ACCENT_PURPLE, "GPU Engine"),
+        (show_vram, vram_segments, colors::ACCENT_CYAN, "VRAM"),
     ] {
         if !enabled {
             continue;
         }
-        let Some(pt) = find_nearest_point(pts, -ago, 0.5) else { continue };
+        let Some(pt) = nearest_in_segments(pts, -ago) else { continue };
         let value = pt[1].clamp(0.0, 100.0);
         let y = plot_rect.bottom() - (value as f32 / 100.0) * plot_rect.height();
         let x = plot_rect.left() + ((pt[0] + span_min) / span_min) as f32 * plot_rect.width();
@@ -135,8 +134,11 @@ pub fn draw_hud_scanner(
     }
 }
 
-pub fn flatten(segments: &[Vec<[f64; 2]>]) -> Vec<[f64; 2]> {
-    segments.iter().flat_map(|s| s.iter().copied()).collect()
+fn nearest_in_segments(segments: &[Vec<[f64; 2]>], x: f64) -> Option<[f64; 2]> {
+    segments
+        .iter()
+        .filter_map(|s| find_nearest_point(s, x, 0.5))
+        .min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs()))
 }
 
 /// Splits one Option series into ordered segments; missing samples stay honest gaps.
@@ -245,9 +247,7 @@ pub fn draw_gpu_plot(
     let frame = *response.transform.frame();
     draw_y_axis_hud_labels(ui, frame);
     draw_x_axis_hud_labels(ui, frame, window);
-    let engine = flatten(engine_segments);
-    let vram = flatten(vram_segments);
-    draw_hud_scanner(ui, frame, span_min, &engine, &vram, show_engine, show_vram);
+    draw_hud_scanner(ui, frame, span_min, engine_segments, vram_segments, show_engine, show_vram);
     let _ = draw_hud_legend(ui, frame);
 }
 

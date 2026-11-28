@@ -1,6 +1,5 @@
 //! Live [05] System & GPU dashboard: compact bar + 2-column cockpit + consumers.
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
 
 use eframe::egui;
 
@@ -24,33 +23,27 @@ pub mod system_gpu_table;
 
 pub use system_gpu_chart::gpu_badge;
 
-const REFRESH: Duration = Duration::from_secs(2);
 const UPPER_H: f32 = 265.0;
 const MIB: f64 = 1_048_576.0;
-struct GpuViewCache {
-    last_refresh: Instant,
-    adapters: Vec<DxgiGpuAdapter>,
-}
-static CACHE: OnceLock<Mutex<GpuViewCache>> = OnceLock::new();
+static ADAPTERS: OnceLock<Mutex<Vec<DxgiGpuAdapter>>> = OnceLock::new();
 
-fn cache() -> &'static Mutex<GpuViewCache> {
-    CACHE.get_or_init(|| {
-        Mutex::new(GpuViewCache { last_refresh: Instant::now() - REFRESH, adapters: Vec::new() })
-    })
+fn adapters_slot() -> &'static Mutex<Vec<DxgiGpuAdapter>> {
+    ADAPTERS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn refresh_adapters_if_stale() {
-    let mut guard = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if guard.last_refresh.elapsed() >= REFRESH {
-        guard.adapters = crate::platform::dxgi_gpu::query_dxgi_gpus();
-        guard.last_refresh = Instant::now();
-    }
+fn spawn_adapter_refresh() {
+    let _ = std::thread::Builder::new().name("pulse-dxgi-adapters".into()).spawn(|| loop {
+        let list = crate::platform::dxgi_gpu::query_dxgi_gpus();
+        *adapters_slot().lock().unwrap_or_else(|e| e.into_inner()) = list;
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    });
 }
 
-/// DXGI limits for the ingest-side VRAM percentage, refreshed at most every 2 s.
+/// Latest DXGI adapter limits; refreshed off the UI thread.
 pub fn background_adapters() -> Vec<DxgiGpuAdapter> {
-    refresh_adapters_if_stale();
-    cache().lock().unwrap_or_else(|e| e.into_inner()).adapters.clone()
+    static START: OnceLock<()> = OnceLock::new();
+    START.get_or_init(spawn_adapter_refresh);
+    adapters_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Uppercase `Vendor:Device` PCI identifier, e.g. `PCI 10DE:2882`.

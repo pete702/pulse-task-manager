@@ -2,7 +2,7 @@
 All notable PULSE changes are in this file. Earlier 0.1.x entries are in CHANGELOG_ARCHIVE.md.
 ## [0.6.8] - 2026-11-28
 - **core/lifecycle**: staged-cancel persistence, async write settlement with exit retry, worker panic backoff, minimized wake/interval, capacity-only overflow and non-fail-open single instance.
-- **gpu**: fixed table deadlock, LUID merge, 15m CAP, honest engine gaps and selection reset.
+- **gpu**: fixed table deadlock, LUID merge, 15m CAP, honest gaps, selection reset and background DXGI refresh.
 ## [0.6.7] - 2026-11-25
 - **ui/honesty**: 60s sparklines, fixed scales, gap-safe GPU tail, no fake Processes line; bounded charts and Ctrl+K SelectProcess fix.
 ## [0.6.6] - 2026-11-25
