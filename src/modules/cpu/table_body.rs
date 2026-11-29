@@ -221,9 +221,12 @@ pub fn render_virtualized_table(
     if ui.ctx().input(|i| i.key_pressed(egui::Key::C) && i.modifiers.ctrl)
         && !ui.ctx().wants_keyboard_input()
     {
-        if let Some(item) = rows.iter().find(|r| {
-            state.selected_pid == Some(r.pid) && state.selected_start_time == Some(r.start_time)
-        }) {
+        // Same predicate as the toolbar: a Pick Window selection has no start_time.
+        let selected = rows.iter().find(|r| {
+            state.selected_pid == Some(r.pid)
+                && state.selected_start_time.is_none_or(|st| st == r.start_time)
+        });
+        if let Some(item) = selected {
             ui.ctx().copy_text(copy_summary(item, raw_rows));
         }
     }

@@ -8,6 +8,9 @@ pub enum TrayAction {
 }
 
 #[cfg(target_os = "windows")]
+#[path = "tray_icon.rs"]
+mod tray_icon;
+#[cfg(target_os = "windows")]
 #[path = "tray_win_core.rs"]
 mod tray_win_core;
 #[cfg(target_os = "windows")]

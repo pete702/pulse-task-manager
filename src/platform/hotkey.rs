@@ -38,7 +38,7 @@ pub fn registration_candidates() -> [(u32, u32); 3] {
     [PRIMARY_HOTKEY, FALLBACK_HOTKEY, THIRD_HOTKEY]
 }
 
-static MINI_HUD_TOGGLE_REQUEST: AtomicBool = AtomicBool::new(false);
+static MINI_HUD_TOGGLE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 static MINI_HUD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static GLOBAL_HOTKEY_ENABLED: AtomicBool = AtomicBool::new(true);
 static ACTIVE_CANDIDATE: AtomicUsize = AtomicUsize::new(0);
@@ -74,33 +74,35 @@ pub fn set_tray_hwnd(hwnd: isize) {
     TRAY_HWND_HOTKEY.store(hwnd, Ordering::SeqCst);
 }
 
-/// Posts a rebind request to the tray message thread; no restart required.
+/// Posts a rebind request to the tray message thread; false when it was not delivered.
 #[allow(unsafe_code)]
-pub fn request_rebind() {
+pub fn request_rebind() -> bool {
     #[cfg(target_os = "windows")]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
         let hwnd = TRAY_HWND_HOTKEY.load(Ordering::SeqCst);
-        if hwnd != 0 {
-            unsafe {
-                PostMessageW(
-                    hwnd as windows_sys::Win32::Foundation::HWND,
-                    WM_APP_REBIND_HOTKEY,
-                    0,
-                    0,
-                );
-            }
+        if hwnd == 0 {
+            return false;
         }
+        let posted = unsafe {
+            PostMessageW(hwnd as windows_sys::Win32::Foundation::HWND, WM_APP_REBIND_HOTKEY, 0, 0)
+        };
+        posted != 0
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
     }
 }
 
 #[cfg(any(target_os = "windows", test))]
 pub fn request_mini_hud_toggle() {
-    MINI_HUD_TOGGLE_REQUEST.store(true, Ordering::SeqCst);
+    MINI_HUD_TOGGLE_REQUESTS.fetch_add(1, Ordering::SeqCst);
 }
 
+/// Consumes pending requests; true only for an odd count, so two rapid presses cancel out.
 pub fn take_mini_hud_toggle_request() -> bool {
-    MINI_HUD_TOGGLE_REQUEST.swap(false, Ordering::SeqCst)
+    MINI_HUD_TOGGLE_REQUESTS.swap(0, Ordering::SeqCst) % 2 == 1
 }
 
 pub fn is_mini_hud_active() -> bool {
@@ -197,6 +199,23 @@ mod tests {
         assert_eq!(hotkey_status_label(), "Busy");
         HOTKEY_BUSY.store(false, Ordering::SeqCst);
         ACTIVE_CANDIDATE.store(0, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn toggle_request_counter_keeps_parity() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        while take_mini_hud_toggle_request() {}
+        assert!(!take_mini_hud_toggle_request(), "no pending request");
+        request_mini_hud_toggle();
+        assert!(take_mini_hud_toggle_request(), "single press toggles");
+        request_mini_hud_toggle();
+        request_mini_hud_toggle();
+        assert!(!take_mini_hud_toggle_request(), "two rapid presses cancel out");
+        request_mini_hud_toggle();
+        request_mini_hud_toggle();
+        request_mini_hud_toggle();
+        assert!(take_mini_hud_toggle_request(), "three presses net one toggle");
+        assert!(!take_mini_hud_toggle_request(), "counter is drained");
     }
 
     #[test]

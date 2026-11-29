@@ -5,6 +5,8 @@ use std::time::Duration;
 
 static TRAY_HIDDEN: AtomicBool = AtomicBool::new(false);
 
+/// Marks the window as tray-hidden (used by the Windows tray shell; state is testable anywhere).
+#[cfg(any(target_os = "windows", test))]
 pub fn set_tray_hidden(hidden: bool) {
     TRAY_HIDDEN.store(hidden, Ordering::SeqCst);
 }

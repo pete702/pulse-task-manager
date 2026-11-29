@@ -31,8 +31,10 @@ pub fn render_pick_mode_feedback(ctx: &egui::Context) {
     }
 }
 
-fn select_pid(state: &mut CpuTableState, pid: u32, message: String) {
+/// Cross-tab selection: drop filters/view so the picked PID is always visible on a flat list.
+pub(crate) fn select_pid(state: &mut CpuTableState, pid: u32, message: String) {
     state.set_view_mode(CpuViewMode::Flat);
+    state.quick_filter = crate::modules::cpu::quick_filter::ProcessQuickFilter::All;
     state.search_query.clear();
     state.selected_pid = Some(pid);
     state.selected_start_time = None;

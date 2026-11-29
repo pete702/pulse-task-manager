@@ -1,11 +1,10 @@
 use crate::app::PulseApp;
 use crate::app_cmd::AppCommand;
+#[cfg(target_os = "windows")]
 use crate::core::worker_policy;
 use crate::platform::hotkey;
 use crate::platform::tray;
 pub use crate::platform::tray::set_allow_real_close;
-#[cfg(target_os = "windows")]
-use crate::platform::tray::TrayAction;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -39,19 +38,24 @@ pub fn mark_admin_restart_failed() {
     ADMIN_RESTART_FAILED.store(true, Ordering::SeqCst);
 }
 fn hide_window_to_tray(app: &PulseApp) {
-    #[cfg(target_os = "windows")]
-    let hidden = tray::hide_main_window(app.main_hwnd);
-    #[cfg(not(target_os = "windows"))]
-    let hidden = {
-        let _ = app;
-        false
-    };
-    if !hidden {
-        #[cfg(target_os = "windows")]
-        PENDING_VIEWPORT_HIDE.store(true, Ordering::SeqCst);
+    // Never strand the window: without a live tray icon there is no way back.
+    if tray_icon_failed() {
+        return;
     }
-    worker_policy::set_tray_hidden(true);
-    tray::set_allow_real_close(false);
+    #[cfg(target_os = "windows")]
+    {
+        if !tray::hide_main_window(app.main_hwnd) {
+            // No HWND yet: fall back to the eframe viewport hide on the next frame.
+            PENDING_VIEWPORT_HIDE.store(true, Ordering::SeqCst);
+        }
+        worker_policy::set_tray_hidden(true);
+        tray::set_allow_real_close(false);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // No tray shell on this platform: keep the window and the telemetry cadence intact.
+        let _ = app;
+    }
 }
 
 impl PulseApp {
@@ -127,49 +131,8 @@ pub fn update(app: &mut PulseApp, ctx: &egui::Context) {
         let (guard, _rx) = tray::start_tray(0, ctx.clone());
         app.tray = Some(guard);
     }
-    #[cfg(target_os = "windows")]
-    {
-        let mut actions = Vec::new();
-        if let Some(rx) = &app.tray_rx {
-            while let Ok(a) = rx.try_recv() {
-                actions.push(a);
-            }
-        }
-        for action in actions {
-            match action {
-                TrayAction::Open => {
-                    tray::restore_main_window(app.main_hwnd);
-                    worker_policy::set_tray_hidden(false);
-                    app.worker.request_process_scan();
-                }
-                TrayAction::TogglePause => app.apply_command(AppCommand::TogglePause),
-                TrayAction::Exit => {
-                    tray::set_allow_real_close(true);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
-        }
-    }
-    #[cfg(target_os = "windows")]
-    let global_registered = primary_hotkey_registered(
-        hotkey::is_global_hotkey_enabled(),
-        hotkey::hotkey_status_label(),
-    );
-    #[cfg(not(target_os = "windows"))]
-    let global_registered = false;
-    if hotkey::take_mini_hud_toggle_request()
-        || ctx.input(|i| {
-            local_toggle_pressed(
-                i.focused,
-                i.key_pressed(egui::Key::F9),
-                i.modifiers.ctrl,
-                i.modifiers.shift,
-                global_registered,
-            )
-        })
-    {
-        hotkey::set_mini_hud_active(!hotkey::is_mini_hud_active());
-    }
+    crate::app_tray_input::drain_tray_actions(app, ctx);
+    crate::app_tray_input::handle_mini_hud_hotkey(ctx);
     if ctx.input(|i| i.key_pressed(egui::Key::Q) && i.modifiers.ctrl) {
         tray::set_allow_real_close(true);
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);

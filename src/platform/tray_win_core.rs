@@ -1,3 +1,4 @@
+use super::tray_icon::{full_nid, mark_icon_alive, NotifyIconDataW};
 use super::tray_win_thread::{find_main_hwnd, restore_window_now, tray_thread};
 use super::TrayAction;
 use egui::Context;
@@ -6,24 +7,8 @@ use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-#[repr(C)]
-pub struct NotifyIconDataW {
-    pub(super) cb_size: u32,
-    pub(super) hwnd: isize,
-    pub(super) uid: u32,
-    pub(super) u_flags: u32,
-    pub(super) callback_message: u32,
-    pub(super) h_icon: isize,
-    pub(super) sz_tip: [u16; 128],
-    pub(super) dw_state: u32,
-    pub(super) dw_state_mask: u32,
-    pub(super) sz_info: [u16; 256],
-    pub(super) u_version: u32,
-    pub(super) sz_info_title: [u16; 64],
-    pub(super) dw_info_flags: u32,
-    pub(super) guid_item: [u8; 16],
-    pub(super) h_balloon_icon: isize,
-}
+#[cfg(test)]
+pub(super) use super::tray_icon::encode_tray_tip;
 #[repr(C)]
 pub(super) struct WndClassW {
     pub(super) style: u32,
@@ -98,7 +83,6 @@ extern "system" {
     pub(super) fn PostQuitMessage(code: i32);
     pub(super) fn GetCursorPos(pt: *mut Point) -> i32;
     pub(super) fn SetForegroundWindow(hwnd: isize) -> i32;
-    pub(super) fn LoadIconW(inst: isize, name: *const u16) -> isize;
     pub(super) fn CreatePopupMenu() -> isize;
     pub(super) fn AppendMenuW(menu: isize, flags: u32, id: usize, text: *const u16) -> i32;
     pub(super) fn TrackPopupMenu(
@@ -124,19 +108,6 @@ pub fn allow_real_close() -> bool {
 pub fn set_allow_real_close(v: bool) {
     ALLOW_REAL_CLOSE.store(v, Ordering::SeqCst)
 }
-pub fn encode_tray_tip(text: &str) -> [u16; 128] {
-    let mut out = [0u16; 128];
-    let mut i = 0usize;
-    for c in text.encode_utf16() {
-        if i >= 127 {
-            break;
-        }
-        out[i] = c;
-        i += 1;
-    }
-    out[i] = 0;
-    out
-}
 #[allow(unsafe_code)]
 pub fn hide_main_window(hwnd: isize) -> bool {
     let target = hide_target(hwnd, MAIN_HWND.load(Ordering::SeqCst), find_main_hwnd());
@@ -152,42 +123,58 @@ pub fn hide_main_window(hwnd: isize) -> bool {
 pub fn restore_main_window(hwnd: isize) {
     restore_window_now(hwnd, false);
 }
+
+/// Full-width tray menu drawn on right-click (kept here so the thread stays small).
+#[allow(unsafe_code)]
+pub(super) fn show_tray_menu(hwnd: isize) {
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+    unsafe {
+        let menu = CreatePopupMenu();
+        for (i, label) in ["Open PULSE\0", "Pause / Resume\0", "Exit\0"].iter().enumerate() {
+            AppendMenuW(menu, 0, i + 1, to_wide(label).as_ptr());
+        }
+        let mut pt = Point { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        const TPM_RIGHTBUTTON: u32 = 0x0002;
+        const TPM_BOTTOMALIGN: u32 = 0x0020;
+        TrackPopupMenu(
+            menu,
+            TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            std::ptr::null(),
+        );
+        PostMessageW(hwnd, 0, 0, 0);
+        DestroyMenu(menu);
+    }
+}
+
+/// Keeps the icon alive across Explorer restarts and recomputes the failure badge.
 #[allow(unsafe_code)]
 pub fn update_tray_tooltip(text: &str) {
     let hwnd = TRAY_HWND.load(Ordering::SeqCst);
     if hwnd == 0 {
         return;
     }
-    let nid = NotifyIconDataW {
-        cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
-        hwnd,
-        uid: 1,
-        u_flags: 4,
-        callback_message: 0,
-        h_icon: 0,
-        sz_tip: encode_tray_tip(text),
-        dw_state: 0,
-        dw_state_mask: 0,
-        sz_info: [0; 256],
-        u_version: 0,
-        sz_info_title: [0; 64],
-        dw_info_flags: 0,
-        guid_item: [0; 16],
-        h_balloon_icon: 0,
-    };
+    let nid = full_nid(hwnd, text);
     const NIM_MODIFY: u32 = 1;
     const NIM_ADD: u32 = 0;
-    let modified = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) } != 0;
-    if !modified {
-        let added = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) } != 0;
-        if !added {
-            crate::app_tray::TRAY_ICON_FAILED.store(true, Ordering::SeqCst);
-            if crate::core::worker_policy::is_tray_hidden() {
-                restore_main_window(MAIN_HWND.load(Ordering::SeqCst));
-            }
-        }
+    let modified = mark_icon_alive(unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) } != 0);
+    if modified || mark_icon_alive(unsafe { Shell_NotifyIconW(NIM_ADD, &nid) } != 0) {
+        return;
+    }
+    crate::app_tray::TRAY_ICON_FAILED.store(true, Ordering::SeqCst);
+    if crate::core::worker_policy::is_tray_hidden() {
+        restore_main_window(MAIN_HWND.load(Ordering::SeqCst));
     }
 }
+
+/// Starts the tray thread; a spawn failure is reported, never panicked.
 pub fn start_tray(main_hwnd: isize, ctx: egui::Context) -> (TrayGuard, mpsc::Receiver<TrayAction>) {
     MAIN_HWND.store(main_hwnd, Ordering::SeqCst);
     TRAY_ICON_REMOVED.store(false, Ordering::SeqCst);
@@ -195,24 +182,22 @@ pub fn start_tray(main_hwnd: isize, ctx: egui::Context) -> (TrayGuard, mpsc::Rec
     let _ = TRAY_CTX.set(ctx);
     let (tx, rx) = mpsc::channel();
     let _ = TRAY_TX.set(Mutex::new(Some(tx)));
-    let handle =
-        thread::Builder::new().name("pulse-tray".into()).spawn(tray_thread).expect("spawn tray");
+    let handle = thread::Builder::new().name("pulse-tray".into()).spawn(tray_thread).ok();
     let mut hwnd = 0isize;
-    for _ in 0..50 {
-        hwnd = TRAY_HWND.load(Ordering::SeqCst);
-        if hwnd != 0 {
-            break;
+    if handle.is_some() {
+        // Short wait only: the tray thread creates its window before pumping messages.
+        for _ in 0..20 {
+            hwnd = TRAY_HWND.load(Ordering::SeqCst);
+            if hwnd != 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
         }
-        thread::sleep(Duration::from_millis(10));
     }
-    (
-        TrayGuard {
-            handle: Some(handle),
-            hwnd,
-            _cleanup: crate::platform::suspend::SuspendCleanupGuard,
-        },
-        rx,
-    )
+    if hwnd == 0 {
+        crate::app_tray::TRAY_ICON_FAILED.store(true, Ordering::SeqCst);
+    }
+    (TrayGuard { handle, hwnd, _cleanup: crate::platform::suspend::SuspendCleanupGuard }, rx)
 }
 
 impl Drop for TrayGuard {
@@ -245,25 +230,32 @@ pub(super) fn remove_icon(hwnd: isize) {
     if TRAY_ICON_REMOVED.swap(true, Ordering::SeqCst) {
         return;
     }
-    let nid = NotifyIconDataW {
-        cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
-        hwnd,
-        uid: 1,
-        u_flags: 0,
-        callback_message: 0,
-        h_icon: 0,
-        sz_tip: [0; 128],
-        dw_state: 0,
-        dw_state_mask: 0,
-        sz_info: [0; 256],
-        u_version: 0,
-        sz_info_title: [0; 64],
-        dw_info_flags: 0,
-        guid_item: [0; 16],
-        h_balloon_icon: 0,
-    };
+    let mut nid = full_nid(hwnd, "");
+    // NIM_DELETE only reads hwnd + uid; clear the rest so no stale icon state leaks.
+    nid.u_flags = 0;
+    nid.h_icon = 0;
     const NIM_DELETE: u32 = 2;
     unsafe {
         Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::tray::tray_icon::WM_TRAY;
+
+    #[test]
+    fn hide_target_prefers_non_zero_in_order() {
+        assert_eq!(hide_target(7, 42, 99), 7);
+        assert_eq!(hide_target(0, 42, 99), 42);
+        assert_eq!(hide_target(0, 0, 99), 99);
+        assert_eq!(hide_target(0, 0, 0), 0);
+    }
+
+    #[test]
+    fn tray_icon_uses_the_pulse_callback_message() {
+        assert_eq!(WM_TRAY, 0x400 + 200);
+        assert_eq!(encode_tray_tip("PULSE")[0], b'P' as u16);
     }
 }

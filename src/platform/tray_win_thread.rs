@@ -1,17 +1,17 @@
+use super::tray_icon::{full_nid, NotifyIconDataW, WM_TRAY};
 use super::tray_win_core::{
-    encode_tray_tip, remove_icon, set_allow_real_close, AppendMenuW, CreatePopupMenu,
-    CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW,
-    GetModuleHandleW, LoadIconW, Msg, NotifyIconDataW, Point, PostMessageW, PostQuitMessage,
-    RegisterClassW, SetForegroundWindow, Shell_NotifyIconW, TrackPopupMenu, TranslateMessage,
-    WndClassW, MAIN_HWND, TRAY_CTX, TRAY_HWND, TRAY_TX,
+    remove_icon, set_allow_real_close, show_tray_menu, CreateWindowExW, DefWindowProcW,
+    DispatchMessageW, GetMessageW, GetModuleHandleW, Msg, PostMessageW, PostQuitMessage,
+    RegisterClassW, Shell_NotifyIconW, TranslateMessage, WndClassW, MAIN_HWND, TRAY_CTX, TRAY_HWND,
+    TRAY_TX,
 };
 use super::TrayAction;
 use crate::platform::hotkey;
 use std::sync::atomic::Ordering;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, ShowWindow,
-    SW_RESTORE, SW_SHOW, WM_NULL,
+    BringWindowToTop, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    RegisterWindowMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, WM_NULL,
 };
 const NIM_ADD: u32 = 0;
 fn repaint_tray() {
@@ -19,10 +19,11 @@ fn repaint_tray() {
         ctx.request_repaint();
     }
 }
-/// Adds the tray icon, retries once, and records a persistent failure flag.
+/// Adds the tray icon, retries once, and keeps the failure badge honest.
 fn add_icon_with(notify: impl Fn() -> bool) -> (bool, usize) {
     for attempt in 1..=2 {
         if notify() {
+            crate::app_tray::TRAY_ICON_FAILED.store(false, Ordering::SeqCst);
             return (true, attempt);
         }
     }
@@ -41,6 +42,17 @@ fn send_action(a: TrayAction) {
             }
         }
     }
+}
+/// Explorer broadcasts `TaskbarCreated` after a restart; the icon must be re-added.
+fn taskbar_created_msg() -> u32 {
+    static MSG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MSG.get_or_init(|| {
+        let name: Vec<u16> = "TaskbarCreated\0".encode_utf16().collect();
+        #[allow(unsafe_code)]
+        unsafe {
+            RegisterWindowMessageW(name.as_ptr())
+        }
+    })
 }
 
 /// Enumerates top-level windows WITHOUT an IsWindowVisible filter, so a hidden
@@ -98,11 +110,6 @@ pub(super) fn restore_window_now(hwnd: isize, notify: bool) {
 }
 #[allow(unsafe_code)]
 pub(super) fn tray_thread() {
-    const WM_TRAY: u32 = 0x0400 + 200;
-    const IDI_APPLICATION: usize = 32512;
-    const NIF_MESSAGE: u32 = 1;
-    const NIF_ICON: u32 = 2;
-    const NIF_TIP: u32 = 4;
     unsafe extern "system" fn wnd_proc(
         hwnd: isize,
         msg: u32,
@@ -117,21 +124,31 @@ pub(super) fn tray_thread() {
         const WM_LBUTTONUP: u32 = 0x0202;
         const WM_LBUTTONDBLCLK: u32 = 0x0203;
         const WM_HOTKEY: u32 = hotkey::WM_HOTKEY;
+        let taskbar_created = taskbar_created_msg();
         match msg {
             x if x == WM_TRAY => {
                 let ev = lparam as u32;
                 if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
-                    show_menu(hwnd);
+                    show_tray_menu(hwnd);
                 } else if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK {
                     restore_window_now(MAIN_HWND.load(Ordering::SeqCst), true);
                 }
+                0
+            }
+            x if x != 0 && x == taskbar_created => {
+                // Explorer restarted: restore the FULL icon (message callback + icon + tip).
+                let _ = try_add_icon(&full_nid(hwnd, "PULSE"));
                 0
             }
             WM_COMMAND => {
                 let id = (wparam & 0xFFFF) as u32;
                 match id {
                     1 => restore_window_now(MAIN_HWND.load(Ordering::SeqCst), true),
-                    2 => send_action(TrayAction::TogglePause),
+                    2 => {
+                        send_action(TrayAction::TogglePause);
+                        // Wake a paused eframe UI so Resume is applied immediately.
+                        repaint_tray();
+                    }
                     3 => {
                         set_allow_real_close(true);
                         remove_icon(hwnd);
@@ -177,30 +194,6 @@ pub(super) fn tray_thread() {
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
-    fn show_menu(hwnd: isize) {
-        unsafe {
-            let menu = CreatePopupMenu();
-            for (i, label) in ["Open PULSE\0", "Pause / Resume\0", "Exit\0"].iter().enumerate() {
-                AppendMenuW(menu, 0, i + 1, to_wide(label).as_ptr());
-            }
-            let mut pt = Point { x: 0, y: 0 };
-            GetCursorPos(&mut pt);
-            SetForegroundWindow(hwnd);
-            const TPM_RIGHTBUTTON: u32 = 0x0002;
-            const TPM_BOTTOMALIGN: u32 = 0x0020;
-            TrackPopupMenu(
-                menu,
-                TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
-                pt.x,
-                pt.y,
-                0,
-                hwnd,
-                std::ptr::null(),
-            );
-            PostMessageW(hwnd, 0, 0, 0);
-            DestroyMenu(menu);
-        }
-    }
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
     }
@@ -235,20 +228,15 @@ pub(super) fn tray_thread() {
             hinst,
             std::ptr::null_mut(),
         );
+        if hwnd == 0 {
+            // No host window means no icon and no hotkey target: report and stop.
+            crate::app_tray::TRAY_ICON_FAILED.store(true, Ordering::SeqCst);
+            return;
+        }
         TRAY_HWND.store(hwnd, Ordering::SeqCst);
         hotkey::set_tray_hwnd(hwnd);
         let _hotkey_registered = hotkey::register_global_hotkey(hwnd);
-        let icon = LoadIconW(0, IDI_APPLICATION as *const u16);
-        let icon = if icon == 0 { LoadIconW(hinst, IDI_APPLICATION as *const u16) } else { icon };
-        let mut nid: NotifyIconDataW = std::mem::zeroed();
-        nid.cb_size = std::mem::size_of::<NotifyIconDataW>() as u32;
-        nid.hwnd = hwnd;
-        nid.uid = 1;
-        nid.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-        nid.callback_message = WM_TRAY;
-        nid.h_icon = icon;
-        nid.sz_tip = encode_tray_tip("PULSE");
-        let _added = try_add_icon(&nid);
+        let _added = try_add_icon(&full_nid(hwnd, "PULSE"));
         let mut msg: Msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0, 0, 0) > 0 {
             TranslateMessage(&msg);
@@ -264,11 +252,19 @@ mod tests {
     #[test]
     fn try_add_icon_fail_retry_failed_sets_error_state() {
         use crate::app_tray::{tray_icon_failed, TRAY_ICON_FAILED};
+        use crate::platform::tray::tray_icon::TRAY_FLAG_TEST_LOCK;
+        let _guard = TRAY_FLAG_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         TRAY_ICON_FAILED.store(false, Ordering::SeqCst);
         assert_eq!(add_icon_with(|| false), (false, 2));
         assert!(tray_icon_failed());
         TRAY_ICON_FAILED.store(false, Ordering::SeqCst);
         assert_eq!(add_icon_with(|| true), (true, 1));
-        assert!(!tray_icon_failed());
+        assert!(!tray_icon_failed(), "a successful add clears the badge");
+    }
+    #[test]
+    fn taskbar_created_message_is_stable() {
+        let first = taskbar_created_msg();
+        assert_ne!(first, 0, "RegisterWindowMessageW must return a valid id");
+        assert_eq!(taskbar_created_msg(), first);
     }
 }

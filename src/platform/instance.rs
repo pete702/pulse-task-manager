@@ -72,11 +72,22 @@ pub(crate) fn reacquire_ok(handle: isize, last_error: u32) -> bool {
     handle != 0 && last_error != ERROR_ALREADY_EXISTS
 }
 
+/// Bounded re-acquire attempts for a transient `CreateMutexW` failure.
 #[cfg(target_os = "windows")]
-enum Reacquire {
+const REACQUIRE_ATTEMPTS: u32 = 3;
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reacquire {
     Held,
     OtherOwner,
     Failed,
+}
+
+/// Pure: only a transient failure is retried, and only while attempts remain.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn reacquire_retry_needed(outcome: Reacquire, attempt: u32, attempts: u32) -> bool {
+    matches!(outcome, Reacquire::Failed) && attempt + 1 < attempts
 }
 
 /// Re-acquires the mutex after a cancelled UAC prompt.
@@ -100,6 +111,33 @@ fn reacquire_status() -> Reacquire {
     }
     INSTANCE_MUTEX_HANDLE.store(handle, Ordering::SeqCst);
     Reacquire::Held
+}
+
+/// Bounded 50 ms retry so a transient mutex failure never strands an unowned primary.
+#[cfg(target_os = "windows")]
+fn reacquire_with_retry() -> Reacquire {
+    let mut attempt = 0u32;
+    loop {
+        let outcome = reacquire_status();
+        if !reacquire_retry_needed(outcome, attempt, REACQUIRE_ATTEMPTS) {
+            return outcome;
+        }
+        attempt += 1;
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Fail-closed policy: only `Held` keeps this process alive. Another owner, or a mutex path
+/// that stays dead after the retries, closes the old process so no un-mutexed primary remains.
+#[cfg(target_os = "windows")]
+fn finish_restart(outcome: Reacquire) -> bool {
+    match outcome {
+        Reacquire::Held => false,
+        Reacquire::OtherOwner | Reacquire::Failed => {
+            admin_restart_teardown();
+            true
+        }
+    }
 }
 
 /// Failed elevated relaunch without ownership: drop any stale handle and mark failure.
@@ -131,19 +169,7 @@ pub fn restart_as_admin(portable: bool) -> bool {
         release_single_instance_mutex();
         let exe = match std::env::current_exe() {
             Ok(p) => p,
-            Err(_) => {
-                return match reacquire_status() {
-                    Reacquire::Held => false,
-                    Reacquire::OtherOwner => {
-                        admin_restart_teardown();
-                        true
-                    }
-                    Reacquire::Failed => {
-                        admin_restart_teardown();
-                        false
-                    }
-                };
-            }
+            Err(_) => return finish_restart(reacquire_with_retry()),
         };
         let file: Vec<u16> =
             exe.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
@@ -157,17 +183,7 @@ pub fn restart_as_admin(portable: bool) -> bool {
         if shell_execute_succeeded(code) {
             true
         } else {
-            match reacquire_status() {
-                Reacquire::Held => false,
-                Reacquire::OtherOwner => {
-                    admin_restart_teardown();
-                    true
-                }
-                Reacquire::Failed => {
-                    admin_restart_teardown();
-                    false
-                }
-            }
+            finish_restart(reacquire_with_retry())
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -235,6 +251,15 @@ mod tests {
         assert!(!reacquire_ok(42, 183));
         assert!(!reacquire_ok(0, 0));
         assert!(!reacquire_ok(0, 183));
+    }
+
+    #[test]
+    fn reacquire_retries_only_transient_failure_with_attempts_left() {
+        assert!(reacquire_retry_needed(Reacquire::Failed, 0, 3));
+        assert!(reacquire_retry_needed(Reacquire::Failed, 1, 3));
+        assert!(!reacquire_retry_needed(Reacquire::Failed, 2, 3));
+        assert!(!reacquire_retry_needed(Reacquire::Held, 0, 3));
+        assert!(!reacquire_retry_needed(Reacquire::OtherOwner, 0, 3));
     }
 
     #[test]

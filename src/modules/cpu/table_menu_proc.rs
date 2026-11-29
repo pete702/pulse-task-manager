@@ -13,6 +13,38 @@ fn should_act(suspended: bool, resume: bool) -> bool {
     suspended == resume
 }
 
+/// Honest summary: no-ops are reported as "already ...", never as fresh work.
+fn suspend_summary(
+    resume: bool,
+    total: usize,
+    ok: usize,
+    already: usize,
+    name: &str,
+    last: &str,
+) -> String {
+    let (past, done, blocked) = if resume {
+        ("Resumed", "Already running", "Resume blocked")
+    } else {
+        ("Suspended", "Already suspended", "Suspend blocked")
+    };
+    if total == 1 {
+        if ok == 1 {
+            return if resume { "Process resumed" } else { "Process suspended" }.to_owned();
+        }
+        if already == 1 {
+            return done.to_owned();
+        }
+        return format!("{blocked}: {last}");
+    }
+    if already == 0 {
+        return format!("{past} {ok}/{total} processes in {name}");
+    }
+    if ok == 0 {
+        return format!("{done} ({already})");
+    }
+    format!("{past} {ok}, already {already} of {total} in {name}")
+}
+
 fn spawn_suspend_resume(
     state: &mut CpuTableState,
     targets: Vec<GroupTarget>,
@@ -22,11 +54,11 @@ fn spawn_suspend_resume(
     let total = targets.len();
     state.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
     state.spawn_menu_action(move || {
-        let (mut ok, mut last) = (0, String::new());
+        let (mut ok, mut already, mut last) = (0, 0, String::new());
         for t in targets {
             // Mixed clone groups: only suspend running targets, only resume suspended ones.
             if !should_act(already_suspended(&t), resume) {
-                ok += 1;
+                already += 1;
                 continue;
             }
             let path = t.exe_path.as_deref().unwrap_or("");
@@ -50,20 +82,7 @@ fn spawn_suspend_resume(
             ok += usize::from(r.ok);
             last = if r.ok { last } else { r.message };
         }
-        let m = if total == 1 {
-            if ok == 1 {
-                let done = if resume { "Process resumed" } else { "Process suspended" };
-                done.to_owned()
-            } else if resume {
-                format!("Resume blocked: {last}")
-            } else {
-                format!("Suspend blocked: {last}")
-            }
-        } else if resume {
-            format!("Resumed {ok}/{total} processes in {name}")
-        } else {
-            format!("Suspended {ok}/{total} processes in {name}")
-        };
+        let m = suspend_summary(resume, total, ok, already, &name, &last);
         (m, None, Vec::new())
     });
 }
@@ -78,7 +97,7 @@ pub(crate) fn spawn_resume(state: &mut CpuTableState, targets: Vec<GroupTarget>,
 
 #[cfg(test)]
 mod tests {
-    use super::should_act;
+    use super::{should_act, suspend_summary};
 
     #[test]
     fn mixed_groups_act_only_in_the_wanted_direction() {
@@ -86,5 +105,20 @@ mod tests {
         assert!(!should_act(true, false), "frozen target must not be suspended twice");
         assert!(should_act(true, true), "frozen target must be resumed");
         assert!(!should_act(false, true), "running target must not be resumed");
+    }
+
+    #[test]
+    fn summary_counts_no_ops_as_already() {
+        assert_eq!(suspend_summary(false, 5, 0, 5, "app", ""), "Already suspended (5)");
+        assert_eq!(suspend_summary(true, 5, 0, 5, "app", ""), "Already running (5)");
+        assert_eq!(
+            suspend_summary(false, 5, 2, 3, "app", ""),
+            "Suspended 2, already 3 of 5 in app"
+        );
+        assert_eq!(suspend_summary(true, 5, 2, 3, "app", ""), "Resumed 2, already 3 of 5 in app");
+        assert_eq!(suspend_summary(false, 3, 3, 0, "app", ""), "Suspended 3/3 processes in app");
+        assert_eq!(suspend_summary(true, 1, 0, 1, "app", ""), "Already running");
+        assert_eq!(suspend_summary(false, 1, 1, 0, "app", ""), "Process suspended");
+        assert_eq!(suspend_summary(false, 1, 0, 0, "app", "denied"), "Suspend blocked: denied");
     }
 }

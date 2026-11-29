@@ -181,9 +181,11 @@ pub fn render_services_view(
                         )
                         .clicked()
                         {
-                            cpu_state.search_query = entry.pid.to_string();
-                            cpu_state.selected_pid = Some(entry.pid);
-                            cpu_state.mark_dirty();
+                            crate::modules::cpu::table_tools::select_pid(
+                                cpu_state,
+                                entry.pid,
+                                format!("Service PID {}", entry.pid),
+                            );
                             ui.output_mut(|o| o.copied_text = entry.pid.to_string());
                             cmds.push(AppCommand::SetTab(crate::app_tabs::ActiveTab::Processes));
                             cmds.push(AppCommand::RequestProcessScan);

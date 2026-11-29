@@ -14,14 +14,20 @@ const MAX_CORES: usize = 256;
 #[cfg(target_os = "windows")]
 const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
 
-/// Total active logical processors across all processor groups, clamped to the query buffer.
+/// Total active logical processors across all groups (unclamped, for tests/telemetry).
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-fn active_processor_count() -> usize {
+fn raw_active_processor_count() -> usize {
     let count = unsafe {
         windows_sys::Win32::System::Threading::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)
-    } as usize;
-    count.clamp(1, MAX_CORES)
+    };
+    count as usize
+}
+
+/// Total active logical processors across all processor groups, clamped to the query buffer.
+#[cfg(target_os = "windows")]
+fn active_processor_count() -> usize {
+    raw_active_processor_count().clamp(1, MAX_CORES)
 }
 
 /// Cached CPU brand string (read once at startup).
@@ -241,8 +247,11 @@ mod tests {
     }
     #[cfg(target_os = "windows")]
     #[test]
-    fn all_group_processor_count_is_bounded() {
-        let count = active_processor_count();
-        assert!((1..=MAX_CORES).contains(&count), "count={count}");
+    fn all_group_processor_count_is_positive() {
+        // Assert the UNCLAMPED value: a zero return must not hide behind clamp(1, MAX_CORES).
+        let raw = raw_active_processor_count();
+        assert!(raw > 0, "GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) returned 0");
+        let bounded = active_processor_count();
+        assert!((1..=MAX_CORES).contains(&bounded), "bounded={bounded}");
     }
 }

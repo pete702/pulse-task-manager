@@ -17,6 +17,7 @@ mod app_persist;
 mod app_render;
 mod app_tabs;
 mod app_tray;
+mod app_tray_input;
 mod app_trim;
 mod core;
 mod i18n;

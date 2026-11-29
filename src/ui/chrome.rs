@@ -19,7 +19,7 @@ fn cached_version() -> &'static str {
         .as_str()
 }
 
-static LAST_SELF_RAM_X10: AtomicU32 = AtomicU32::new(426);
+static LAST_SELF_RAM_X10: AtomicU32 = AtomicU32::new(0);
 
 fn cached_self_ram_mb(fresh: Option<f32>) -> Option<f32> {
     if let Some(v) = fresh {
@@ -149,8 +149,12 @@ pub fn render_top_panel(
         let hk_label = format!("HK: {}", hotkey::hotkey_status_label());
         if pill_toggle(ui, &hk_label, &mut hk_on).on_hover_text(hotkey::HOTKEY_TOOLTIP).clicked() {
             hotkey::set_global_hotkey_enabled(hk_on);
-            crate::core::persist::save_hotkey_enabled(hk_on);
-            hotkey::request_rebind();
+            if hotkey::request_rebind() {
+                crate::core::persist::save_hotkey_enabled(hk_on);
+            } else {
+                // No tray message thread: keep the label in sync with the real registration.
+                hotkey::set_global_hotkey_enabled(!hk_on);
+            }
             ui.ctx().request_repaint();
         }
         if pill_button(ui, "Tray").clicked() {
