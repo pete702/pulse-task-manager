@@ -170,6 +170,9 @@ mod tests {
     use super::*;
     use std::time::Duration as StdDuration;
 
+    /// Serializes tests that swap the process-global resolver (the worker is shared).
+    static RESOLVER_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     fn set_resolver(f: Option<fn(u32) -> Option<String>>) {
         *TEST_RESOLVER.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner()) =
             f;
@@ -196,6 +199,7 @@ mod tests {
 
     #[test]
     fn persistent_worker_resolves_successfully() {
+        let _guard = RESOLVER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         fn fake(pid: u32) -> Option<String> {
             if pid == 424_242 {
                 Some("C:\\resolved.exe".to_owned())
@@ -214,6 +218,7 @@ mod tests {
 
     #[test]
     fn failed_lookup_caches_access_denied() {
+        let _guard = RESOLVER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         fn fake(pid: u32) -> Option<String> {
             if pid == 424_243 {
                 None

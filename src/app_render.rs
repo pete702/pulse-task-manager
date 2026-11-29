@@ -81,6 +81,7 @@ pub fn render_central_panel(
                 ui,
                 &snap.storage,
                 raw,
+                s_cpu_scan_id(snap),
                 storage_state,
             );
         }

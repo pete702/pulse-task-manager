@@ -27,7 +27,6 @@ pub struct StorageCollector {
     last_scan_id: u64,
     prev_per_disk: HashMap<u32, (i64, i64, Instant)>,
     last_per_disk_rates: HashMap<u32, (f32, f32)>,
-    force_disk_refresh: bool,
 }
 impl StorageCollector {
     pub fn new() -> Self {
@@ -39,17 +38,15 @@ impl StorageCollector {
             last_scan_id: 0,
             prev_per_disk: HashMap::new(),
             last_per_disk_rates: HashMap::new(),
-            force_disk_refresh: false,
         }
     }
     pub fn collect(&mut self, raw_processes: &[RawProcessCpuRow], scan_id: u64) -> StorageSnapshot {
         prune_per_disk_maps(&mut self.prev_per_disk, &mut self.last_per_disk_rates);
-        let force = self.force_disk_refresh || FORCE_STORAGE_REFRESH.swap(false, Ordering::AcqRel);
+        let force = FORCE_STORAGE_REFRESH.swap(false, Ordering::AcqRel);
         if should_refresh_disk_list(self.tick_counter as u64, self.cached_volumes.is_empty(), force)
         {
             self.disks.refresh_list();
             self.cached_volumes = Arc::from(volumes_from_disks(&self.disks));
-            self.force_disk_refresh = false;
         }
         let (agg_read, agg_write, top) = aggregate_io(raw_processes);
         let all: Vec<(String, Option<u32>)> = self
@@ -102,6 +99,7 @@ impl StorageCollector {
         let top_sum = top.as_ref().map(|t| t.2).unwrap_or(0.0);
         let spike_now = (total as f64) >= IO_SPIKE_THRESHOLD_MB_S
             || (top_sum as f64) >= IO_SPIKE_THRESHOLD_MB_S;
+        let mut recorded = false;
         if is_fresh_scan && spike_now {
             if let Some((pid, name, peak)) = top.clone() {
                 let (r, w) = top_rw(raw_processes, pid);
@@ -114,18 +112,13 @@ impl StorageCollector {
                     timestamp_hms: Arc::from(crate::util::format_timestamp_now()),
                     ticks_ago: 0,
                 });
+                recorded = true;
             }
-        } else {
-            let expired = match self.last_io_spike.as_mut() {
-                Some(spike) => {
-                    spike.ticks_ago = spike.ticks_ago.saturating_add(1);
-                    spike.ticks_ago > 120
-                }
-                None => false,
-            };
-            if expired {
-                self.last_io_spike = None;
-            }
+        }
+        // An aggregate spike without a single top process still ages the stored event,
+        // so `ticks_ago` never freezes on a scan that had no per-process row.
+        if !recorded {
+            age_last_spike(&mut self.last_io_spike);
         }
         let snapshot = StorageSnapshot {
             volumes: Arc::clone(&volumes),
@@ -147,6 +140,20 @@ fn prune_per_disk_maps(
         rates.clear();
     }
 }
+/// Ages a stored spike by one tick; drops it after ~2 minutes (120 ticks at 1 Hz).
+fn age_last_spike(slot: &mut Option<IoSpikeEvent>) {
+    let expired = match slot.as_mut() {
+        Some(spike) => {
+            spike.ticks_ago = spike.ticks_ago.saturating_add(1);
+            spike.ticks_ago > 120
+        }
+        None => false,
+    };
+    if expired {
+        *slot = None;
+    }
+}
+
 fn top_rw(raw: &[RawProcessCpuRow], pid: u32) -> (f32, f32) {
     raw.iter()
         .find(|r| r.pid == pid)
@@ -176,6 +183,18 @@ mod refresh_tests {
         assert!(!should_refresh_disk_list(1, false, false));
         assert!(!should_refresh_disk_list(2, false, false));
         assert!(should_refresh_disk_list(3, false, true));
+    }
+
+    #[test]
+    fn spike_ages_out_and_never_freezes() {
+        let mut slot = Some(IoSpikeEvent { ticks_ago: 119, ..IoSpikeEvent::default() });
+        age_last_spike(&mut slot);
+        assert_eq!(slot.as_ref().map(|s| s.ticks_ago), Some(120), "still within the window");
+        age_last_spike(&mut slot);
+        assert!(slot.is_none(), "expired after 120 ticks");
+        let mut empty: Option<IoSpikeEvent> = None;
+        age_last_spike(&mut empty);
+        assert!(empty.is_none());
     }
 
     #[test]

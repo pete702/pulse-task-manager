@@ -13,7 +13,7 @@ use crate::theme::{card_frame, colors};
 
 const GIB: f64 = 1_073_741_824.0;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ChartMode {
     Traffic,
     Latency,
@@ -196,11 +196,21 @@ fn render_banner(ui: &mut egui::Ui, snap: &NetworkSnapshot) {
     });
 }
 
+/// Probe-derived KPIs are only meaningful while the probe is enabled.
+pub(crate) fn probe_kpis(snap: &NetworkSnapshot) -> (Option<f32>, Option<f32>) {
+    if snap.probe_enabled {
+        (snap.ping_ms, snap.jitter_ms)
+    } else {
+        (None, None)
+    }
+}
+
 fn render_kpis(ui: &mut egui::Ui, snap: &NetworkSnapshot) {
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let ping = snap.ping_ms.map(|p| format!("{p:.0}")).unwrap_or_else(|| "--".to_owned());
-        let jitter = snap.jitter_ms.map(|j| format!("{j:.1}")).unwrap_or_else(|| "--".to_owned());
+        let (ping_ms, jitter_ms) = probe_kpis(snap);
+        let ping = ping_ms.map(|p| format!("{p:.0}")).unwrap_or_else(|| "--".to_owned());
+        let jitter = jitter_ms.map(|j| format!("{j:.1}")).unwrap_or_else(|| "--".to_owned());
         let cells: [(&str, String, egui::Color32); 4] = [
             ("DOWNLOAD (Mbps)", format!("{:.1}", snap.rx_mbps), colors::ACCENT_CYAN),
             ("UPLOAD (Mbps)", format!("{:.1}", snap.tx_mbps), colors::ACCENT_AMBER),

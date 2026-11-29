@@ -37,11 +37,10 @@ pub fn volumes_from_disks(disks: &Disks) -> Vec<DiskVolumeInfo> {
                 d.total_space(),
                 d.available_space(),
             );
-            if let Some((disk, part)) =
+            if let Some((disk, _partition)) =
                 crate::modules::storage::physical_disk::physical_disk_for_mount(&mount)
             {
                 info.physical_disk = Some(disk);
-                info.partition_number = Some(part);
             }
             info
         })

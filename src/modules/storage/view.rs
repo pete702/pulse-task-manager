@@ -103,6 +103,7 @@ pub fn render_storage_tab(
     ui: &mut egui::Ui,
     snap: &StorageSnapshot,
     raw_processes: &[RawProcessCpuRow],
+    scan_id: u64,
     state: &mut StorageViewState,
 ) {
     let mut selected = state.selected_mount.clone();
@@ -172,7 +173,7 @@ pub fn render_storage_tab(
                         state,
                     );
                     ui.add_space(8.0);
-                    render_selection_split(ui, snap, raw_processes, &selected);
+                    render_selection_split(ui, snap, raw_processes, scan_id, &selected);
                 },
             );
         });
@@ -199,7 +200,7 @@ pub fn render_storage_tab(
             ui.add_space(8.0);
             render_volume_cards(ui, &snap.volumes, &mut selected);
             ui.add_space(8.0);
-            render_selection_split(ui, snap, raw_processes, &selected);
+            render_selection_split(ui, snap, raw_processes, scan_id, &selected);
         });
     }
     state.selected_mount = selected;

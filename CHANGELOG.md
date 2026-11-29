@@ -1,5 +1,8 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.13] - 2026-11-29
+- **network**: adapter hotplug refresh, bounded probe queue with generation tokens, NaN latency gaps, DNS flush TTL and probe-off masking.
+- **storage**: low-space absolute threshold gating, spike aging and scan-id keyed consumer cache; segmented LTTB stays within budget.
 ## [0.6.12] - 2026-11-29
 - **gpu**: deadlock-free consumer table, atomic DXGI thread, 1024-point 15m chart, stale-PDH gaps, LUID-scoped VRAM and honest `--` counters.
 ## [0.6.11] - 2026-11-29

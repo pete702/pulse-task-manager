@@ -13,10 +13,10 @@ type AdapterSample = (f64, f32, f32);
 type SeriesCache = (Option<String>, usize, u64, Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>);
 type LatencyCache = (usize, u64, Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>);
 
-fn push_gap_anchored(pts: &mut Vec<[f64; 2]>, x: f64, y: f64) {
+fn push_gap_anchored(pts: &mut Vec<[f64; 2]>, x: f64, y: f64, gap_value: f64) {
     if let Some(&[px, _]) = pts.last() {
         if x - px > 4.5 / 60.0 {
-            pts.extend([[px + 0.01, 0.0], [x - 0.01, 0.0]]);
+            pts.extend([[px + 0.01, gap_value], [x - 0.01, gap_value]]);
         }
     }
     pts.push([x, y]);
@@ -124,8 +124,8 @@ impl NetworkHistory {
         let mut second = Vec::new();
         for s in self.samples.iter().skip(start_idx) {
             let x = -(latest - s.0) / 60.0;
-            push_gap_anchored(&mut first, x, s.1 as f64);
-            push_gap_anchored(&mut second, x, s.2 as f64);
+            push_gap_anchored(&mut first, x, s.1 as f64, 0.0);
+            push_gap_anchored(&mut second, x, s.2 as f64, 0.0);
         }
         if start_idx > 0 && !first.is_empty() && first[0][0] > -window_min {
             let prev = &self.samples[start_idx - 1];
@@ -153,8 +153,8 @@ impl NetworkHistory {
         let mut second = Vec::new();
         for s in series.iter().skip(start_idx) {
             let x = -(latest - s.0) / 60.0;
-            push_gap_anchored(&mut first, x, s.1 as f64);
-            push_gap_anchored(&mut second, x, s.2 as f64);
+            push_gap_anchored(&mut first, x, s.1 as f64, 0.0);
+            push_gap_anchored(&mut second, x, s.2 as f64, 0.0);
         }
         if start_idx > 0 && !first.is_empty() && first[0][0] > -window_min {
             let prev = &series[start_idx - 1];
@@ -181,8 +181,8 @@ impl NetworkHistory {
         let mut second = Vec::new();
         for s in self.samples.iter().skip(start_idx) {
             let x = -(latest - s.0) / 60.0;
-            push_gap_anchored(&mut first, x, s.3.map(|v| v as f64).unwrap_or(f64::NAN));
-            push_gap_anchored(&mut second, x, s.4.map(|v| v as f64).unwrap_or(f64::NAN));
+            push_gap_anchored(&mut first, x, s.3.map(|v| v as f64).unwrap_or(f64::NAN), f64::NAN);
+            push_gap_anchored(&mut second, x, s.4.map(|v| v as f64).unwrap_or(f64::NAN), f64::NAN);
         }
         if start_idx > 0 && !first.is_empty() && first[0][0] > -window_min {
             let prev = &self.samples[start_idx - 1];
@@ -239,6 +239,21 @@ mod tests {
         assert_eq!(all_rx.len(), 5);
         assert_eq!(all_rx[4][1], 10.0);
     }
+    #[test]
+    fn long_latency_gaps_use_nan_not_zero() {
+        let mut h = NetworkHistory::new();
+        h.push(0.0, 1.0, 1.0, Some(20.0), Some(2.0));
+        // 10 s gap: beyond the 4.5 s anchoring threshold.
+        h.push(10.0, 1.0, 1.0, Some(30.0), Some(3.0));
+        let (ping, jitter) = h.latency_series(60);
+        assert!(ping.iter().any(|p| p[1].is_nan()), "latency gaps must be NaN, never 0");
+        assert!(jitter.iter().any(|p| p[1].is_nan()));
+        assert!(ping.iter().all(|p| p[1] != 0.0), "a zero would draw a fake flat line");
+        // Traffic keeps its zero anchors so the area fill stays anchored at the axis.
+        let (rx, _) = h.traffic_series_scoped(None, 60);
+        assert!(rx.iter().any(|p| p[1] == 0.0), "traffic gaps remain 0.0 anchors");
+    }
+
     #[test]
     fn per_adapter_cap_evicts_oldest_only() {
         let mut h = NetworkHistory::new();

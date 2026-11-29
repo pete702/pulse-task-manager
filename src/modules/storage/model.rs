@@ -36,7 +36,6 @@ pub struct DiskVolumeInfo {
     pub used_pct: f32,
     pub is_critical_space: bool,
     pub physical_disk: Option<u32>,
-    pub partition_number: Option<u32>,
     pub read_mb_s: f32,
     pub write_mb_s: f32,
 }
@@ -102,7 +101,6 @@ impl DiskVolumeInfo {
             used_pct,
             is_critical_space,
             physical_disk: None,
-            partition_number: None,
             read_mb_s: 0.0,
             write_mb_s: 0.0,
         }
@@ -145,18 +143,26 @@ pub fn low_space_alert(volumes: &[DiskVolumeInfo]) -> (bool, String) {
     let mut low: Vec<String> = Vec::new();
     let mut critical = false;
     for v in volumes {
+        // An unknown total (0 bytes) must never raise an alarm.
+        if v.total_bytes == 0 {
+            continue;
+        }
         let free_pct = (100.0 - v.used_pct).max(0.0);
         let free_gb = v.available_bytes as f64 / 1_073_741_824.0;
-        let is_low = free_pct < 10.0 || free_gb < 10.0;
+        // Absolute thresholds only apply to volumes large enough to match is_critical_space().
+        let large = v.total_bytes >= 64 * GIB;
+        let abs_low = large && v.available_bytes < 10 * GIB;
+        let is_low = free_pct < 10.0 || abs_low;
         if is_low {
             let letter = v.mount_point.chars().next().unwrap_or('?');
             low.push(format!("{}: ({:.1} GB)", letter, free_gb));
         }
-        if free_pct < 2.0 || free_gb < 2.0 {
+        let abs_critical = large && v.available_bytes < 2 * GIB;
+        if free_pct < 2.0 || abs_critical {
             critical = true;
         }
         let is_system = v.mount_point.to_ascii_uppercase().starts_with("C:");
-        if is_system && (free_pct < 10.0 || free_gb < 10.0) {
+        if is_system && is_low {
             critical = true;
         }
     }
@@ -166,110 +172,6 @@ pub fn low_space_alert(volumes: &[DiskVolumeInfo]) -> (bool, String) {
 }
 
 pub use crate::modules::storage::history::StorageHistory;
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn low_space_alert_summary() {
-        let gb = 1024 * 1024 * 1024u64;
-        let mut v = DiskVolumeInfo::new(
-            std::sync::Arc::from("E:\\"),
-            std::sync::Arc::from("E"),
-            std::sync::Arc::from("NTFS"),
-            DiskMediaKind::Ssd,
-            100 * gb,
-            0,
-        );
-        v.used_pct = 100.0;
-        let (crit, summary) = low_space_alert(&[v]);
-        assert!(crit || !summary.is_empty());
-        assert!(summary.contains("E:"));
-    }
-    #[test]
-    fn badge_mapping() {
-        assert_eq!(DiskMediaKind::Ssd.badge(), "SSD");
-        assert_eq!(DiskMediaKind::Hdd.badge(), "HDD");
-        assert_eq!(DiskMediaKind::Removable.badge(), "USB");
-        assert_eq!(DiskMediaKind::Unknown.badge(), "DISK");
-    }
-    #[test]
-    fn volume_critical_detection() {
-        let gb = GIB;
-        let mk = |m: &str, kind: DiskMediaKind, total: u64, avail: u64| {
-            DiskVolumeInfo::new(Arc::from(m), Arc::from(m), Arc::from("NTFS"), kind, total, avail)
-        };
-        let full = mk("C:", DiskMediaKind::Ssd, 100 * gb, 5 * gb);
-        assert!((full.used_pct - 95.0).abs() < 0.5);
-        assert!(full.is_critical_space);
-        assert!(mk("D:", DiskMediaKind::Hdd, 500 * gb, 10 * gb).is_critical_space);
-        assert!(!mk("E:", DiskMediaKind::Ssd, 500 * gb, 250 * gb).is_critical_space);
-        assert!(!mk("F:", DiskMediaKind::Removable, 8 * gb, 7 * gb).is_critical_space);
-        assert!(is_critical_space(used_pct_for(80 * gb, 9 * gb), 80 * gb, 9 * gb));
-    }
-    #[test]
-    fn group_by_disk_merges_partitions() {
-        let gb = GIB;
-        let mut c = DiskVolumeInfo::new(
-            Arc::from("C:\\"),
-            Arc::from("C"),
-            Arc::from("NTFS"),
-            DiskMediaKind::Ssd,
-            100 * gb,
-            60 * gb,
-        );
-        c.physical_disk = Some(0);
-        c.read_mb_s = 14.2;
-        c.write_mb_s = 3.1;
-        let mut d = DiskVolumeInfo::new(
-            Arc::from("D:\\"),
-            Arc::from("D"),
-            Arc::from("NTFS"),
-            DiskMediaKind::Ssd,
-            200 * gb,
-            100 * gb,
-        );
-        d.physical_disk = Some(0);
-        d.read_mb_s = 14.2;
-        d.write_mb_s = 3.1;
-        let mut h = DiskVolumeInfo::new(
-            Arc::from("H:\\"),
-            Arc::from("H"),
-            Arc::from("NTFS"),
-            DiskMediaKind::Hdd,
-            500 * gb,
-            250 * gb,
-        );
-        h.physical_disk = Some(1);
-        let groups = group_physical_disks(&[c, d, h]);
-        assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].disk_index, Some(0));
-        assert_eq!(groups[0].volumes.len(), 2);
-        assert!((groups[0].read_mb_s - 14.2).abs() < 0.5);
-        assert!((groups[0].write_mb_s - 3.1).abs() < 0.5);
-        assert_eq!(groups[1].disk_index, Some(1));
-    }
-
-    #[test]
-    fn two_partitions_use_disk_rate_once() {
-        let mk = |mount: &str, read: f32, write: f32| {
-            let mut v = DiskVolumeInfo::new(
-                Arc::from(mount),
-                Arc::from(mount),
-                Arc::from("NTFS"),
-                DiskMediaKind::Ssd,
-                GIB,
-                0,
-            );
-            v.physical_disk = Some(7);
-            v.read_mb_s = read;
-            v.write_mb_s = write;
-            v
-        };
-        let groups = group_physical_disks(&[mk("C:\\", 120.0, 40.0), mk("D:\\", 120.0, 40.0)]);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].volumes.len(), 2);
-        assert!((groups[0].read_mb_s - 120.0).abs() < 0.01);
-        assert!((groups[0].write_mb_s - 40.0).abs() < 0.01);
-    }
-}
+#[path = "model_tests.rs"]
+mod tests;

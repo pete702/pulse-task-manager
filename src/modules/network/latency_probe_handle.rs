@@ -17,7 +17,7 @@ type ProbeSnapshot = (
 );
 
 pub struct LatencyProbe {
-    tx: Option<mpsc::Sender<Cmd>>,
+    tx: Option<mpsc::SyncSender<Cmd>>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -36,9 +36,11 @@ impl LatencyProbe {
 
 impl Drop for LatencyProbe {
     fn drop(&mut self) {
+        // Retire the active generation first: a slow worker can no longer accept probes
+        // or record samples for the next handle (per-instance shutdown isolation).
         crate::modules::network::latency_probe::request_probe_shutdown();
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(Cmd::Shutdown);
+            let _ = tx.try_send(Cmd::Shutdown);
             drop(tx);
         }
         if let Some(h) = self.worker.take() {
@@ -88,7 +90,12 @@ pub fn probe_snapshot_with_traffic(traffic_mbps: f32) -> ProbeSnapshot {
     };
     let grade = classify_grade(ping, jitter, loss, enabled, traffic_mbps, samples, failures);
     let dns = dns_flush_state();
-    (ping, jitter, loss, grade, dns)
+    // A disabled probe must never surface stale latency numbers.
+    if enabled {
+        (ping, jitter, loss, grade, dns)
+    } else {
+        (None, None, 0.0, grade, dns)
+    }
 }
 
 pub fn run_flush() {

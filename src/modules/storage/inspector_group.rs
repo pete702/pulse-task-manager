@@ -21,10 +21,20 @@ type CacheKey = (u64, bool, u64);
 type ConsumerCache = (CacheKey, Arc<Vec<Grouped>>);
 static CONSUMER_CACHE: OnceLock<Mutex<ConsumerCache>> = OnceLock::new();
 static LAST_SCAN: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+static LAST_SCAN_ID: OnceLock<Mutex<u64>> = OnceLock::new();
 static FILTER_ON: OnceLock<Mutex<bool>> = OnceLock::new();
 
 fn consumer_cache() -> &'static Mutex<ConsumerCache> {
     CONSUMER_CACHE.get_or_init(|| Mutex::new(((0, false, 0), Arc::new(Vec::new()))))
+}
+
+fn last_scan_id() -> &'static Mutex<u64> {
+    LAST_SCAN_ID.get_or_init(|| Mutex::new(0))
+}
+
+/// Pure: only a genuinely newer process scan refreshes the "last scan" timestamp.
+pub(crate) fn should_mark_scan(previous: u64, current: u64) -> bool {
+    current != 0 && current != previous
 }
 
 pub fn last_scan() -> &'static Mutex<Option<Instant>> {
@@ -77,8 +87,14 @@ pub fn cached_consumers(
         let mut guard = consumer_cache().lock().unwrap_or_else(|e| e.into_inner());
         *guard = (key, Arc::clone(&rows));
     }
-    if !raw.is_empty() {
-        *last_scan().lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    // Drive-filter toggles change the cache key but not the scan: only a new scan resets
+    // the "last scan" timestamp shown in the empty state.
+    let mut seen = last_scan_id().lock().unwrap_or_else(|e| e.into_inner());
+    if should_mark_scan(*seen, scan_id) {
+        *seen = scan_id;
+        if !raw.is_empty() {
+            *last_scan().lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
     }
     rows
 }
@@ -154,6 +170,14 @@ mod tests {
             user: None,
         }
     }
+    #[test]
+    fn only_new_scans_refresh_the_timestamp() {
+        assert!(should_mark_scan(0, 1));
+        assert!(should_mark_scan(7, 8));
+        assert!(!should_mark_scan(7, 7), "filter toggles reuse the same scan");
+        assert!(!should_mark_scan(7, 0), "a missing scan id never marks");
+    }
+
     #[test]
     fn group_excludes_idle_zero_io_entries() {
         let rows = vec![

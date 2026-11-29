@@ -99,19 +99,25 @@ pub fn nice_ceiling(peak: f64, min: f64) -> f64 {
     v.max(min)
 }
 
-/// LTTB that keeps NAN gaps broken: each finite run is sampled alone.
+/// LTTB that keeps NAN gaps broken: each finite run is sampled alone within one shared budget.
+/// The returned series (including gap markers) never exceeds `threshold`.
 pub fn lttb_segments(points: &[[f64; 2]], threshold: usize) -> Vec<[f64; 2]> {
     if points.iter().all(|p| p[1].is_finite()) {
         return lttb_downsample(points, threshold);
     }
+    if threshold == 0 {
+        return Vec::new();
+    }
     let total_finite = points.iter().filter(|p| p[1].is_finite()).count();
-    if total_finite <= threshold {
+    if total_finite <= threshold && points.len() <= threshold {
         return points.to_vec();
     }
-    let mut out = Vec::with_capacity(points.len().min(threshold + 32));
+    let mut out = Vec::with_capacity(threshold);
     let mut start = 0usize;
-    while start < points.len() {
+    let mut finite_left = total_finite.max(1);
+    while start < points.len() && out.len() < threshold {
         if !points[start][1].is_finite() {
+            // A gap marker is cheap and keeps the line broken, but still costs one slot.
             out.push(points[start]);
             start += 1;
             continue;
@@ -121,8 +127,15 @@ pub fn lttb_segments(points: &[[f64; 2]], threshold: usize) -> Vec<[f64; 2]> {
             end += 1;
         }
         let seg = &points[start..end];
-        let budget = (seg.len() * threshold / total_finite.max(1)).clamp(2, threshold);
-        out.extend(lttb_downsample(seg, budget.max(2)));
+        let remaining = threshold.saturating_sub(out.len()).max(1);
+        let budget = (seg.len() * remaining / finite_left).clamp(1, seg.len()).max(1);
+        for p in lttb_downsample(seg, budget) {
+            if out.len() == threshold {
+                break;
+            }
+            out.push(p);
+        }
+        finite_left = finite_left.saturating_sub(seg.len());
         start = end;
     }
     out
@@ -155,6 +168,31 @@ mod tests {
         let points: Vec<[f64; 2]> = vec![[0.0, 1.0], [1.0, 2.0], [2.0, 3.0]];
         let downsampled = lttb_downsample(&points, 10);
         assert_eq!(downsampled.len(), 3);
+    }
+
+    #[test]
+    fn segmented_lttb_never_exceeds_the_budget() {
+        let points: Vec<[f64; 2]> = (0..2000)
+            .map(|i| [i as f64, if i % 10 == 0 { f64::NAN } else { (i as f64).sin() }])
+            .collect();
+        for threshold in [2usize, 5, 50, 200, 920] {
+            let out = lttb_segments(&points, threshold);
+            assert!(out.len() <= threshold, "threshold={threshold} out={}", out.len());
+        }
+    }
+
+    #[test]
+    fn segmented_lttb_keeps_gaps_and_small_series() {
+        let points = vec![[0.0, 1.0], [1.0, f64::NAN], [2.0, 2.0]];
+        let small = lttb_segments(&points, 10);
+        assert_eq!(small.len(), 3, "small series is untouched");
+        assert!(small[1][1].is_nan());
+        assert!(lttb_segments(&points, 0).is_empty());
+        let big: Vec<[f64; 2]> =
+            (0..500).map(|i| [i as f64, if i % 50 == 25 { f64::NAN } else { i as f64 }]).collect();
+        let out = lttb_segments(&big, 60);
+        assert!(out.len() <= 60);
+        assert!(out.iter().any(|p| p[1].is_nan()), "gap markers survive the budget");
     }
 
     #[test]

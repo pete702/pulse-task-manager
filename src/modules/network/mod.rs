@@ -11,3 +11,7 @@ pub mod latency_probe_handle;
 pub mod latency_probe_net;
 pub mod model;
 pub mod view;
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod view_tests;

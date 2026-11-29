@@ -13,6 +13,7 @@ pub fn render_selection_split(
     ui: &mut egui::Ui,
     snap: &StorageSnapshot,
     raw_processes: &[RawProcessCpuRow],
+    scan_id: u64,
     selected: &Option<Arc<str>>,
 ) {
     let vol = snap.volumes.iter().find(|v| selected.as_ref() == Some(&v.mount_point)).cloned();
@@ -26,7 +27,7 @@ pub fn render_selection_split(
         None => Vec::new(),
     };
     let letters = disk_letters(&disk_volumes);
-    render_activity_card(ui, raw_processes, &letters, selected);
+    render_activity_card(ui, raw_processes, &letters, scan_id, selected);
 }
 fn disk_letters(volumes: &[DiskVolumeInfo]) -> Vec<char> {
     let mut out: Vec<char> = Vec::new();
@@ -43,6 +44,7 @@ fn render_activity_card(
     ui: &mut egui::Ui,
     raw: &[RawProcessCpuRow],
     letters: &[char],
+    scan_id: u64,
     selected: &Option<Arc<str>>,
 ) {
     card_frame().show(ui, |ui| {
@@ -114,7 +116,7 @@ fn render_activity_card(
         } else {
             None
         };
-        render_consumers(ui, raw, active);
+        render_consumers(ui, raw, scan_id, active);
     });
 }
 fn draw_table_row(
@@ -140,9 +142,15 @@ fn draw_table_row(
         }
     });
 }
-fn render_consumers(ui: &mut egui::Ui, raw: &[RawProcessCpuRow], filter: Option<&[char]>) {
+fn render_consumers(
+    ui: &mut egui::Ui,
+    raw: &[RawProcessCpuRow],
+    scan_id: u64,
+    filter: Option<&[char]>,
+) {
     ui.set_min_height(150.0);
-    let top = cached_consumers(raw.as_ptr() as u64, raw, filter);
+    // Keyed by the real monotonic scan id: a recycled slice pointer can no longer alias.
+    let top = cached_consumers(scan_id, raw, filter);
     let active = top.iter().any(|g| g.total >= 0.05);
     if !active {
         let ago = last_scan()

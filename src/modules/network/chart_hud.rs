@@ -51,9 +51,13 @@ pub(crate) fn draw_scanner(
     let when = if ago.abs() < 0.05 { "now".to_owned() } else { format!("-{ago:.1}m") };
     let mut lines: Vec<(String, egui::Color32)> = vec![(when, colors::TEXT_PRIMARY)];
     for (s, name, col) in series {
-        let pt = crate::ui::chart_kit::find_nearest_point(s, target, f64::INFINITY);
-        let Some(pt) = pt else { continue };
-        let v = if pt[1].is_finite() { pt[1].max(0.0) } else { 0.0 };
+        // 0.5 min (30 s) max distance: a far-away point is a gap, not a fake reading.
+        let Some(pt) = crate::ui::chart_kit::find_nearest_point(s, target, 0.5) else { continue };
+        if !pt[1].is_finite() {
+            lines.push((format!("{name}: --"), col));
+            continue;
+        }
+        let v = pt[1].max(0.0);
         let y = rect.bottom() - ((v / ceil).clamp(0.0, 1.0) as f32) * rect.height();
         let d = egui::pos2(pos.x, y);
         p.circle_filled(

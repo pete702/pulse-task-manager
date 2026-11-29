@@ -2,7 +2,7 @@ pub(crate) use super::latency_probe_net::*;
 use std::{
     collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Mutex, OnceLock,
     },
     time::Instant,
@@ -24,18 +24,40 @@ pub enum DnsFlushState {
     Failed,
 }
 pub(crate) enum Cmd {
-    Probe,
+    Probe(u64),
     Flush,
     Shutdown,
 }
 static STATE: OnceLock<Mutex<ProbeState>> = OnceLock::new();
 static PROBE_ENABLED: AtomicBool = AtomicBool::new(true);
 static FAST_PROBE_MODE: AtomicBool = AtomicBool::new(false);
+/// Monotonic probe generation: stale queued commands from an old worker are dropped.
+static PROBE_GENERATION: OnceLock<AtomicU64> = OnceLock::new();
 #[allow(clippy::type_complexity)]
 pub(crate) static TX: OnceLock<
-    Mutex<Option<(mpsc::Sender<Cmd>, Option<std::thread::JoinHandle<()>>)>>,
+    Mutex<Option<(mpsc::SyncSender<Cmd>, Option<std::thread::JoinHandle<()>>)>>,
 > = OnceLock::new();
 static DNS_STATE: OnceLock<Mutex<(DnsFlushState, Option<Instant>)>> = OnceLock::new();
+
+fn generation_slot() -> &'static AtomicU64 {
+    PROBE_GENERATION.get_or_init(|| AtomicU64::new(1))
+}
+
+/// Current probe generation; bumped whenever a worker is retired or replaced.
+pub(crate) fn probe_generation() -> u64 {
+    generation_slot().load(Ordering::Acquire)
+}
+
+/// Pure: a command is only honoured by the worker generation that issued it.
+pub(crate) fn generation_is_current(command_gen: u64, current: u64) -> bool {
+    command_gen != 0 && command_gen == current
+}
+
+/// Retires one generation so its queued probes are ignored; keeps the counter monotonic.
+pub(crate) fn retire_generation(gen: u64) {
+    let slot = generation_slot();
+    let _ = slot.compare_exchange(gen, gen.wrapping_add(1), Ordering::AcqRel, Ordering::Acquire);
+}
 
 pub fn set_fast_probe_mode(fast: bool) {
     let prev = FAST_PROBE_MODE.swap(fast, Ordering::Relaxed);
@@ -85,24 +107,56 @@ pub fn probe_failures() -> u32 {
     state().lock().unwrap_or_else(|e| e.into_inner()).consecutive_failures
 }
 pub fn dns_flush_state() -> DnsFlushState {
-    dns_slot().lock().unwrap_or_else(|e| e.into_inner()).0
+    dns_state_at(Instant::now())
 }
-pub(crate) fn ensure_worker() -> Option<mpsc::Sender<Cmd>> {
+
+/// Pure TTL rule: Success/Failed decay back to Idle after 10 s; Running never decays.
+pub(crate) fn dns_state_after(
+    state: DnsFlushState,
+    finished_at: Option<Instant>,
+    now: Instant,
+) -> DnsFlushState {
+    if state == DnsFlushState::Running {
+        return state;
+    }
+    match finished_at {
+        Some(at) if now.duration_since(at).as_secs() >= 10 => DnsFlushState::Idle,
+        _ => state,
+    }
+}
+
+fn dns_state_at(now: Instant) -> DnsFlushState {
+    let mut guard = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
+    let next = dns_state_after(guard.0, guard.1, now);
+    if next != guard.0 {
+        guard.0 = next;
+        guard.1 = None;
+    }
+    guard.0
+}
+
+pub(crate) fn ensure_worker() -> Option<mpsc::SyncSender<Cmd>> {
     let slot = TX.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((tx, _)) = guard.as_ref() {
         return Some(tx.clone());
     }
-    let (tx, rx) = mpsc::channel::<Cmd>();
+    // Bounded (1) queue: at most one pending probe/flush, never a growing backlog.
+    let (tx, rx) = mpsc::sync_channel::<Cmd>(1);
     let tx2 = tx.clone();
     reset_probe_shutdown();
     let handle = std::thread::spawn(move || {
         while let Ok(cmd) = rx.recv() {
             match cmd {
-                Cmd::Probe => {
+                Cmd::Probe(gen) => {
+                    if !generation_is_current(gen, probe_generation()) {
+                        continue;
+                    }
                     let _guard = InFlightGuard;
                     let rtt = super::latency_probe_net::tcp_rtt_ms();
-                    record_sample(rtt);
+                    if generation_is_current(gen, probe_generation()) && probe_enabled() {
+                        record_sample(rtt);
+                    }
                 }
                 Cmd::Flush => crate::modules::network::latency_probe_handle::run_flush(),
                 Cmd::Shutdown => break,
@@ -146,8 +200,14 @@ pub fn maybe_trigger_probe() {
         PROBE_IN_FLIGHT.store(false, Ordering::Release);
         return;
     };
-    if tx.send(Cmd::Probe).is_err() {
-        PROBE_IN_FLIGHT.store(false, Ordering::Release);
+    let generation = probe_generation();
+    match tx.try_send(Cmd::Probe(generation)) {
+        Ok(()) => {}
+        Err(mpsc::TrySendError::Full(_)) | Err(mpsc::TrySendError::Disconnected(_)) => {
+            // The bounded queue is busy: release the flag so the next tick can retry.
+            PROBE_IN_FLIGHT.store(false, Ordering::Release);
+            *in_flight_since().lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
     }
 }
 fn record_sample(rtt: Option<f32>) {
@@ -187,7 +247,7 @@ pub fn trigger_dns_flush() {
         g2.0 = DnsFlushState::Idle;
         return;
     };
-    if tx.send(Cmd::Flush).is_err() {
+    if tx.try_send(Cmd::Flush).is_err() {
         let mut g2 = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
         g2.0 = DnsFlushState::Idle;
     }

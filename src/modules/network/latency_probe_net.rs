@@ -11,6 +11,10 @@ static PROBE_SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn request_probe_shutdown() {
     PROBE_SHUTDOWN.store(true, Ordering::Release);
+    // Retire the active generation so queued probes are dropped by the worker.
+    crate::modules::network::latency_probe::retire_generation(
+        crate::modules::network::latency_probe::probe_generation(),
+    );
 }
 
 pub(crate) fn reset_probe_shutdown() {
