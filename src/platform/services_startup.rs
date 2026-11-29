@@ -12,15 +12,25 @@ const REFRESH: Duration = Duration::from_secs(5);
 
 #[cfg(target_os = "windows")]
 pub(crate) const ERROR_MORE_DATA: u32 = 234;
+/// `EnumServicesStatusExW` end-of-enumeration: a clean stop, never partial data.
+#[cfg(target_os = "windows")]
+pub(crate) const ERROR_NO_MORE_ITEMS: u32 = 259;
 
-/// Classifies one EnumServicesStatusExW step: `(success, need_more_data)`.
+/// Classifies one `EnumServicesStatusExW` step as `(success, need_more_data)`.
 /// ERROR_MORE_DATA (234) is reported only after a BOOL failure (`rc == 0`).
+/// ERROR_NO_MORE_ITEMS (259) is a clean end-of-enumeration and counts as success,
+/// which keeps the `PARTIAL DATA` badge off a healthy SCM.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 pub(crate) fn classify_enum_step(rc: i32) -> (bool, bool) {
-    let more = rc == 0 && unsafe { GetLastError() } == ERROR_MORE_DATA;
-    let ok = rc != 0 && !more;
-    (ok, more)
+    if rc != 0 {
+        return (true, false); // success is never MORE_DATA
+    }
+    let err = unsafe { GetLastError() };
+    if err == ERROR_NO_MORE_ITEMS {
+        return (true, false);
+    }
+    (false, err == ERROR_MORE_DATA)
 }
 
 /// A Run-key read is incomplete on any non-zero final status (including

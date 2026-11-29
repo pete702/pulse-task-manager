@@ -25,6 +25,29 @@ fn fail_selftest(e: String) -> ! {
     std::process::exit(1);
 }
 
+/// Core gate shared by headless and GUI self-tests: CPU *and* memory telemetry
+/// must both be present, and every rate must be finite.
+pub fn core_telemetry_ok(snap: &crate::core::SystemSnapshot) -> Result<(), String> {
+    if snap.cpu.is_none() {
+        return Err("Selftest snapshot missing CPU telemetry".to_string());
+    }
+    if snap.memory.is_none() {
+        return Err("Selftest snapshot missing memory telemetry".to_string());
+    }
+    let rates = [
+        snap.storage.read_mb_s,
+        snap.storage.write_mb_s,
+        snap.network.rx_mbps,
+        snap.network.tx_mbps,
+        snap.cpu.as_ref().map(|c| c.total_pct).unwrap_or(0.0),
+        snap.memory.as_ref().map(|m| m.ram_usage_percent()).unwrap_or(0.0),
+    ];
+    if rates.iter().any(|v| !v.is_finite()) {
+        return Err("Selftest telemetry rates are not finite".to_string());
+    }
+    Ok(())
+}
+
 pub fn run_headless_self_test() -> Result<(), String> {
     println!("[SelfTest] Starting headless self-test...");
     let (worker, rx) = spawn_telemetry_worker();
@@ -68,15 +91,7 @@ pub fn run_headless_self_test() -> Result<(), String> {
             return Err("pulse_ram_mb not finite".to_string());
         }
     }
-    if snap.cpu.is_none() {
-        return Err("Selftest snapshot missing CPU telemetry".to_string());
-    }
-    if !(snap.storage.read_mb_s.is_finite() && snap.storage.write_mb_s.is_finite()) {
-        return Err("Selftest storage rates are not finite".to_string());
-    }
-    if !(snap.network.rx_mbps.is_finite() && snap.network.tx_mbps.is_finite()) {
-        return Err("Selftest network rates are not finite".to_string());
-    }
+    core_telemetry_ok(snap)?;
     if !((snap.os_scheduler_jitter_ms as f64).is_finite()
         && (snap.os_scheduler_jitter_ms as f64) >= 0.0)
     {
@@ -133,8 +148,6 @@ pub fn run_headless_self_test() -> Result<(), String> {
             history.len(),
             history.peak_ram_percent
         );
-    } else {
-        println!("[SelfTest] WARNING: MemorySnapshot not available (collector not integrated yet)");
     }
     println!(
         "[SelfTest] self_ram={}, channel_overflows={}",

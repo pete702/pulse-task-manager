@@ -2,11 +2,13 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
 
 use super::SystemSnapshot;
-use crate::util::format_timestamp_now;
 
 pub const BLACKBOX_CAPACITY: usize = 60;
+/// Ring/window lifetime in seconds; verdicts and exports expire by monotonic time.
+pub const BLACKBOX_WINDOW_SECS: u64 = 60;
 const DISK_MB_S_THRESHOLD: f32 = 350.0;
 const COMMIT_PCT_THRESHOLD: f32 = 88.0;
 const PEAK_CORE_PCT_THRESHOLD: f32 = 92.0;
@@ -17,6 +19,8 @@ const PACKET_LOSS_PCT_THRESHOLD: f32 = 5.0;
 pub struct BlackboxSample {
     /// Monotonic id used to expire a verdict when its sample leaves the ring.
     pub seq: u64,
+    /// Monotonic capture time, immune to wall-clock changes and UI pause.
+    pub captured: Instant,
     pub timestamp: String,
     pub cpu_pct: f32,
     pub peak_core_pct: f32,
@@ -25,6 +29,7 @@ pub struct BlackboxSample {
     pub disk_mb_s: f32,
     pub ping_ms: f32,
     pub jitter_ms: f32,
+    pub packet_loss_pct: f32,
     pub culprit_name: String,
     pub verdict: Option<String>,
 }
@@ -35,6 +40,8 @@ pub struct VerdictInput<'a> {
     pub peak_core_pct: f32,
     pub commit_pct: f32,
     pub disk_mb_s: f32,
+    /// Peak of a *fresh* (ticks_ago <= 1) disk spike, 0 when the event is stale.
+    pub disk_peak_mb_s: f32,
     pub jitter_ms: f32,
     pub packet_loss_pct: f32,
     pub disk_spike: bool,
@@ -90,12 +97,16 @@ pub fn culprit_for_verdict(kind: Option<VerdictKind>, disk: &str, mem: &str, cpu
 /// Evaluates the four freeze signals in precedence order; None means nominal.
 pub fn evaluate_stutter_verdict(input: &VerdictInput<'_>) -> Option<String> {
     match verdict_kind(input)? {
-        VerdictKind::Disk => Some(format!(
-            "{} | Freeze risk: {} (Disk {:.0} MB/s)",
-            input.time,
-            culprit_or_unknown(input.disk_culprit),
-            input.disk_mb_s
-        )),
+        VerdictKind::Disk => {
+            let peak =
+                if input.disk_peak_mb_s > 0.0 { input.disk_peak_mb_s } else { input.disk_mb_s };
+            Some(format!(
+                "{} | Freeze risk: {} (Disk {:.0} MB/s)",
+                input.time,
+                culprit_or_unknown(input.disk_culprit),
+                peak
+            ))
+        }
         VerdictKind::Memory => Some(format!(
             "{} | Memory thrash: {} (Commit {:.0}%)",
             input.time,
@@ -109,7 +120,17 @@ pub fn evaluate_stutter_verdict(input: &VerdictInput<'_>) -> Option<String> {
             culprit_or_unknown(input.cpu_culprit)
         )),
         VerdictKind::Network => {
-            Some(format!("{} | Net spike: jitter {:.0} ms", input.time, input.jitter_ms))
+            if input.jitter_ms <= JITTER_MS_THRESHOLD
+                && input.packet_loss_pct > PACKET_LOSS_PCT_THRESHOLD
+            {
+                // Loss without latency: never report a fake "jitter 0 ms".
+                Some(format!("{} | Net loss: {:.0}%", input.time, input.packet_loss_pct))
+            } else {
+                Some(format!(
+                    "{} | Net spike: jitter {:.0} ms (loss {:.0}%)",
+                    input.time, input.jitter_ms, input.packet_loss_pct
+                ))
+            }
         }
     }
 }
@@ -137,82 +158,10 @@ fn key_for(snap: &SystemSnapshot) -> u64 {
     (snap.uptime_secs << 16) | low
 }
 
-fn top_cpu_culprit(snap: &SystemSnapshot) -> String {
-    let Some(cpu) = &snap.cpu else { return String::new() };
-    cpu.raw_processes
-        .iter()
-        .max_by(|a, b| a.raw_cpu_usage.total_cmp(&b.raw_cpu_usage))
-        .map(|p| p.name.to_string())
-        .unwrap_or_default()
-}
-
-fn top_disk_culprit(snap: &SystemSnapshot) -> String {
-    if let Some(spike) = &snap.storage.last_io_spike {
-        return spike.process_name.to_string();
-    }
-    if let Some((_pid, name, _mb)) = &snap.storage.top_io_process {
-        return name.to_string();
-    }
-    let Some(cpu) = &snap.cpu else { return String::new() };
-    cpu.raw_processes
-        .iter()
-        .max_by(|a, b| {
-            (a.disk_read_mb_s + a.disk_write_mb_s)
-                .total_cmp(&(b.disk_read_mb_s + b.disk_write_mb_s))
-        })
-        .map(|p| p.name.to_string())
-        .unwrap_or_default()
-}
-
-fn sample_from(snap: &SystemSnapshot) -> BlackboxSample {
-    let timestamp = format_timestamp_now();
-    let cpu_pct = snap.cpu.as_ref().map(|c| c.total_pct).unwrap_or(0.0);
-    let peak_core_pct = snap.cpu.as_ref().map(|c| c.hottest_core_pct).unwrap_or(0.0);
-    let ram_pct = snap.memory.as_ref().map(|m| m.ram_usage_percent()).unwrap_or(0.0);
-    let commit_pct = snap.memory.as_ref().map(|m| m.commit_usage_percent()).unwrap_or(0.0);
-    let disk_mb_s = snap.storage.read_mb_s + snap.storage.write_mb_s;
-    let ping_ms = snap.network.ping_ms.unwrap_or(0.0);
-    let jitter_ms = snap.network.jitter_ms.unwrap_or(0.0);
-    let cpu_culprit = top_cpu_culprit(snap);
-    let disk_culprit = top_disk_culprit(snap);
-    let mem_culprit = snap
-        .memory
-        .as_ref()
-        .and_then(|m| m.latest_spike.as_ref())
-        .map(|s| s.culprit_name.to_string())
-        .unwrap_or_default();
-    let mem_pressure =
-        snap.memory.as_ref().is_some_and(|m| m.latest_spike.is_some() || m.has_heavy_process);
-    let input = VerdictInput {
-        time: &timestamp,
-        peak_core_pct,
-        commit_pct,
-        disk_mb_s,
-        jitter_ms,
-        packet_loss_pct: snap.network.packet_loss_pct,
-        disk_spike: snap.storage.last_io_spike.is_some(),
-        mem_pressure,
-        cpu_culprit: &cpu_culprit,
-        disk_culprit: &disk_culprit,
-        mem_culprit: &mem_culprit,
-    };
-    let kind = verdict_kind(&input);
-    let verdict = evaluate_stutter_verdict(&input);
-    let culprit_name = culprit_for_verdict(kind, &disk_culprit, &mem_culprit, &cpu_culprit);
-    BlackboxSample {
-        seq: 0,
-        timestamp,
-        cpu_pct,
-        peak_core_pct,
-        ram_pct,
-        commit_pct,
-        disk_mb_s,
-        ping_ms,
-        jitter_ms,
-        culprit_name,
-        verdict,
-    }
-}
+/// Snapshot -> ring sample construction lives in a companion module (line guard).
+#[path = "blackbox_sample.rs"]
+mod sample_mod;
+use sample_mod::sample_from;
 
 fn push_sample_locked(bb: &mut Blackbox, mut sample: BlackboxSample) {
     sample.seq = bb.next_seq;
@@ -245,20 +194,31 @@ pub fn observe(snap: Option<&SystemSnapshot>) {
     push_sample_locked(&mut bb, sample);
 }
 
-/// Most recent freeze verdict, only while its originating sample is in the 60 s ring.
+/// Most recent freeze verdict, only while its sample is inside the real 60 s window.
 pub fn latest_verdict() -> Option<String> {
     let mut bb = state().lock().unwrap_or_else(|e| e.into_inner());
     let (seq, verdict) = bb.last_verdict.clone()?;
-    if !bb.samples.iter().any(|s| s.seq == seq && s.verdict.is_some()) {
+    let now = Instant::now();
+    let fresh = bb.samples.iter().any(|s| {
+        s.seq == seq
+            && s.verdict.is_some()
+            && now.saturating_duration_since(s.captured).as_secs() < BLACKBOX_WINDOW_SECS
+    });
+    if !fresh {
         bb.last_verdict = None;
         return None;
     }
     Some(verdict)
 }
 
-/// Clone of the current 60-second window for export.
+/// Clone of the samples still inside the 60-second monotonic window (for export).
 pub fn snapshot_samples() -> Vec<BlackboxSample> {
-    state().lock().unwrap_or_else(|e| e.into_inner()).samples.iter().cloned().collect()
+    let now = Instant::now();
+    let mut bb = state().lock().unwrap_or_else(|e| e.into_inner());
+    // Pause/minimize stops pushes: old samples must age out even if the ring is not full.
+    bb.samples
+        .retain(|s| now.saturating_duration_since(s.captured).as_secs() < BLACKBOX_WINDOW_SECS);
+    bb.samples.iter().cloned().collect()
 }
 
 #[cfg(test)]

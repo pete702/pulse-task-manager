@@ -59,16 +59,66 @@ pub fn handle_dropped_files(
 ) {
     let paths: Vec<PathBuf> =
         ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
-    if paths.is_empty() {
-        return;
+    if !paths.is_empty() {
+        start_lock_lookup(paths);
     }
-    let report = crate::platform::file_lock::find_file_locks(&paths);
+    poll_lock_lookup(ctx, state, cmds);
+}
+
+type LockJob = std::thread::JoinHandle<crate::platform::file_lock::FileLockReport>;
+static LOCK_JOB: std::sync::OnceLock<std::sync::Mutex<Option<LockJob>>> =
+    std::sync::OnceLock::new();
+
+fn lock_job_slot() -> &'static std::sync::Mutex<Option<LockJob>> {
+    LOCK_JOB.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Starts the Restart Manager lookup off the UI thread so slow/network paths never freeze it.
+pub fn start_lock_lookup(paths: Vec<PathBuf>) {
+    let handle = std::thread::Builder::new()
+        .name("pulse-lock-finder".into())
+        .spawn(move || crate::platform::file_lock::find_file_locks(&paths))
+        .ok();
+    *lock_job_slot().lock().unwrap_or_else(|e| e.into_inner()) = handle;
+}
+
+/// Applies a finished lookup: selects the first holder or shows the honest summary.
+pub fn apply_lock_report(
+    state: &mut CpuTableState,
+    cmds: &mut Vec<AppCommand>,
+    report: crate::platform::file_lock::FileLockReport,
+) {
     if let Some(&(pid, _)) = report.holders.first() {
         select_pid(state, pid, format!("Picked lock holder -> PID {pid}"));
         cmds.push(AppCommand::SetTab(ActiveTab::Processes));
     } else {
         state.last_action_msg = Some((report.summary, Instant::now()));
     }
+}
+
+/// Polls the background lookup without blocking; true when a result was applied.
+pub fn poll_lock_lookup(
+    ctx: &egui::Context,
+    state: &mut CpuTableState,
+    cmds: &mut Vec<AppCommand>,
+) -> bool {
+    let mut slot = lock_job_slot().lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some(handle) if handle.is_finished() => {}
+        Some(_) => {
+            drop(slot);
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return false;
+        }
+        None => return false,
+    }
+    let Some(handle) = slot.take() else { return false };
+    drop(slot);
+    let report = handle.join().unwrap_or_else(|_| {
+        crate::platform::file_lock::FileLockReport::with_flags(Vec::new(), false, true, false)
+    });
+    apply_lock_report(state, cmds, report);
+    true
 }
 
 #[cfg(test)]
@@ -86,5 +136,37 @@ mod tests {
             state.last_action_msg.as_ref().map(|m| m.0.as_str()),
             Some("Picked window -> PID 4242")
         );
+    }
+
+    #[test]
+    fn lock_report_selects_the_first_holder() {
+        use crate::platform::file_lock::FileLockReport;
+        let mut state = CpuTableState::default();
+        let mut cmds = Vec::new();
+        apply_lock_report(
+            &mut state,
+            &mut cmds,
+            FileLockReport::new(vec![(77, "locker.exe".to_owned())], false),
+        );
+        assert_eq!(state.selected_pid, Some(77));
+        assert!(state.last_action_msg.as_ref().unwrap().0.contains("PID 77"));
+        assert!(matches!(cmds.first(), Some(AppCommand::SetTab(ActiveTab::Processes))));
+    }
+
+    #[test]
+    fn empty_and_failed_reports_are_shown_verbatim() {
+        use crate::platform::file_lock::FileLockReport;
+        let mut state = CpuTableState::default();
+        let mut cmds = Vec::new();
+        apply_lock_report(&mut state, &mut cmds, FileLockReport::new(Vec::new(), false));
+        assert!(state.last_action_msg.as_ref().unwrap().0.contains("No file lock holders"));
+        apply_lock_report(
+            &mut state,
+            &mut cmds,
+            FileLockReport::with_flags(Vec::new(), false, true, true),
+        );
+        let msg = &state.last_action_msg.as_ref().unwrap().0;
+        assert!(msg.contains("Lock query failed"), "{msg}");
+        assert!(cmds.is_empty(), "no tab switch without a holder");
     }
 }

@@ -58,12 +58,35 @@ struct RmProcessInfo {
 pub struct FileLockReport {
     pub holders: Vec<(u32, String)>,
     pub summary: String,
+    /// True when the Restart Manager query itself failed (not an empty lock result).
+    pub error: bool,
+    /// True when more than 64 paths or 64 holders had to be clipped.
+    pub truncated: bool,
 }
 
 impl FileLockReport {
+    /// A successful, complete query result (tests and simple callers).
+    #[cfg(test)]
     pub fn new(holders: Vec<(u32, String)>, had_directory: bool) -> Self {
-        let summary = format_summary(&holders, had_directory);
-        Self { holders, summary }
+        Self::with_flags(holders, had_directory, false, false)
+    }
+
+    /// Full constructor: `error` marks a failed RM query, `truncated` a clipped result.
+    pub fn with_flags(
+        holders: Vec<(u32, String)>,
+        had_directory: bool,
+        error: bool,
+        truncated: bool,
+    ) -> Self {
+        let mut summary = if error {
+            format!("Lock query failed (Restart Manager error). {CWD_NOTE}")
+        } else {
+            format_summary(&holders, had_directory)
+        };
+        if truncated && !error {
+            summary.push_str(&format!(" [truncated at {MAX_LOCK_FILES} files/holders]"));
+        }
+        Self { holders, summary, error, truncated }
     }
 }
 
@@ -92,16 +115,20 @@ pub fn cap_paths(paths: Vec<PathBuf>, cap: usize) -> Vec<PathBuf> {
 }
 
 /// Expands dropped files and directories into at most 64 concrete file paths.
-pub fn collect_lock_files(dropped: &[PathBuf]) -> Vec<PathBuf> {
+/// The flag is true when a directory or drop list had to be clipped.
+pub fn collect_lock_files(dropped: &[PathBuf]) -> (Vec<PathBuf>, bool) {
     let mut out = Vec::new();
+    let mut clipped = false;
     for path in dropped {
         if out.len() >= MAX_LOCK_FILES {
+            clipped = true;
             break;
         }
         if path.is_dir() {
             if let Ok(entries) = std::fs::read_dir(path) {
                 for entry in entries.flatten() {
                     if out.len() >= MAX_LOCK_FILES {
+                        clipped = true;
                         break;
                     }
                     let child = entry.path();
@@ -114,38 +141,42 @@ pub fn collect_lock_files(dropped: &[PathBuf]) -> Vec<PathBuf> {
             out.push(path.clone());
         }
     }
-    cap_paths(out, MAX_LOCK_FILES)
+    (cap_paths(out, MAX_LOCK_FILES), clipped)
 }
 
 /// Queries read-only lock holders for dropped paths; never mutates the processes.
 #[allow(unsafe_code)]
 pub fn find_file_locks(dropped_paths: &[PathBuf]) -> FileLockReport {
     let had_directory = dropped_paths.iter().any(|p| p.is_dir());
-    let files = collect_lock_files(dropped_paths);
+    let (files, clipped) = collect_lock_files(dropped_paths);
     #[cfg(target_os = "windows")]
     {
         if files.is_empty() {
-            FileLockReport::new(Vec::new(), had_directory)
+            FileLockReport::with_flags(Vec::new(), had_directory, false, clipped)
         } else {
-            unsafe { windows_find_locks(&files, had_directory) }
+            unsafe { windows_find_locks(&files, had_directory, clipped) }
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = files;
-        FileLockReport::new(Vec::new(), had_directory)
+        FileLockReport::with_flags(Vec::new(), had_directory, false, clipped)
     }
 }
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-unsafe fn windows_find_locks(files: &[PathBuf], had_directory: bool) -> FileLockReport {
+unsafe fn windows_find_locks(
+    files: &[PathBuf],
+    had_directory: bool,
+    clipped: bool,
+) -> FileLockReport {
     use std::os::windows::ffi::OsStrExt;
-
+    let failed = |truncated| FileLockReport::with_flags(Vec::new(), had_directory, true, truncated);
     let mut session = 0u32;
     let mut key = [0u16; RM_SESSION_KEY_CAP];
     if RmStartSession(&mut session, 0, key.as_mut_ptr()) != 0 {
-        return FileLockReport::new(Vec::new(), had_directory);
+        return failed(clipped);
     }
     struct SessionGuard(u32);
     impl Drop for SessionGuard {
@@ -172,23 +203,29 @@ unsafe fn windows_find_locks(files: &[PathBuf], had_directory: bool) -> FileLock
         std::ptr::null(),
     ) != 0
     {
-        return FileLockReport::new(Vec::new(), had_directory);
+        return failed(clipped);
     }
 
     let mut needed = 0u32;
     let mut count = 0u32;
     let mut reasons = 0u32;
     let rc = RmGetList(session, &mut needed, &mut count, std::ptr::null_mut(), &mut reasons);
-    if (rc != 0 && rc != ERROR_MORE_DATA) || needed == 0 {
-        return FileLockReport::new(Vec::new(), had_directory);
+    if rc != 0 && rc != ERROR_MORE_DATA {
+        return failed(clipped);
+    }
+    if needed == 0 {
+        // A genuine "nothing holds these files" answer, not an RM failure.
+        return FileLockReport::with_flags(Vec::new(), had_directory, false, clipped);
     }
     let capacity = needed.min(MAX_LOCK_FILES as u32) as usize;
+    let mut truncated = clipped || needed as usize > capacity;
     let mut info: Vec<RmProcessInfo> = (0..capacity).map(|_| std::mem::zeroed()).collect();
     count = capacity as u32;
     let rc = RmGetList(session, &mut needed, &mut count, info.as_mut_ptr(), &mut reasons);
     if rc != 0 && rc != ERROR_MORE_DATA {
-        return FileLockReport::new(Vec::new(), had_directory);
+        return failed(truncated);
     }
+    truncated |= rc == ERROR_MORE_DATA;
     let holders = info[..(count as usize).min(capacity)]
         .iter()
         .map(|entry| {
@@ -196,57 +233,9 @@ unsafe fn windows_find_locks(files: &[PathBuf], had_directory: bool) -> FileLock
             (entry.process.pid, name)
         })
         .collect();
-    FileLockReport::new(holders, had_directory)
+    FileLockReport::with_flags(holders, had_directory, false, truncated)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn paths(n: usize) -> Vec<PathBuf> {
-        (0..n).map(|i| PathBuf::from(format!("C:\\data\\file{i}.bin"))).collect()
-    }
-
-    #[test]
-    fn restart_manager_session_key_buffer_is_33_wchars() {
-        assert_eq!(RM_SESSION_KEY_CAP, 33);
-        assert_eq!(RM_SESSION_KEY_CAP, CCH_RM_SESSION_KEY + 1);
-    }
-
-    #[test]
-    fn cap_paths_limits_to_max_lock_files() {
-        assert_eq!(cap_paths(paths(MAX_LOCK_FILES + 10), MAX_LOCK_FILES).len(), MAX_LOCK_FILES);
-        assert_eq!(cap_paths(paths(3), MAX_LOCK_FILES).len(), 3);
-        assert!(cap_paths(Vec::new(), MAX_LOCK_FILES).is_empty());
-    }
-
-    #[test]
-    fn summary_lists_holders_with_pid() {
-        let holders = vec![(4242, "app.exe".to_owned()), (99, "svc.exe".to_owned())];
-        let report = FileLockReport::new(holders, false);
-        assert_eq!(
-            report.summary,
-            "File locks held by 2 process(es): app.exe (PID 4242), svc.exe (PID 99)"
-        );
-        assert_eq!(report.holders.len(), 2);
-    }
-
-    #[test]
-    fn summary_with_no_holders_includes_cwd_note() {
-        let report = FileLockReport::new(Vec::new(), true);
-        assert!(report.summary.starts_with("No file lock holders detected."));
-        assert!(report
-            .summary
-            .contains("folder cwd locks held by a shell are not reported by RM."));
-        assert!(report.holders.is_empty());
-    }
-
-    #[test]
-    fn summary_with_holders_in_folder_includes_cwd_note() {
-        let report = FileLockReport::new(vec![(7, "app.exe".to_owned())], true);
-        assert!(report.summary.contains("app.exe (PID 7)"));
-        assert!(report
-            .summary
-            .contains("folder cwd locks held by a shell are not reported by RM."));
-    }
-}
+#[path = "file_lock_tests.rs"]
+mod tests;

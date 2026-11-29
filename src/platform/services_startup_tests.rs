@@ -55,6 +55,8 @@ fn enum_step_classifies_bool_failure_before_success() {
     use windows_sys::Win32::Foundation::SetLastError;
     unsafe { SetLastError(ERROR_MORE_DATA) };
     assert_eq!(classify_enum_step(0), (false, true));
+    unsafe { SetLastError(ERROR_NO_MORE_ITEMS) };
+    assert_eq!(classify_enum_step(0), (true, false)); // 259 is clean completion
     unsafe { SetLastError(ERROR_MORE_DATA) };
     assert_eq!(classify_enum_step(1), (true, false)); // success is never MORE_DATA
     unsafe { SetLastError(5) };

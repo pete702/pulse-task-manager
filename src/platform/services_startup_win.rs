@@ -174,12 +174,12 @@ pub(super) fn windows_services() -> (Vec<WindowsServiceEntry>, bool) {
     let mut words = vec![0u64; bytes_to_words(needed as usize).max(1)];
     let mut entries = Vec::new();
     let mut partial = false;
-    for _page in 0..MAX_SCM_PAGES {
+    for page in 0..MAX_SCM_PAGES {
         let (mut need, mut got) = (0u32, 0u32);
         let ptr = words.as_mut_ptr() as *mut u8;
         let buf_bytes = words.len() * std::mem::size_of::<u64>();
         let rc = call_enum(scm, ptr, buf_bytes as u32, &mut need, &mut got, &mut resume);
-        // ERROR_MORE_DATA is a BOOL failure; classify `more` before `ok`.
+        // ERROR_MORE_DATA is a BOOL failure; ERROR_NO_MORE_ITEMS is success now.
         let (ok, more) = classify_enum_step(rc);
         if !ok && !more {
             partial = true;
@@ -188,6 +188,9 @@ pub(super) fn windows_services() -> (Vec<WindowsServiceEntry>, bool) {
         let structs = (got as usize).saturating_mul(record).min(buf_bytes);
         if !parse_services(&words, structs, buf_bytes, got as usize, &mut entries) {
             partial = true;
+        }
+        if more && page + 1 == MAX_SCM_PAGES {
+            partial = true; // every page reported more data: the 32-page budget clipped it
         }
         if ok || resume == 0 {
             break;

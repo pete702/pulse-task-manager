@@ -1,5 +1,8 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.17] - 2026-11-29
+- **services/locks**: `ERROR_NO_MORE_ITEMS` ends SCM enumeration cleanly, file-lock reports carry `error`/`truncated`, and lookups run off the UI thread.
+- **blackbox/selftest**: monotonic 60 s expiry, packet-loss samples and exports, fresh disk spikes only, atomic paired receipt writes, and CPU+memory self-test gates.
 ## [0.6.16] - 2026-11-29
 - **cpu**: disk baselines survive sub-0.2 s skips, quoted command lines, honest live-clock fallback, NaN chart gaps, sample-snapped scanner, exe-aware clone groups, deep-tree and sibling sorting, plus a recoverable menu worker.
 ## [0.6.15] - 2026-11-29

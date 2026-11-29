@@ -58,7 +58,9 @@ impl eframe::App for SelfTestApp {
                     let live_ok = snapshot.pulse_ram_mb.is_some_and(|v| v > 0.0);
                     #[cfg(not(target_os = "windows"))]
                     let live_ok = snapshot.pulse_ram_mb.is_none_or(|v| v.is_finite());
-                    if live_ok {
+                    // GUI mode enforces the same CPU+memory+finite-rate gate as headless.
+                    let core_ok = crate::core::selftest::core_telemetry_ok(snapshot).is_ok();
+                    if core_ok && live_ok {
                         self.passed.store(true, Ordering::SeqCst);
                         println!("{}", Key::SelfTestPassedLive.t());
                     } else {
