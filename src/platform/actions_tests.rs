@@ -1,4 +1,9 @@
 //! Unit tests for the Memory Actions Engine and Explorer path sanitizer.
+
+#[cfg(target_os = "windows")]
+#[path = "actions_tests_identity.rs"]
+mod identity;
+
 mod tests {
     use crate::platform::actions::{open_process_file_location, terminate_process_group};
     #[cfg(target_os = "windows")]

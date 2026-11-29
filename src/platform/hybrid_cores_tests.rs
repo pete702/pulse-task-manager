@@ -24,16 +24,23 @@ fn more_than_64_logical_cpus_is_rejected() {
 #[test]
 fn self_and_system_pids_are_rejected() {
     let self_pid = std::process::id();
-    let r = set_process_affinity_verified(self_pid, 0, r"C:\Apps\pulse.exe", 0x1, "P-Cores");
+    let r = set_process_affinity_verified(self_pid, 0, None, r"C:\Apps\pulse.exe", 0x1, "P-Cores");
     assert!(!r.ok);
-    let r = set_process_affinity_verified(4, 0, r"C:\Windows\System32\csrss.exe", 0x1, "P-Cores");
+    let r =
+        set_process_affinity_verified(4, 0, None, r"C:\Windows\System32\csrss.exe", 0x1, "P-Cores");
     assert!(!r.ok);
 }
 
 #[test]
 fn protected_system_path_is_rejected() {
-    let r =
-        set_process_affinity_verified(1234, 0, r"C:\Windows\System32\csrss.exe", 0x1, "P-Cores");
+    let r = set_process_affinity_verified(
+        1234,
+        0,
+        None,
+        r"C:\Windows\System32\csrss.exe",
+        0x1,
+        "P-Cores",
+    );
     assert!(!r.ok);
     assert!(r.message.contains("protected"));
 }
@@ -47,9 +54,17 @@ fn empty_target_loop_is_honest() {
 
 #[test]
 fn zero_start_time_is_rejected_fail_closed() {
-    let r = set_process_affinity_verified(1234, 0, r"C:\Apps\app.exe", 0x1, "P-Cores");
+    let r = set_process_affinity_verified(1234, 0, None, r"C:\Apps\app.exe", 0x1, "P-Cores");
     assert!(!r.ok);
     assert!(r.message.contains("Identity unavailable"));
+}
+
+#[test]
+fn exact_creation_time_is_an_identity_anchor() {
+    let r =
+        set_process_affinity_verified(1234, 0, Some(133_000_000_000_000_000), "", 0x1, "P-Cores");
+    assert!(!r.ok);
+    assert!(!r.message.contains("Identity unavailable"), "exact FILETIME is a valid anchor");
 }
 
 #[test]

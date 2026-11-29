@@ -24,7 +24,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("Worker should send first snapshot within 10 seconds");
         assert!(snapshot.uptime_secs > 0, "Uptime should be positive");
-        assert!(snapshot.pulse_ram_mb >= 0.0, "Pulse RAM should be non-negative");
+        assert!(snapshot.pulse_ram_mb.is_none_or(|v| v >= 0.0), "Pulse RAM is honest");
         let mem = snapshot.memory.as_ref().expect("Memory snapshot should be present");
         assert!(mem.ram_total_bytes > 0, "RAM total should be > 0");
         assert!(mem.ram_used_bytes > 0);
@@ -69,7 +69,7 @@ mod tests {
 
         let stored = slot.get().expect("slot always holds the newest");
         assert_eq!(stored.uptime_secs, 20);
-        assert_eq!(stored.pulse_ram_mb, 2.0);
+        assert_eq!(stored.pulse_ram_mb, Some(2.0));
 
         let queued = rx.try_recv().expect("first snapshot remains queued");
         assert_eq!(queued.uptime_secs, 10);

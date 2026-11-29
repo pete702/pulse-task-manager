@@ -42,23 +42,29 @@ pub fn run_headless_self_test() -> Result<(), String> {
     }
     let snap = &samples[0];
     println!(
-        "[SelfTest] Received snapshot: uptime={}s, pulse_ram_mb={:.1}",
-        snap.uptime_secs, snap.pulse_ram_mb
+        "[SelfTest] Received snapshot: uptime={}s, pulse_ram={}",
+        snap.uptime_secs,
+        snap.pulse_ram_text()
     );
     #[cfg(target_os = "windows")]
     {
         if snap.uptime_secs == 0 {
             return Err("uptime_secs is 0".to_string());
         }
-        if snap.pulse_ram_mb <= 0.0 {
-            return Err(
-                "pulse_ram_mb <= 0.0 (K32GetProcessMemoryInfo failed or returned zero)".to_string()
-            );
+        match snap.pulse_ram_mb {
+            Some(mb) if mb.is_finite() && mb > 0.0 => {}
+            Some(_) => {
+                return Err("pulse_ram_mb <= 0.0 (K32GetProcessMemoryInfo failed or returned zero)"
+                    .to_string())
+            }
+            None => {
+                return Err("pulse_ram_mb unavailable (K32GetProcessMemoryInfo failed)".to_string())
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        if !snap.pulse_ram_mb.is_finite() {
+        if snap.pulse_ram_mb.is_some_and(|v| !v.is_finite()) {
             return Err("pulse_ram_mb not finite".to_string());
         }
     }
@@ -131,8 +137,8 @@ pub fn run_headless_self_test() -> Result<(), String> {
         println!("[SelfTest] WARNING: MemorySnapshot not available (collector not integrated yet)");
     }
     println!(
-        "[SelfTest] self_ram_mb={:.1}, channel_overflows={}",
-        snap.pulse_ram_mb,
+        "[SelfTest] self_ram={}, channel_overflows={}",
+        snap.pulse_ram_text(),
         latest.overflow_count()
     );
     set_lang(Lang::En);

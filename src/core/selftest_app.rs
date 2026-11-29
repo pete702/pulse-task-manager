@@ -55,9 +55,9 @@ impl eframe::App for SelfTestApp {
             if self.update_ticks >= 5 {
                 if let Some(ref snapshot) = self.latest_snapshot {
                     #[cfg(target_os = "windows")]
-                    let live_ok = snapshot.pulse_ram_mb > 0.0;
+                    let live_ok = snapshot.pulse_ram_mb.is_some_and(|v| v > 0.0);
                     #[cfg(not(target_os = "windows"))]
-                    let live_ok = snapshot.pulse_ram_mb.is_finite();
+                    let live_ok = snapshot.pulse_ram_mb.is_none_or(|v| v.is_finite());
                     if live_ok {
                         self.passed.store(true, Ordering::SeqCst);
                         println!("{}", Key::SelfTestPassedLive.t());

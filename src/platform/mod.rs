@@ -5,11 +5,14 @@ pub mod actions;
 #[cfg(test)]
 mod actions_tests;
 pub mod dxgi_gpu;
+#[cfg(any(target_os = "windows", test))]
+mod eco_priority;
 pub mod file_lock;
 pub mod handle;
 #[cfg(test)]
 mod handle_tests;
 pub mod hotkey;
+mod hybrid_core_detect;
 pub mod hybrid_cores;
 pub mod instance;
 pub mod location;
@@ -20,6 +23,8 @@ pub mod protected;
 pub mod qos;
 pub mod services_startup;
 pub mod suspend;
+#[cfg(any(target_os = "windows", test))]
+mod suspend_identity;
 #[cfg(test)]
 mod suspend_tests;
 pub mod sys_metrics;

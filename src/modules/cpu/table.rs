@@ -103,13 +103,12 @@ fn group_density(ui: &mut egui::Ui, state: &mut CpuTableState) {
     }
 }
 fn do_purge(raw_rows: &[RawProcessCpuRow], state: &mut CpuTableState) -> bool {
-    if !PURGE_RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+    if PURGE_RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return false;
     }
-    if state.action_rx.is_some() {
-        PURGE_RUNNING.store(false, Ordering::SeqCst);
-        return false;
-    }
+    // The guard travels with the job: it resets the flag on completion, panic, or a dropped
+    // job, so PURGE_RUNNING can never stay stuck after a worker disconnect.
+    let guard = PurgeGuard;
     let mut heavy: Vec<RawProcessCpuRow> =
         raw_rows.iter().filter(|r| r.ram_bytes >= 10 * 1024 * 1024).cloned().collect();
     heavy.sort_by_key(|a| std::cmp::Reverse(a.ram_bytes));
@@ -126,7 +125,7 @@ fn do_purge(raw_rows: &[RawProcessCpuRow], state: &mut CpuTableState) -> bool {
         })
         .collect();
     state.spawn_menu_action(move || {
-        let _guard = PurgeGuard;
+        let _guard = guard;
         let mut ok = 0;
         for t in targets {
             if trim_process_working_set(t.pid, &t.name, t.creation_time, t.exe_path).is_ok() {
@@ -134,8 +133,7 @@ fn do_purge(raw_rows: &[RawProcessCpuRow], state: &mut CpuTableState) -> bool {
             }
         }
         (format!("Purged RAM ({ok}/{total} processes)"), None, Vec::new())
-    });
-    true
+    })
 }
 fn right_controls(
     ui: &mut egui::Ui,

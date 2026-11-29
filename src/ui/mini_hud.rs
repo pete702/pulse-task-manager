@@ -23,14 +23,17 @@ pub fn format_metrics(
     ram_pct: f32,
     peak_core_pct: f32,
     uptime_secs: u64,
-    self_ram_mb: f32,
+    self_ram_mb: Option<f32>,
 ) -> [String; 5] {
     [
         format!("CPU: {:.1}%", pct(cpu_pct)),
         format!("RAM: {:.1}%", pct(ram_pct)),
         format!("Peak Core: {:.1}%", pct(peak_core_pct)),
         format!("Uptime: {}", crate::util::format_uptime(uptime_secs)),
-        format!("Self-RAM: {:.1} MB", if self_ram_mb.is_finite() { self_ram_mb } else { 0.0 }),
+        match self_ram_mb.filter(|v| v.is_finite()) {
+            Some(v) => format!("Self-RAM: {v:.1} MB"),
+            None => "Self-RAM: --".to_owned(),
+        },
     ]
 }
 
@@ -112,7 +115,7 @@ pub fn render_mini_hud(
             let ram_total = s.memory.as_ref().map_or(0.0, |m| m.ram_total_gib());
             (cpu, peak, ram_pct, ram_used, ram_total, s.uptime_secs, s.pulse_ram_mb, top_process(s))
         }
-        None => (0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0, "--".to_owned()),
+        None => (0.0, 0.0, 0.0, 0.0, 0.0, 0, None, "--".to_owned()),
     };
 
     ui.vertical(|ui| {
@@ -208,9 +211,9 @@ pub fn render_mini_hud(
 
         ui.label(
             egui::RichText::new(format!(
-                "{} | PULSE {:.1} MB | UI {:.1} ms",
+                "{} | PULSE {} | UI {:.1} ms",
                 crate::util::format_uptime(uptime),
-                if self_ram.is_finite() { self_ram } else { 0.0 },
+                self_ram.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB")),
                 if last_ui_ms.is_finite() { last_ui_ms } else { 0.0 }
             ))
             .monospace()
@@ -228,12 +231,13 @@ mod tests {
 
     #[test]
     fn compact_metric_formatting_is_stable() {
-        let m = format_metrics(42.4, 61.8, 97.2, 0, 123.4);
+        let m = format_metrics(42.4, 61.8, 97.2, 0, Some(123.4));
         assert_eq!(m[0], "CPU: 42.4%");
         assert_eq!(m[1], "RAM: 61.8%");
         assert_eq!(m[2], "Peak Core: 97.2%");
         assert!(m[3].starts_with("Uptime: "));
         assert_eq!(m[4], "Self-RAM: 123.4 MB");
+        assert_eq!(format_metrics(0.0, 0.0, 0.0, 0, None)[4], "Self-RAM: --");
         assert_eq!(pct(f32::NAN), 0.0);
         assert_eq!(pct(120.0), 100.0);
     }

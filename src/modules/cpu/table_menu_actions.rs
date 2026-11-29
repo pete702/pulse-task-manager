@@ -58,19 +58,14 @@ pub(crate) fn spawn_eco(
     name: String,
     enable: bool,
 ) {
-    let prevs: Vec<((u32, u64), Option<bool>)> = targets
-        .iter()
-        .map(|t| ((t.pid, t.start_time), state.eco_overrides.get(&(t.pid, t.start_time)).copied()))
-        .collect();
-    for t in &targets {
-        state.record_eco_override(t.pid, t.start_time, enable);
-    }
+    let keys: Vec<(u32, u64)> = targets.iter().map(|t| (t.pid, t.start_time)).collect();
+    let prevs: Vec<Option<bool>> =
+        targets.iter().map(|t| state.eco_overrides.get(&(t.pid, t.start_time)).copied()).collect();
     let total = targets.len();
     let (lead, lst) = (targets[0].pid, targets[0].start_time);
-    let pairs: Vec<(GroupTarget, Option<bool>)> =
-        targets.into_iter().zip(prevs.into_iter().map(|(_, v)| v)).collect();
+    let pairs: Vec<(GroupTarget, Option<bool>)> = targets.into_iter().zip(prevs).collect();
     wk(state);
-    state.spawn_menu_action(move || {
+    let submitted = state.spawn_menu_action(move || {
         let (mut ok, mut last) = (0, String::new());
         let mut rollbacks: Vec<((u32, u64), Option<bool>)> = Vec::new();
         for (idx, (t, prev)) in pairs.into_iter().enumerate() {
@@ -106,6 +101,12 @@ pub(crate) fn spawn_eco(
             (format!("EcoQoS {v} for {ok}/{total} processes in {name} group"), None, rollbacks)
         }
     });
+    // Optimistic override only after the job really reached the worker.
+    if submitted {
+        for (pid, st) in keys {
+            state.record_eco_override(pid, st, enable);
+        }
+    }
 }
 pub(crate) fn spawn_open(state: &mut CpuTableState, targets: Vec<GroupTarget>) {
     let t = targets.into_iter().next().unwrap();
@@ -127,13 +128,9 @@ pub(crate) fn spawn_open(state: &mut CpuTableState, targets: Vec<GroupTarget>) {
     });
 }
 pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, name: String) {
-    state.selected_pid = None;
-    state.selected_start_time = None;
-    state.selected_name = None;
-    state.confirm_kill = None;
     let total = targets.len();
     wk(state);
-    state.spawn_menu_action(move || {
+    let submitted = state.spawn_menu_action(move || {
         let (mut ok, mut last) = (0, String::new());
         let mut skipped_protected = 0usize;
         let mut leader_checked = false;
@@ -149,10 +146,9 @@ pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, n
                     continue;
                 }
             }
-            let (pid, ct) = (t.pid, t.creation_time);
+            // TerminateProcess success is final: a still-closing handle is not a mismatch.
             match q::terminate_process(t.pid, &t.name, t.creation_time, t.exe_path) {
-                Ok(()) if ct.is_none_or(|c| !matches!(crate::modules::memory::query_creation_time_by_pid(pid), Some(cur) if cur == c)) => ok += 1,
-                Ok(()) => last = "identity mismatch".to_owned(),
+                Ok(()) => ok += 1,
                 Err(e) => last = e,
             }
         }
@@ -169,6 +165,13 @@ pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, n
         };
         (m, None, Vec::new())
     });
+    // Clear selection/kill state only once the job was actually accepted.
+    if submitted {
+        state.selected_pid = None;
+        state.selected_start_time = None;
+        state.selected_name = None;
+        state.confirm_kill = None;
+    }
 }
 pub(crate) fn render_bottom_action_bar(
     ui: &mut egui::Ui,

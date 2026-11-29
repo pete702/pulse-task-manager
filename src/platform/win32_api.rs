@@ -92,10 +92,10 @@ pub fn trim_own_working_set() -> bool {
     false
 }
 
-/// Returns PULSE's own working set in MiB via K32GetProcessMemoryInfo.
+/// Returns PULSE's own working set in MiB; `None` when the Win32 query fails.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-pub fn own_working_set_mb() -> f32 {
+pub fn own_working_set_mb() -> Option<f32> {
     let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
     counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
 
@@ -103,15 +103,15 @@ pub fn own_working_set_mb() -> f32 {
     let result =
         unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) };
 
-    if result == 0 {
-        0.0
+    if result == 0 || counters.WorkingSetSize == 0 {
+        None
     } else {
-        (counters.WorkingSetSize as f64 / (1024.0 * 1024.0)) as f32
+        Some((counters.WorkingSetSize as f64 / (1024.0 * 1024.0)) as f32)
     }
 }
 
-/// Non-Windows fallback for own working set.
+/// Non-Windows fallback: the query is unavailable, never a fake `0.0`.
 #[cfg(not(target_os = "windows"))]
-pub fn own_working_set_mb() -> f32 {
-    0.0
+pub fn own_working_set_mb() -> Option<f32> {
+    None
 }

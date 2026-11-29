@@ -21,14 +21,15 @@ fn cached_version() -> &'static str {
 
 static LAST_SELF_RAM_X10: AtomicU32 = AtomicU32::new(426);
 
-fn cached_self_ram_mb(fresh: Option<f32>) -> f32 {
+fn cached_self_ram_mb(fresh: Option<f32>) -> Option<f32> {
     if let Some(v) = fresh {
         let clean = if v.is_finite() && v > 0.0 && v < 1_000_000.0 { v } else { 0.0 };
         if clean > 0.0 {
             LAST_SELF_RAM_X10.store((clean * 10.0).round() as u32, Ordering::Relaxed);
         }
     }
-    LAST_SELF_RAM_X10.load(Ordering::Relaxed) as f32 / 10.0
+    let x10 = LAST_SELF_RAM_X10.load(Ordering::Relaxed);
+    (x10 > 0).then_some(x10 as f32 / 10.0)
 }
 
 fn cached_format_uptime(uptime_secs: u64) -> Arc<str> {
@@ -98,7 +99,8 @@ pub fn render_top_panel(
         }
         _ => (0.0, 0.0),
     };
-    let ram_mb = cached_self_ram_mb(latest_snapshot.as_ref().map(|s| s.pulse_ram_mb));
+    let ram_mb = cached_self_ram_mb(latest_snapshot.as_ref().and_then(|s| s.pulse_ram_mb));
+    let ram_text = ram_mb.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB"));
     let slot_w = if bar_w >= 1280.0 { 310.0 } else { 186.0 };
     if bar_w >= 1080.0 {
         let readout = if bar_w >= 1280.0 {
@@ -118,7 +120,7 @@ pub fn render_top_panel(
                 .wrap(false)
                 .truncate(true);
                 ui.add(label).on_hover_text(format!(
-                    "PULSE: {ram_mb:.1} MB | UI: {last_ui_ms:.2} ms | OS: {} | {}: {uptime_str}",
+                    "PULSE: {ram_text} | UI: {last_ui_ms:.2} ms | OS: {} | {}: {uptime_str}",
                     os_locale_short(),
                     Key::UptimeLabel.t()
                 ));

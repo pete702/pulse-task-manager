@@ -163,19 +163,23 @@ pub fn trim_working_set_outcome(
     Ok(before.saturating_sub(after))
 }
 
-/// Per-process verified working set trim with query-first handle verification.
+/// One handle that can both sample and empty the working set: no second PID lookup.
+#[cfg(target_os = "windows")]
+pub(crate) fn trim_handle_access() -> u32 {
+    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA
+}
+
+/// Per-process verified working set trim on ONE verified handle.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 pub fn trim_single_pid(target: &ProcessTarget) -> Result<u64, TrimSkipReason> {
     pre_handle_check(target)?;
-    let query = open_raw_checked(PROCESS_QUERY_LIMITED_INFORMATION, target.pid)?;
-    verify_live_query_handle(&query, target)?;
-    let mut_handle = open_raw_checked(PROCESS_SET_QUOTA, target.pid)?;
-    let _keep_query_alive = &query;
-    let ws_before = unsafe { query_working_set(mut_handle.as_raw()) };
-    let empty_ok = unsafe { K32EmptyWorkingSet(mut_handle.as_raw()) } != 0;
+    let handle = open_raw_checked(trim_handle_access(), target.pid)?;
+    verify_live_query_handle(&handle, target)?;
+    let ws_before = unsafe { query_working_set(handle.as_raw()) };
+    let empty_ok = unsafe { K32EmptyWorkingSet(handle.as_raw()) } != 0;
     let empty_err = if empty_ok { 0 } else { unsafe { GetLastError() } };
-    let ws_after = unsafe { query_working_set(mut_handle.as_raw()) };
+    let ws_after = unsafe { query_working_set(handle.as_raw()) };
     trim_working_set_outcome(ws_before, empty_ok, empty_err, ws_after)
 }
 
@@ -214,4 +218,45 @@ pub fn trim_processes_working_sets(targets: &[ProcessTarget]) -> ReclaimReport {
 /// Alias-free batch trim for selected/group targets.
 pub fn trim_process_group(targets: &[ProcessTarget]) -> ReclaimReport {
     trim_processes_working_sets(targets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(pid: u32) -> ProcessTarget {
+        ProcessTarget { pid, creation_time: Some(1), name: "app.exe".to_owned(), exe_path: None }
+    }
+
+    #[test]
+    fn pre_handle_check_blocks_kernel_and_self() {
+        assert_eq!(pre_handle_check(&target(0)), Err(TrimSkipReason::Protected));
+        assert_eq!(pre_handle_check(&target(4)), Err(TrimSkipReason::Protected));
+        let me = target(std::process::id());
+        assert_eq!(pre_handle_check(&me), Err(TrimSkipReason::Protected));
+        assert_eq!(pre_handle_check(&target(999_999_999)), Ok(()));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn trim_handle_requests_query_and_quota_together() {
+        let access = trim_handle_access();
+        assert_ne!(access & PROCESS_QUERY_LIMITED_INFORMATION, 0, "working set sample needs query");
+        assert_ne!(access & PROCESS_SET_QUOTA, 0, "K32EmptyWorkingSet needs quota");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn trim_outcome_requires_before_and_after_samples() {
+        assert_eq!(trim_working_set_outcome(None, true, 0, Some(1)), Err(TrimSkipReason::Other));
+        assert_eq!(trim_working_set_outcome(Some(4096), true, 0, Some(1024)), Ok(3072));
+        assert_eq!(
+            trim_working_set_outcome(Some(4096), false, 5, Some(4096)),
+            Err(TrimSkipReason::AccessDenied)
+        );
+        assert_eq!(
+            trim_working_set_outcome(Some(4096), true, 0, None),
+            Err(TrimSkipReason::NotFoundOrMismatch)
+        );
+    }
 }

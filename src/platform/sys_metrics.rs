@@ -26,7 +26,7 @@ pub(crate) fn is_pulse_main_window_title(title: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-pub fn get_hwnd(_ctx: &eframe::egui::Context) -> isize {
+pub fn get_hwnd() -> isize {
     use std::sync::atomic::{AtomicIsize, Ordering};
     static FOUND: AtomicIsize = AtomicIsize::new(0);
     if FOUND.load(Ordering::Relaxed) != 0 {

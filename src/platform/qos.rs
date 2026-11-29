@@ -1,6 +1,8 @@
 //! Process actions for the CPU table context menu.
 //! Provides EcoQoS, working-set trim, file location, and verified termination.
 #[cfg(target_os = "windows")]
+use super::eco_priority::{disable_priority_target, eco_key, enable_priority_target};
+#[cfg(target_os = "windows")]
 use crate::platform::actions::open_process_file_location as open_path;
 use crate::platform::actions::terminate_process_group;
 use crate::platform::handle::verify_pid_safety_gate;
@@ -17,7 +19,7 @@ use std::sync::{Mutex, OnceLock};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Threading::{
     GetPriorityClass, GetProcessInformation, ProcessPowerThrottling, SetPriorityClass,
-    SetProcessInformation, IDLE_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    SetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
     PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
 };
@@ -43,11 +45,6 @@ pub(crate) fn resolve_restore_priority(key: (u32, u64)) -> Result<u32, String> {
     let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
     let g = slot.lock().unwrap_or_else(|e| e.into_inner());
     g.0.get(&key).copied().ok_or_else(|| "No saved priority class for this process".to_string())
-}
-/// No saved priority class means the process is already IDLE_PRIORITY_CLASS.
-#[cfg(target_os = "windows")]
-pub(crate) fn restore_priority(saved: Result<u32, String>) -> u32 {
-    saved.unwrap_or(IDLE_PRIORITY_CLASS)
 }
 pub(crate) fn target_for(
     pid: u32,
@@ -91,13 +88,15 @@ pub fn set_process_eco_qos(
     if orig_prio == 0 {
         return Err("Failed to read process priority class".to_string());
     }
-    let priority = if enable {
-        IDLE_PRIORITY_CLASS
+    let target_prio = if enable {
+        enable_priority_target(orig_prio)
     } else {
-        restore_priority(resolve_restore_priority((pid, ct)))
+        disable_priority_target(resolve_restore_priority((pid, ct)), orig_prio)
     };
-    if unsafe { SetPriorityClass(handle.as_raw(), priority) } == 0 {
-        return Err("Failed to update process priority class for EcoQoS".to_string());
+    if let Some(priority) = target_prio {
+        if unsafe { SetPriorityClass(handle.as_raw(), priority) } == 0 {
+            return Err("Failed to update process priority class for EcoQoS".to_string());
+        }
     }
     let (control_mask, state_mask) = build_throttling_masks(enable);
     let state = PROCESS_POWER_THROTTLING_STATE {
@@ -118,18 +117,17 @@ pub fn set_process_eco_qos(
         return Err("Windows rejected EcoQoS power throttling state".to_string());
     }
     if enable {
-        if orig_prio != IDLE_PRIORITY_CLASS {
-            let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
-            let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
-            let (map, order) = &mut *g;
-            crate::util::insert_capped_fifo(map, order, 512, (pid, ct), orig_prio);
-        }
+        // Always remember the exact class (even IDLE), so disable can restore it verbatim.
+        let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
+        let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let (map, order) = &mut *g;
+        crate::util::insert_capped_fifo(map, order, 512, (pid, ct), orig_prio);
     } else if let Some(slot) = ORIG_PRIORITY.get() {
         let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
         let (map, order) = &mut *g;
         crate::util::remove_capped_fifo(map, order, &(pid, ct));
     }
-    pending_insert((pid, ct), Some(enable));
+    pending_insert(eco_key(pid, ct), Some(enable));
     Ok(())
 }
 #[cfg(not(target_os = "windows"))]
@@ -253,12 +251,6 @@ pub fn terminate_process(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    #[cfg(target_os = "windows")]
-    fn disable_without_saved_priority_stays_idle() {
-        assert_eq!(restore_priority(Err("none".into())), IDLE_PRIORITY_CLASS);
-        assert_eq!(restore_priority(Ok(0x20)), 0x20);
-    }
     #[test]
     fn pending_eco_fifo_evicts_earliest_at_cap() {
         let slot = PENDING_ECO.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));

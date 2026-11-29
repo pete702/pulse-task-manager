@@ -29,8 +29,8 @@ use crate::platform::pdh_gpu_counters::GpuTelemetrySnapshot;
 pub struct SystemSnapshot {
     /// System uptime in seconds (from `sysinfo::System::uptime()`).
     pub uptime_secs: u64,
-    /// RAM usage of the PULSE process itself in megabytes.
-    pub pulse_ram_mb: f32,
+    /// RAM usage of the PULSE process itself in megabytes; `None` when the query failed.
+    pub pulse_ram_mb: Option<f32>,
     /// OS-level memory snapshot (RAM/Swap totals, usage, cached).
     pub memory: Option<MemSnapshot>,
     /// OS-level CPU snapshot (total %, per-core %, hottest core, frequency, processes).
@@ -46,12 +46,21 @@ pub struct SystemSnapshot {
 }
 
 impl SystemSnapshot {
+    /// `"--"` when the own working-set query failed, otherwise a 1-decimal MiB value.
+    pub fn pulse_ram_text(&self) -> String {
+        self.pulse_ram_mb.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB"))
+    }
+
     #[cfg(test)]
     #[inline]
-    pub fn new(uptime_secs: u64, pulse_ram_mb: f32, memory: Option<MemSnapshot>) -> Self {
+    pub fn new(
+        uptime_secs: u64,
+        pulse_ram_mb: impl Into<Option<f32>>,
+        memory: Option<MemSnapshot>,
+    ) -> Self {
         Self {
             uptime_secs,
-            pulse_ram_mb,
+            pulse_ram_mb: pulse_ram_mb.into(),
             memory,
             cpu: None,
             storage: StorageSnapshot::default(),
@@ -64,14 +73,14 @@ impl SystemSnapshot {
     #[inline]
     pub fn new_with_jitter(
         uptime_secs: u64,
-        pulse_ram_mb: f32,
+        pulse_ram_mb: impl Into<Option<f32>>,
         memory: Option<MemSnapshot>,
         cpu: Option<CpuSnapshot>,
         jitter_ms: u32,
     ) -> Self {
         Self {
             uptime_secs,
-            pulse_ram_mb,
+            pulse_ram_mb: pulse_ram_mb.into(),
             memory,
             cpu,
             storage: StorageSnapshot::default(),

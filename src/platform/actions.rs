@@ -68,15 +68,19 @@ impl TerminateReport {
     }
 }
 
+/// One handle that both proves identity and terminates: no second PID lookup.
+#[cfg(target_os = "windows")]
+pub(crate) fn terminate_handle_access() -> u32 {
+    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE
+}
+
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 fn terminate_single_target(target: &ProcessTarget) -> Result<(), TrimSkipReason> {
     pre_handle_check(target)?;
-    let query = open_raw_checked(PROCESS_QUERY_LIMITED_INFORMATION, target.pid)?;
-    verify_live_query_handle(&query, target)?;
-    let mut_handle = open_raw_checked(PROCESS_TERMINATE, target.pid)?;
-    let _keep_query_alive = &query;
-    if unsafe { TerminateProcess(mut_handle.as_raw(), 1) } == 0 {
+    let handle = open_raw_checked(terminate_handle_access(), target.pid)?;
+    verify_live_query_handle(&handle, target)?;
+    if unsafe { TerminateProcess(handle.as_raw(), 1) } == 0 {
         let err = unsafe { GetLastError() };
         return Err(map_win32_error(err));
     }

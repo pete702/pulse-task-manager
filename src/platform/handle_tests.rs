@@ -3,9 +3,18 @@
 #[cfg(test)]
 mod tests {
     use crate::platform::handle::{
-        critical_query_failed_code, next_path_buf_cap, verify_pid_safety_gate_ex,
+        critical_query_failed_code, next_path_buf_cap, resolve_cached_elevation,
+        verify_pid_safety_gate_ex,
     };
     use crate::platform::protected::full_paths_match;
+
+    #[test]
+    fn transient_elevation_failure_is_never_cached() {
+        assert_eq!(resolve_cached_elevation(None, Some(true)), (true, Some(true)));
+        assert_eq!(resolve_cached_elevation(None, Some(false)), (false, Some(false)));
+        assert_eq!(resolve_cached_elevation(None, None), (false, None));
+        assert_eq!(resolve_cached_elevation(Some(true), None), (true, Some(true)));
+    }
 
     #[test]
     fn test_path_aware_safety_gate_svchost() {

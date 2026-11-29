@@ -47,13 +47,20 @@ fn cached_status(active_processes: u32) -> Arc<str> {
     })
 }
 
-fn cached_diag(pulse_ram_mb: f32, last_ui_ms: f32) -> Arc<str> {
-    let ram = if pulse_ram_mb.is_finite() { pulse_ram_mb.max(0.0) } else { 0.0 };
+fn cached_diag(pulse_ram_mb: Option<f32>, last_ui_ms: f32) -> Arc<str> {
+    let ram = pulse_ram_mb.filter(|v| v.is_finite()).map(|v| v.max(0.0));
     let ui_ms = if last_ui_ms.is_finite() { last_ui_ms.max(0.0) } else { 0.0 };
-    let key =
-        (ram * 10.0).round().max(0.0) as u64 * 100_000 + (ui_ms / 10.0).round().max(0.0) as u64;
+    let ui_slot = (ui_ms / 10.0).round().max(0.0) as u64;
+    let key = match ram {
+        Some(v) => ((v * 10.0).round().max(0.0) as u64) * 100_000 + ui_slot,
+        None => (1u64 << 63) | ui_slot,
+    };
     cached_text(3, key, || {
-        format!("PULSE: {ram:.1} MB | UI: {ui_ms:.2} ms | OS: {}", os_locale_short())
+        let ram_text = match ram {
+            Some(v) => format!("{v:.1} MB"),
+            None => "--".to_owned(),
+        };
+        format!("PULSE: {ram_text} | UI: {ui_ms:.2} ms | OS: {}", os_locale_short())
     })
 }
 
@@ -203,6 +210,14 @@ mod tests {
     fn cached_drops_hides_when_zero() {
         assert_eq!(cached_drops(0).as_ref(), "");
         assert_eq!(cached_drops(5).as_ref(), "Drops: 5");
+    }
+
+    #[test]
+    fn unknown_self_ram_renders_dashes() {
+        let line = cached_diag(None, 1.5);
+        assert!(line.contains("PULSE: -- |"), "got {line}");
+        let known = cached_diag(Some(12.34), 1.5);
+        assert!(known.contains("PULSE: 12.3 MB |"), "got {known}");
     }
 
     #[test]

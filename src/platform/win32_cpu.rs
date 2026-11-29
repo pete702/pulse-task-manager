@@ -10,6 +10,20 @@ use windows_sys::Win32::System::Power::{CallNtPowerInformation, ProcessorInforma
 #[cfg(target_os = "windows")]
 const MAX_CORES: usize = 256;
 
+/// `ALL_PROCESSOR_GROUPS`: count/query every logical processor, not only group 0.
+#[cfg(target_os = "windows")]
+const ALL_PROCESSOR_GROUPS: u16 = 0xFFFF;
+
+/// Total active logical processors across all processor groups, clamped to the query buffer.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn active_processor_count() -> usize {
+    let count = unsafe {
+        windows_sys::Win32::System::Threading::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)
+    } as usize;
+    count.clamp(1, MAX_CORES)
+}
+
 /// Cached CPU brand string (read once at startup).
 static CPU_BRAND: OnceLock<Arc<str>> = OnceLock::new();
 
@@ -47,8 +61,7 @@ fn fallback_brand(sys: &System) -> String {
 #[allow(unsafe_code)]
 pub fn init_cpu_brand_and_base_mhz(sys: &mut System) {
     // Read base MHz via Win32 (same logic as read_cpu_frequencies but only for base)
-    let n = unsafe { windows_sys::Win32::System::Threading::GetActiveProcessorCount(0) } as usize;
-    let n = n.clamp(1, MAX_CORES);
+    let n = active_processor_count();
 
     let mut buf = [ProcessorPowerInfo::default(); MAX_CORES];
     let status = unsafe {
@@ -124,9 +137,7 @@ pub fn read_cpu_frequencies() -> (u64, u64) {
             const { std::cell::RefCell::new(Vec::new()) };
     }
     let base_mhz = get_base_mhz();
-    let count = (unsafe { windows_sys::Win32::System::Threading::GetActiveProcessorCount(0) }
-        as usize)
-        .clamp(1, MAX_CORES);
+    let count = active_processor_count();
     FREQ_BUF.with(|cell| {
         let mut buf = cell.borrow_mut();
         if buf.len() != count {
@@ -227,5 +238,11 @@ mod tests {
         assert_eq!(decode_utf16_cstr(&buf), "AMD Ryzen 9");
         let buf2: Vec<u16> = "abc\0def".encode_utf16().collect();
         assert_eq!(decode_utf16_cstr(&buf2), "abc");
+    }
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn all_group_processor_count_is_bounded() {
+        let count = active_processor_count();
+        assert!((1..=MAX_CORES).contains(&count), "count={count}");
     }
 }

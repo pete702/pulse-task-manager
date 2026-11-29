@@ -112,7 +112,7 @@ pub fn update(app: &mut PulseApp, ctx: &egui::Context) {
     }
     #[cfg(target_os = "windows")]
     if app.main_hwnd == 0 {
-        let hwnd = crate::platform::sys_metrics::get_hwnd(ctx);
+        let hwnd = crate::platform::sys_metrics::get_hwnd();
         if hwnd != 0 {
             app.main_hwnd = hwnd;
             let _ = crate::platform::sys_metrics::set_dark_title_bar(hwnd);

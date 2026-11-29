@@ -92,15 +92,20 @@ impl CpuTableState {
         self.baseline_scan_gen = scan_generation;
         deltas
     }
-    pub fn spawn_menu_action(&mut self, job: impl FnOnce() -> super::ActionMsg + Send + 'static) {
+    /// Queues a menu action. Returns false when the job was NOT accepted (busy or no worker),
+    /// so callers only apply optimistic UI state after real submission.
+    pub fn spawn_menu_action(
+        &mut self,
+        job: impl FnOnce() -> super::ActionMsg + Send + 'static,
+    ) -> bool {
         if self.action_rx.is_some() {
-            return;
+            return false;
         }
         self.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
         let Some(worker) = action_worker() else {
             self.last_action_msg =
                 Some(("Action failed (worker unavailable)".to_owned(), Instant::now()));
-            return;
+            return false;
         };
         let (done_tx, done_rx) = mpsc::channel();
         self.action_rx = Some(done_rx);
@@ -109,7 +114,9 @@ impl CpuTableState {
             self.action_rx = None;
             self.last_action_msg =
                 Some(("Action failed (worker disconnected)".to_owned(), Instant::now()));
+            return false;
         }
+        true
     }
     pub fn poll_menu_action(&mut self) {
         if let Some(rx) = self.action_rx.take() {

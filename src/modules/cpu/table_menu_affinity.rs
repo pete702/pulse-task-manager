@@ -13,7 +13,12 @@ pub(crate) fn spawn_affinity(
 ) {
     let items: Vec<AffinityTarget> = targets
         .into_iter()
-        .map(|t| AffinityTarget { pid: t.pid, start_time: t.start_time, exe_path: t.exe_path })
+        .map(|t| AffinityTarget {
+            pid: t.pid,
+            start_time: t.start_time,
+            creation_time: t.creation_time,
+            exe_path: t.exe_path,
+        })
         .collect();
     state.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
     state.spawn_menu_action(move || {

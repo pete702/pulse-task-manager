@@ -58,29 +58,55 @@ impl Drop for SafeHandle {
 
 static ELEVATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
+/// Pure cache policy: only a successful probe is stored, so a transient API failure
+/// (which reports USER for this call) can never be memoized as `false`.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn resolve_cached_elevation(
+    cached: Option<bool>,
+    probed: Option<bool>,
+) -> (bool, Option<bool>) {
+    match (cached, probed) {
+        (Some(value), _) => (value, Some(value)),
+        (None, Some(value)) => (value, Some(value)),
+        (None, None) => (false, None),
+    }
+}
+
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-pub fn is_app_elevated() -> bool {
-    *ELEVATED.get_or_init(|| unsafe {
-        let mut raw_token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) == 0 {
-            return false;
-        }
-        let _guard = match SafeHandle::from_raw(raw_token) {
-            Some(h) => h,
-            None => return false,
-        };
-        let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
-        let mut ret = 0u32;
-        let ok = GetTokenInformation(
-            raw_token,
+fn query_elevated() -> Option<bool> {
+    let mut raw_token = HANDLE::default();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) } == 0 {
+        return None;
+    }
+    let guard = SafeHandle::from_raw(raw_token)?;
+    let mut elevation: TOKEN_ELEVATION = unsafe { std::mem::zeroed() };
+    let mut ret = 0u32;
+    let ok = unsafe {
+        GetTokenInformation(
+            guard.as_raw(),
             TokenElevation,
             &mut elevation as *mut _ as *mut _,
             std::mem::size_of::<TOKEN_ELEVATION>() as u32,
             &mut ret,
-        );
-        ok != 0 && elevation.TokenIsElevated != 0
-    })
+        )
+    };
+    (ok != 0).then_some(elevation.TokenIsElevated != 0)
+}
+
+#[cfg(target_os = "windows")]
+pub fn is_app_elevated() -> bool {
+    let (value, store) = resolve_cached_elevation(ELEVATED.get().copied(), {
+        if ELEVATED.get().is_some() {
+            None
+        } else {
+            query_elevated()
+        }
+    });
+    if let Some(v) = store {
+        let _ = ELEVATED.set(v);
+    }
+    value
 }
 #[cfg(not(target_os = "windows"))]
 pub fn is_app_elevated() -> bool {

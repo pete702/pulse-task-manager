@@ -1,6 +1,6 @@
 //! Unit tests for the (pid, creation_time) suspend registry and NTSTATUS gating.
 use super::suspend::{
-    apply_results, filetime_to_unix_secs, is_process_suspended, is_suspend_blocklisted, lock,
+    apply_results, entry_present, is_process_suspended, is_suspend_blocklisted, lock,
     matches_suspended_entry, reset_registry, resume_disposition, should_remove_entry, ActionResult,
     SuspendedEntry,
 };
@@ -32,11 +32,14 @@ fn blocklist_covers_critical_hosts_and_self() {
 }
 
 #[test]
-fn filetime_conversion_matches_unix_epoch() {
-    const TICKS: u64 = 10_000_000;
-    const EPOCH: u64 = 11_644_473_600;
-    assert_eq!(filetime_to_unix_secs((EPOCH + 3600) * TICKS), 3600);
-    assert_eq!(filetime_to_unix_secs(0), 0);
+fn duplicate_identity_is_detected_before_suspending() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    reset_registry();
+    seed(7901, 1234);
+    assert!(entry_present(&lock(), 7901, 1234));
+    assert!(!entry_present(&lock(), 7901, 1235), "new FILETIME means a reused PID");
+    assert!(!entry_present(&lock(), 7902, 1234));
+    assert_eq!(lock().len(), 1, "predicate must never mutate the registry");
 }
 
 #[test]

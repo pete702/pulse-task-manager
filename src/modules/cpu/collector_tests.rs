@@ -3,6 +3,13 @@
 use super::{creation_probe_budget, pid_contains, CpuCollector};
 use crate::modules::cpu::table_sort::contains_ci;
 
+/// Serializes tests that share the process-global `ORIG_PRIORITY` map.
+static PRIO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn prio_guard() -> std::sync::MutexGuard<'static, ()> {
+    PRIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn disk_rates_from_prev_first_sample_none() {
     assert_eq!(CpuCollector::disk_rates_from_prev(None, 1_000_000, 2_000_000, 1.0), (0.0, 0.0));
@@ -99,6 +106,7 @@ mod qos_action {
     }
     #[test]
     fn priority_restore_and_fifo_eviction() {
+        let _guard = super::prio_guard();
         let key = (999_001u32, 777u64);
         let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
         {
@@ -160,6 +168,7 @@ fn live_eco_qos_enable_and_restore_roundtrip() {
         .expect("spawn ping child");
     let guard = ChildGuard(child);
     let pid = guard.0.id();
+    let _prio_guard = prio_guard();
     let initial_prio = query_prio(pid);
     assert_ne!(initial_prio, 0);
     let ct = crate::modules::memory::query_creation_time_by_pid(pid).expect("child creation time");
