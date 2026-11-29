@@ -127,13 +127,14 @@ mod tests {
 
     #[test]
     fn test_one_minute_axis_labels_are_sparse() {
-        assert_eq!(axis_label(60, -1.0), "-1m");
-        assert_eq!(axis_label(60, -0.5), "-0.5m");
-        assert_eq!(axis_label(60, 0.0), "0m");
+        // One "time ago" convention everywhere: no minus signs.
+        assert_eq!(axis_label(60, -1.0), "60s");
+        assert_eq!(axis_label(60, -0.5), "30s");
+        assert_eq!(axis_label(60, 0.0), "0s");
         for mark in [-0.9, -0.8, -0.7, -0.6, -0.4, -0.3, -0.2, -0.1] {
             assert_eq!(axis_label(60, mark), "", "1m axis must hide mark {mark}");
         }
-        assert_eq!(axis_label(300, -4.0), "-4m");
+        assert_eq!(axis_label(300, -4.0), "4m");
         assert_eq!(axis_label(900, 0.0), "0m");
     }
 

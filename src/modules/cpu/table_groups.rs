@@ -18,11 +18,41 @@ pub fn group_member_count_label(count: usize) -> String {
     format!("({count} procs)")
 }
 
+/// Clones share a name and, when the path is known, the exact executable:
+/// unrelated binaries with the same file name must never merge.
+type GroupKey = (Arc<str>, Option<Arc<str>>);
+
+fn group_key(item: &ProcessCpuItem) -> GroupKey {
+    let name: Arc<str> = Arc::from(item.name.to_ascii_lowercase());
+    let path = if item.exe_path.is_empty() {
+        None
+    } else {
+        Some(Arc::<str>::from(item.exe_path.to_ascii_lowercase()))
+    };
+    (name, path)
+}
+
+/// Merges one member's EcoQoS into a group; disagreeing members become `Mixed`.
+fn merge_group_eco(ex: &mut ProcessCpuItem, next: Option<bool>) {
+    if ex.eco_mixed {
+        return;
+    }
+    match (ex.eco_qos, next) {
+        (Some(a), Some(b)) if a != b => {
+            ex.eco_mixed = true;
+            ex.eco_qos = None;
+        }
+        (None, Some(b)) => ex.eco_qos = Some(b),
+        _ => {}
+    }
+}
+
 pub fn aggregate_grouped_items(items: Vec<ProcessCpuItem>) -> Vec<ProcessCpuItem> {
-    let mut grouped: HashMap<Arc<str>, ProcessCpuItem> = HashMap::new();
+    let mut grouped: HashMap<GroupKey, ProcessCpuItem> = HashMap::new();
     for mut item in items {
         item.cpu_pct = sanitize_group_cpu_percent(item.cpu_pct);
-        let key: Arc<str> = Arc::clone(&item.name).to_ascii_lowercase().into();
+        let next_eco = item.eco_qos;
+        let key = group_key(&item);
         grouped
             .entry(key)
             .and_modify(|ex| {
@@ -37,6 +67,7 @@ pub fn aggregate_grouped_items(items: Vec<ProcessCpuItem>) -> Vec<ProcessCpuItem
                 ex.disk_write_mb_s += item.disk_write_mb_s;
                 ex.ram_delta_10s = ex.ram_delta_10s.saturating_add(item.ram_delta_10s);
                 ex.clone_count += 1;
+                merge_group_eco(ex, next_eco);
                 ex.update_formatted();
             })
             .or_insert(item);
@@ -53,11 +84,47 @@ pub fn aggregate_grouped_items(items: Vec<ProcessCpuItem>) -> Vec<ProcessCpuItem
 
 #[cfg(test)]
 mod tests {
-    use super::group_member_count_label;
+    use super::*;
 
     #[test]
     fn group_member_count_label_formats() {
         assert_eq!(group_member_count_label(3), "(3 procs)");
         assert_eq!(group_member_count_label(1), "(1 procs)");
+    }
+
+    fn item(pid: u32, name: &str, path: &str, eco: Option<bool>) -> ProcessCpuItem {
+        let mut it = ProcessCpuItem::new(pid, Arc::from(name), 1.0, 100, None);
+        it.exe_path = Arc::from(path);
+        it.eco_qos = eco;
+        it
+    }
+
+    #[test]
+    fn exe_path_keeps_unrelated_binaries_apart() {
+        let rows = aggregate_grouped_items(vec![
+            item(1, "chrome.exe", "C:\\A\\chrome.exe", Some(true)),
+            item(2, "chrome.exe", "C:\\B\\chrome.exe", Some(true)),
+            item(3, "chrome.exe", "C:\\A\\chrome.exe", Some(true)),
+        ]);
+        assert_eq!(rows.len(), 2, "same name, different exe paths never merge");
+        let a = rows.iter().find(|r| r.exe_path.as_ref() == "C:\\A\\chrome.exe").unwrap();
+        assert_eq!((a.clone_count, a.eco_qos, a.eco_mixed), (2, Some(true), false));
+        let b = rows.iter().find(|r| r.exe_path.as_ref() == "C:\\B\\chrome.exe").unwrap();
+        assert_eq!(b.clone_count, 1);
+    }
+
+    #[test]
+    fn disagreeing_clone_members_report_mixed_eco() {
+        let rows = aggregate_grouped_items(vec![
+            item(1, "app.exe", "C:\\A\\app.exe", Some(true)),
+            item(2, "app.exe", "C:\\A\\app.exe", Some(false)),
+        ]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].eco_qos, rows[0].eco_mixed), (None, true));
+        let agree = aggregate_grouped_items(vec![
+            item(3, "ok.exe", "C:\\A\\ok.exe", Some(false)),
+            item(4, "ok.exe", "C:\\A\\ok.exe", Some(false)),
+        ]);
+        assert_eq!((agree[0].eco_qos, agree[0].eco_mixed), (Some(false), false));
     }
 }

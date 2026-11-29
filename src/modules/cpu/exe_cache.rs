@@ -56,39 +56,34 @@ fn worker_tx() -> Option<&'static mpsc::Sender<(u32, u64)>> {
     if WORKER_FAILED.load(Ordering::Acquire) {
         return None;
     }
-    Some(EXE_WORKER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<(u32, u64)>();
-        std::thread::Builder::new()
-            .name("pulse-exe-cache".into())
-            .spawn(move || {
-                while let Ok((pid, start_time)) = rx.recv() {
-                    let resolved = resolve_path(pid).filter(|p| !p.is_empty());
-                    let entry = match resolved {
-                        Some(path) => ExeCacheEntry { text: path, retry_after: None },
-                        None => ExeCacheEntry {
-                            text: format_exe_fallback(pid, false),
-                            retry_after: Some(Instant::now() + FALLBACK_TTL),
-                        },
-                    };
-                    let mut g = cache_slot().lock().unwrap_or_else(|e| e.into_inner());
-                    let (map, order) = &mut *g;
-                    crate::util::insert_capped_fifo(
-                        map,
-                        order,
-                        CACHE_CAP,
-                        (pid, start_time),
-                        entry,
-                    );
-                    let mut q = queued_slot().lock().unwrap_or_else(|e| e.into_inner());
-                    q.remove(&(pid, start_time));
-                }
-            })
-            .unwrap_or_else(|_| {
-                WORKER_FAILED.store(true, Ordering::Release);
-                panic!("spawn exe cache worker")
-            });
-        tx
-    }))
+    if let Some(tx) = EXE_WORKER.get() {
+        return Some(tx);
+    }
+    let (tx, rx) = mpsc::channel::<(u32, u64)>();
+    let spawned = std::thread::Builder::new().name("pulse-exe-cache".into()).spawn(move || {
+        while let Ok((pid, start_time)) = rx.recv() {
+            let resolved = resolve_path(pid).filter(|p| !p.is_empty());
+            let entry = match resolved {
+                Some(path) => ExeCacheEntry { text: path, retry_after: None },
+                None => ExeCacheEntry {
+                    text: format_exe_fallback(pid, false),
+                    retry_after: Some(Instant::now() + FALLBACK_TTL),
+                },
+            };
+            let mut g = cache_slot().lock().unwrap_or_else(|e| e.into_inner());
+            let (map, order) = &mut *g;
+            crate::util::insert_capped_fifo(map, order, CACHE_CAP, (pid, start_time), entry);
+            let mut q = queued_slot().lock().unwrap_or_else(|e| e.into_inner());
+            q.remove(&(pid, start_time));
+        }
+    });
+    if spawned.is_err() {
+        // Never panic inside get_or_init: callers fall back to `finish_as_failed`.
+        WORKER_FAILED.store(true, Ordering::Release);
+        return None;
+    }
+    let _ = EXE_WORKER.set(tx);
+    EXE_WORKER.get()
 }
 
 fn finish_as_failed(pid: u32, start_time: u64) {

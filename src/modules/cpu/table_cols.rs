@@ -172,11 +172,23 @@ pub fn draw_separators(
         if hot {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
-        let dx = resp.drag_delta().x;
+        // Anchor each frame to the drag-start widths: cumulative pointer deltas must not compound.
+        let drag_id = egui::Id::new("pulse_cpu_col_drag").with(i);
+        let px = ui.ctx().pointer_interact_pos().map_or(f32::NAN, |p| p.x);
+        if resp.drag_started() {
+            ui.ctx().data_mut(|d| d.insert_temp(drag_id, (*widths, px)));
+        }
         let mut changed = false;
-        if dx != 0.0 && resp.dragged() {
-            apply_drag(widths, i, dx);
-            changed = true;
+        if resp.dragged() {
+            let base: Option<([f32; 7], f32)> = ui.ctx().data(|d| d.get_temp(drag_id));
+            if let Some((base, start_x)) = base {
+                let mut w = base;
+                apply_drag(&mut w, i, px - start_x);
+                changed = w != *widths;
+                *widths = w;
+            }
+        } else if resp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.remove_temp::<([f32; 7], f32)>(drag_id));
         }
         if resp.double_clicked() {
             autofit_widths(widths, i, rows);
@@ -206,15 +218,6 @@ mod tests {
             assert!(w[i] >= MIN_COL_W[i] - 0.001, "col {i} below min");
         }
         assert!((w.iter().sum::<f32>() - avail.max(MIN_SUM)).abs() < 0.05);
-    }
-    fn assert_drag_sep1_left() {
-        let mut w = default_widths(1000.0);
-        fit_column_widths(&mut w, 1000.0);
-        let before = w;
-        apply_drag(&mut w, 1, -40.0);
-        let freed = (before[0] - w[0]) + (before[1] - w[1]);
-        assert!((w[2] - before[2] - freed).abs() < 0.01);
-        assert_eq!([w[3], w[4], w[5], w[6]], [before[3], before[4], before[5], before[6]]);
     }
     fn assert_width_clamp_and_narrow_truncate() {
         for avail in [601.0_f32, 860.0, 1200.0, 1920.0] {
@@ -261,7 +264,13 @@ mod tests {
     }
     #[test]
     fn drag_separator_1_left_gives_to_immediate_neighbor() {
-        assert_drag_sep1_left();
+        let mut w = default_widths(1000.0);
+        fit_column_widths(&mut w, 1000.0);
+        let before = w;
+        apply_drag(&mut w, 1, -40.0);
+        let freed = (before[0] - w[0]) + (before[1] - w[1]);
+        assert!((w[2] - before[2] - freed).abs() < 0.01);
+        assert_eq!([w[3], w[4], w[5], w[6]], [before[3], before[4], before[5], before[6]]);
     }
     #[test]
     fn width_clamp_and_narrow_truncate() {

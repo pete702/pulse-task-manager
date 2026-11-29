@@ -5,6 +5,15 @@ use crate::theme::{card_frame, colors};
 use crate::ui::primitives::{cyber_accent, draw_cyber_corner_brackets, draw_segmented_led_bar};
 use eframe::egui;
 
+/// Live clock readout: a failed live query must never pose as a live value.
+fn live_clock_text(live_valid: bool, mhz: u64) -> String {
+    if live_valid {
+        format!("{:.2} GHz", mhz as f64 / 1000.0)
+    } else {
+        "Base fallback".to_owned()
+    }
+}
+
 /// Renders the Total Processor Load card.
 pub fn render_total_load_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
     let total_pct = cpu.total_pct;
@@ -68,17 +77,22 @@ pub fn render_total_load_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
                             )
                             .wrap(false),
                         );
-                        let live_ghz = cpu.frequency_mhz as f64 / 1000.0;
+                        let live_text = live_clock_text(cpu.live_clock_valid, cpu.frequency_mhz);
+                        let live_tip = if cpu.live_clock_valid {
+                            format!("{} MHz (live)", cpu.frequency_mhz)
+                        } else {
+                            format!("{} MHz base clock (live query unavailable)", cpu.frequency_mhz)
+                        };
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(format!("{live_ghz:.2} GHz"))
+                                egui::RichText::new(live_text)
                                     .monospace()
                                     .size(12.0)
                                     .color(colors::ACCENT_CYAN),
                             )
                             .wrap(false),
                         )
-                        .on_hover_text(format!("{} MHz (live)", cpu.frequency_mhz));
+                        .on_hover_text(live_tip);
                     });
                     // BASE CLOCK
                     ui.vertical(|ui| {
@@ -134,4 +148,15 @@ pub fn render_total_load_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
         });
     });
     draw_cyber_corner_brackets(ui, resp.response.rect, cyber_accent(total_pct));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::live_clock_text;
+
+    #[test]
+    fn live_clock_fallback_is_labelled_honestly() {
+        assert_eq!(live_clock_text(true, 4850), "4.85 GHz");
+        assert_eq!(live_clock_text(false, 3600), "Base fallback");
+    }
 }

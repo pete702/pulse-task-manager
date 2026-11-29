@@ -184,6 +184,8 @@ impl CpuTableState {
     }
     pub fn apply_sort_in_place(&mut self) {
         if self.view_mode == CpuViewMode::Tree {
+            // Tree siblings are re-ordered from the freshly sorted list on the next rebuild.
+            self.dirty = true;
             return;
         }
         if let Some(rows) = &mut self.cached_rows {

@@ -132,12 +132,21 @@ pub struct ProcessorPowerInfo {
     pub current_idle_state: u32,
 }
 
+/// Live clock reading plus whether `current_mhz` came from a real live query.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CpuFrequency {
+    pub base_mhz: u64,
+    pub current_mhz: u64,
+    /// False when the live query failed and `current_mhz` is just the base clock.
+    pub live_valid: bool,
+}
+
 /// Reads live CPU current frequency (CurrentMhz) per core.
-/// Returns (base_mhz, current_mhz) where current_mhz reflects Turbo Boost / SpeedShift.
+/// Returns base/current MHz and whether the current value is a genuine live reading.
 /// Base MHz is read from the cached BASE_MHZ (initialized once at startup).
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-pub fn read_cpu_frequencies() -> (u64, u64) {
+pub fn read_cpu_frequencies() -> CpuFrequency {
     thread_local! {
         static FREQ_BUF: std::cell::RefCell<Vec<ProcessorPowerInfo>> =
             const { std::cell::RefCell::new(Vec::new()) };
@@ -163,18 +172,20 @@ pub fn read_cpu_frequencies() -> (u64, u64) {
             for info in buf.iter().take(count) {
                 max_current = max_current.max(info.current_mhz as u64);
             }
-            (base_mhz, max_current)
+            let live_valid = max_current > 0;
+            let current_mhz = if live_valid { max_current } else { base_mhz };
+            CpuFrequency { base_mhz, current_mhz, live_valid }
         } else {
-            (base_mhz, base_mhz)
+            CpuFrequency { base_mhz, current_mhz: base_mhz, live_valid: false }
         }
     })
 }
 
-/// Non-Windows stub: returns cached base MHz for both values.
+/// Non-Windows stub: the base clock only, never reported as a live reading.
 #[cfg(not(target_os = "windows"))]
-pub fn read_cpu_frequencies() -> (u64, u64) {
+pub fn read_cpu_frequencies() -> CpuFrequency {
     let base_mhz = get_base_mhz();
-    (base_mhz, base_mhz)
+    CpuFrequency { base_mhz, current_mhz: base_mhz, live_valid: false }
 }
 
 /// Returns the cached CPU brand string.

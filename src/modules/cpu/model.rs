@@ -14,6 +14,14 @@ pub fn is_process_cpu_hog(norm_cpu_pct: f32, raw_cpu_pct: f32) -> bool {
     norm_cpu_pct >= CPU_HOG_THRESHOLD_PCT || raw_cpu_pct >= SINGLE_CORE_HOG_RAW_PCT
 }
 
+/// The single CPU-percent comparator: quantized to tenths so sub-0.1% jitter
+/// never reshuffles rows. Both table sorting and grouping tests use this.
+pub fn cmp_cpu_pct(a: f32, b: f32) -> std::cmp::Ordering {
+    let aa = if a.is_finite() { a } else { 0.0 };
+    let bb = if b.is_finite() { b } else { 0.0 };
+    ((aa * 10.0).round() as i64).cmp(&((bb * 10.0).round() as i64))
+}
+
 /// One raw process row with stable identity metadata and CPU-specific fields.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RawProcessCpuRow {
@@ -50,6 +58,8 @@ pub struct ProcessCpuItem {
     pub disk_read_mb_s: f32,
     pub disk_write_mb_s: f32,
     pub eco_qos: Option<bool>,
+    /// Clone group members disagree on EcoQoS (set by group aggregation only).
+    pub eco_mixed: bool,
     /// Projected working-set change over a 10-second window.
     pub ram_delta_10s: i64,
     pub clone_count: usize,
@@ -100,6 +110,7 @@ impl ProcessCpuItem {
             disk_read_mb_s: 0.0,
             disk_write_mb_s: 0.0,
             eco_qos: None,
+            eco_mixed: false,
             ram_delta_10s: 0,
             clone_count: 1,
             is_cpu_hog: false,
@@ -204,14 +215,16 @@ impl ProcessCpuItem {
 /// A single snapshot of system CPU state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CpuSnapshot {
-    pub total_pct: f32,                         // 0.0..=100.0
-    pub per_core_pct: Arc<[f32]>,               // Live usage 0.0..=100.0 for each logical processor
-    pub hottest_core_idx: usize,                // Index of hottest core
-    pub hottest_core_pct: f32,                  // Highest utilization among all logical threads
-    pub frequency_mhz: u64, // Live current clock speed in MHz (Turbo/SpeedShift)
-    pub base_mhz: u64,      // Nominal base clock speed in MHz
+    pub total_pct: f32,           // 0.0..=100.0
+    pub per_core_pct: Arc<[f32]>, // Live usage 0.0..=100.0 for each logical processor
+    pub hottest_core_idx: usize,  // Index of hottest core
+    pub hottest_core_pct: f32,    // Highest utilization among all logical threads
+    pub frequency_mhz: u64,       // Live current clock speed in MHz (Turbo/SpeedShift)
+    pub base_mhz: u64,            // Nominal base clock speed in MHz
+    /// False when the live clock query failed and `frequency_mhz` is the base fallback.
+    pub live_clock_valid: bool,
     pub logical_cores: usize, // Number of logical processors
-    pub brand: Arc<str>,    // CPU model name cached once
+    pub brand: Arc<str>,      // CPU model name cached once
     pub raw_processes: Arc<[RawProcessCpuRow]>, // Raw rows for table grouping/sorting
     pub process_count: usize, // Total processes in the latest scan (stable between scans)
     pub process_scan_id: u64,

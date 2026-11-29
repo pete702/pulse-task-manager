@@ -198,15 +198,28 @@ pub fn draw_hud_scanner(
         return;
     }
     let frac = ((pointer.x - plot_rect.left()) / plot_rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
-    let x_min = -span_mins + frac * span_mins;
+    let x_hover = -span_mins + frac * span_mins;
+    // Snap the scanner to a real sample so the marker sits on the polyline.
+    let reference = if show_total {
+        total_pts
+    } else if show_peak {
+        peak_pts
+    } else {
+        return;
+    };
+    let Some(snapped) = crate::ui::chart_kit::find_nearest_index(reference, x_hover) else {
+        return;
+    };
+    let x_snap = reference[snapped][0];
+    let px = plot_rect.left() + (((x_snap + span_mins) / span_mins) as f32 * plot_rect.width());
     let p = ui.painter();
     p.vline(
-        pointer.x,
+        px,
         plot_rect.y_range(),
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(0, 212, 255, 140)),
     );
 
-    let mut tip: Vec<(String, egui::Color32)> = vec![(fmt_rel_time(x_min), colors::TEXT_PRIMARY)];
+    let mut tip: Vec<(String, egui::Color32)> = vec![(fmt_rel_time(x_snap), colors::TEXT_PRIMARY)];
     for (enabled, pts, color, label) in [
         (show_total, total_pts, colors::ACCENT_CYAN, "TOTAL"),
         (show_peak, peak_pts, colors::ACCENT_AMBER, "PEAK"),
@@ -214,24 +227,21 @@ pub fn draw_hud_scanner(
         if !enabled {
             continue;
         }
-        if let Some(i) = crate::ui::chart_kit::find_nearest_index(pts, x_min) {
-            if let Some(pt) = pts.get(i).copied() {
-                let v = if pt[1].is_finite() { pt[1].clamp(0.0, 100.0) } else { 0.0 };
-                let y = plot_rect.bottom() - (v as f32 / 100.0) * plot_rect.height();
-                let pos = egui::pos2(pointer.x, y);
-                p.circle_filled(
-                    pos,
-                    5.0,
-                    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
-                );
-                p.circle_filled(pos, 3.5, color);
-                p.circle_stroke(
-                    pos,
-                    3.5,
-                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(240, 253, 250)),
-                );
-                tip.push((format!("{label}: {v:.1}%"), color));
-            }
+        if let Some(v) = crate::ui::chart_kit::interpolated_y(pts, x_snap) {
+            let y = plot_rect.bottom() - (v.clamp(0.0, 100.0) as f32 / 100.0) * plot_rect.height();
+            let pos = egui::pos2(px, y);
+            p.circle_filled(
+                pos,
+                5.0,
+                egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
+            );
+            p.circle_filled(pos, 3.5, color);
+            p.circle_stroke(
+                pos,
+                3.5,
+                egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(240, 253, 250)),
+            );
+            tip.push((format!("{label}: {v:.1}%"), color));
         }
     }
     if tip.len() <= 1 {

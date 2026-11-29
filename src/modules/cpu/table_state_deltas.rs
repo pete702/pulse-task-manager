@@ -1,6 +1,6 @@
 //! RAM delta computation for CpuTableState.
 use std::collections::{HashMap, HashSet};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread;
 use std::time::Instant;
 
@@ -10,7 +10,7 @@ use super::CpuTableState;
 
 type MenuJob = Box<dyn FnOnce() -> super::ActionMsg + Send>;
 type QueuedMenuJob = (MenuJob, mpsc::Sender<super::ActionMsg>);
-static ACTION_WORKER: OnceLock<mpsc::Sender<QueuedMenuJob>> = OnceLock::new();
+static ACTION_WORKER: OnceLock<Mutex<Option<mpsc::Sender<QueuedMenuJob>>>> = OnceLock::new();
 
 const PANIC_FALLBACK: &str = "Action failed (internal error)";
 
@@ -18,26 +18,35 @@ fn failed_msg() -> super::ActionMsg {
     (PANIC_FALLBACK.to_owned(), None, Vec::new())
 }
 
-fn action_worker() -> Option<&'static mpsc::Sender<QueuedMenuJob>> {
-    if ACTION_WORKER.get().is_some() {
-        return ACTION_WORKER.get();
-    }
+fn worker_slot() -> &'static Mutex<Option<mpsc::Sender<QueuedMenuJob>>> {
+    ACTION_WORKER.get_or_init(|| Mutex::new(None))
+}
+
+/// Drops a dead sender so the next action respawns the worker instead of bricking.
+fn reset_action_worker() {
+    *worker_slot().lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn spawn_menu_worker() -> Option<mpsc::Sender<QueuedMenuJob>> {
     let (tx, rx) = mpsc::channel::<QueuedMenuJob>();
-    let installed = ACTION_WORKER.set(tx);
-    let worker = thread::Builder::new()
-        .name("pulse-menu-action".into())
-        .spawn(move || {
-            while let Ok((job, done_tx)) = rx.recv() {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                let _ = done_tx.send(result.unwrap_or_else(|_| failed_msg()));
-            }
-        })
-        .ok();
-    worker.as_ref()?;
-    if installed.is_err() {
-        return ACTION_WORKER.get();
+    let spawned = thread::Builder::new().name("pulse-menu-action".into()).spawn(move || {
+        while let Ok((job, done_tx)) = rx.recv() {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+            let _ = done_tx.send(result.unwrap_or_else(|_| failed_msg()));
+        }
+    });
+    // A failed spawn stores nothing, so the next action can try again.
+    spawned.ok().map(|_| tx)
+}
+
+fn action_worker() -> Option<mpsc::Sender<QueuedMenuJob>> {
+    let mut slot = worker_slot().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(tx) = slot.as_ref() {
+        return Some(tx.clone());
     }
-    ACTION_WORKER.get()
+    let tx = spawn_menu_worker()?;
+    *slot = Some(tx.clone());
+    Some(tx)
 }
 
 impl CpuTableState {
@@ -111,6 +120,7 @@ impl CpuTableState {
         self.action_rx = Some(done_rx);
         let wrapped: MenuJob = Box::new(job);
         if worker.send((wrapped, done_tx)).is_err() {
+            reset_action_worker();
             self.action_rx = None;
             self.last_action_msg =
                 Some(("Action failed (worker disconnected)".to_owned(), Instant::now()));
@@ -143,5 +153,26 @@ impl CpuTableState {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn spawned_worker_runs_jobs_and_survives_a_panic() {
+        let tx = spawn_menu_worker().expect("menu worker must spawn");
+        let (done_tx, done_rx) = mpsc::channel();
+        tx.send((Box::new(|| ("ok".to_owned(), None, Vec::new())), done_tx)).unwrap();
+        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap().0, "ok");
+        let (done_tx, done_rx) = mpsc::channel();
+        tx.send((Box::new(|| -> super::super::ActionMsg { panic!("boom") }), done_tx)).unwrap();
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(2)).unwrap().0,
+            PANIC_FALLBACK,
+            "a panicking job must not kill the worker"
+        );
     }
 }

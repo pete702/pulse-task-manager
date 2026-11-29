@@ -1,6 +1,6 @@
 //! CPU history ring buffer and chart window types.
 //! Stores up to 1920 samples (15 minutes at 2 Hz) of dual series: total_pct + hottest_core_pct.
-use crate::core::downsampling::lttb_downsample;
+use crate::core::downsampling::lttb_segments;
 use crate::core::ring_history;
 use crate::modules::memory::model::ChartWindow;
 
@@ -12,10 +12,14 @@ use std::sync::Arc;
 pub type CpuChartWindow = ChartWindow;
 type SeriesCache = Option<(u64, Arc<Vec<[f64; 2]>>)>;
 
+/// Maximum sample spacing still bridged when anchoring a window to its cutoff.
+const GAP_SECS: f64 = 4.5;
+
+/// A real pause in sampling breaks the line with a NaN marker -- never a fake 0%.
 fn push_gap_anchored(pts: &mut Vec<[f64; 2]>, x: f64, y: f64) {
     if let Some(&[px, _]) = pts.last() {
-        if x - px > 4.5 {
-            pts.extend([[px + 0.01, 0.0], [x - 0.01, 0.0]]);
+        if x - px > GAP_SECS {
+            pts.push([px + 0.01, f64::NAN]);
         }
     }
     pts.push([x, y]);
@@ -120,7 +124,7 @@ impl CpuHistory {
             }
         }
         let src = if hottest { &self.hottest_points } else { &self.total_points };
-        let arc = Arc::new(lttb_downsample(&self.build_windowed_series(src, window), 920));
+        let arc = Arc::new(lttb_segments(&self.build_windowed_series(src, window), 920));
         self.cache[idx] = Some((rev, Arc::clone(&arc)));
         arc
     }
@@ -145,7 +149,11 @@ impl CpuHistory {
             push_gap_anchored(&mut out, ts[i], points[i] as f64);
         }
         if start_idx > 0 && out.len() > 1 && out[0][0] > cutoff {
-            out.insert(0, [cutoff, points[start_idx - 1] as f64]);
+            let prev_t = ts[start_idx - 1];
+            // Never glue a stale pre-window sample onto the cutoff across a real gap.
+            if cutoff - prev_t <= GAP_SECS {
+                out.insert(0, [cutoff, points[start_idx - 1] as f64]);
+            }
         }
         if let Some(last) = out.last().copied() {
             if last[0] < now {
@@ -229,6 +237,26 @@ mod tests {
         assert_eq!(s2.first().map(|p| p[0]), Some(9.0));
         assert_eq!(s2.last().map(|p| p[0]), Some(69.0));
     }
+    #[test]
+    fn pause_inserts_a_nan_gap_never_zero() {
+        let mut h = CpuHistory::new();
+        h.push(10.0, 20.0, 1.0);
+        h.push(30.0, 40.0, 10.0);
+        let s = h.total_series(CpuChartWindow::OneMin);
+        assert!(s.iter().any(|p| p[1].is_nan()), "gap marker breaks the line");
+        assert!(!s.iter().any(|p| p[1] == 0.0), "no fake 0% baseline");
+    }
+
+    #[test]
+    fn stale_pre_gap_point_is_not_glued_to_the_cutoff() {
+        let mut h = CpuHistory::new();
+        for t in (1..=5).chain(200..=210) {
+            h.push(10.0, 20.0, t as f64);
+        }
+        let s = h.total_series(CpuChartWindow::OneMin);
+        assert_eq!(s.first().map(|p| p[0]), Some(200.0), "no fake point at the 150s cutoff");
+    }
+
     #[test]
     fn test_duplicate_timestamp_ignored() {
         let mut h = CpuHistory::new();

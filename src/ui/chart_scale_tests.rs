@@ -126,15 +126,16 @@ fn format_tick_label_values() {
 fn format_minutes_and_axis_label_values() {
     assert_eq!(format_minutes(0.0), "0m");
     assert_eq!(format_minutes(-0.0), "0m");
-    assert_eq!(format_minutes(-1.0), "-1m");
-    assert_eq!(format_minutes(-2.5), "-2.5m");
+    assert_eq!(format_minutes(-1.0), "1m");
+    assert_eq!(format_minutes(-2.5), "2.5m");
 
-    assert_eq!(axis_label(60, -1.0), "-1m");
-    assert_eq!(axis_label(60, -0.5), "-0.5m");
-    assert_eq!(axis_label(60, 0.0), "0m");
+    assert_eq!(axis_label(60, -1.0), "60s");
+    assert_eq!(axis_label(60, -0.5), "30s");
+    assert_eq!(axis_label(60, 0.0), "0s");
     for mark in [-0.9, -0.8, -0.7, -0.6, -0.4, -0.3, -0.2, -0.1] {
         assert_eq!(axis_label(60, mark), "", "1m axis must hide mark {mark}");
     }
-    assert_eq!(axis_label(300, -4.0), "-4m");
+    assert_eq!(axis_label(300, -4.0), "4m");
     assert_eq!(axis_label(900, 0.0), "0m");
+    assert_eq!(axis_label(300, -4.0), format_tick_label(300, 4.0), "one sign convention");
 }

@@ -13,6 +13,12 @@ fn should_act(suspended: bool, resume: bool) -> bool {
     suspended == resume
 }
 
+/// Suspension state across a clone group: None when members disagree (mixed).
+pub(crate) fn merged_suspended(flags: &[bool]) -> Option<bool> {
+    let first = *flags.first()?;
+    flags.iter().all(|f| *f == first).then_some(first)
+}
+
 /// Honest summary: no-ops are reported as "already ...", never as fresh work.
 fn suspend_summary(
     resume: bool,
@@ -97,7 +103,15 @@ pub(crate) fn spawn_resume(state: &mut CpuTableState, targets: Vec<GroupTarget>,
 
 #[cfg(test)]
 mod tests {
-    use super::{should_act, suspend_summary};
+    use super::{merged_suspended, should_act, suspend_summary};
+
+    #[test]
+    fn merged_suspended_detects_mixed_groups() {
+        assert_eq!(merged_suspended(&[true, true, true]), Some(true));
+        assert_eq!(merged_suspended(&[false, false]), Some(false));
+        assert_eq!(merged_suspended(&[true, false]), None, "mixed group is never one state");
+        assert_eq!(merged_suspended(&[]), None);
+    }
 
     #[test]
     fn mixed_groups_act_only_in_the_wanted_direction() {

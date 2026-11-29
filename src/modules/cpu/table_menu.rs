@@ -112,17 +112,27 @@ pub fn show_row_menu(
         spawn_trim(state, tg(state), item.name.to_string());
         ui.close_menu();
     }
-    let (lab, eco_hover) = match item.eco_qos {
-        Some(true) => {
-            ("Disable EcoQoS (Efficiency Mode)", "EcoQoS status: Active (Efficiency Mode)")
+    let (lab, eco_hover) = if item.eco_mixed {
+        (
+            "EcoQoS: Mixed (clone group)",
+            "EcoQoS status: Mixed across clone members -- manage clones individually",
+        )
+    } else {
+        match item.eco_qos {
+            Some(true) => {
+                ("Disable EcoQoS (Efficiency Mode)", "EcoQoS status: Active (Efficiency Mode)")
+            }
+            Some(false) => {
+                ("Enable EcoQoS (Efficiency Mode)", "EcoQoS status: Off (Normal Priority)")
+            }
+            None => (
+                "Enable EcoQoS (Efficiency Mode) [unprobed]",
+                "EcoQoS status: Unknown (awaiting background probe)",
+            ),
         }
-        Some(false) => ("Enable EcoQoS (Efficiency Mode)", "EcoQoS status: Off (Normal Priority)"),
-        None => (
-            "Enable EcoQoS (Efficiency Mode) [unprobed]",
-            "EcoQoS status: Unknown (awaiting background probe)",
-        ),
     };
-    if ui.button(lab).on_hover_text(eco_hover).clicked() {
+    let eco_resp = ui.add_enabled(!item.eco_mixed, egui::Button::new(lab));
+    if eco_resp.on_hover_text(eco_hover).clicked() {
         let enable = item.eco_qos != Some(true);
         spawn_eco(state, tg(state), item.name.to_string(), enable);
         ui.close_menu();
@@ -136,15 +146,29 @@ pub fn show_row_menu(
     let self_pid = std::process::id();
     let blocked =
         crate::platform::suspend::is_suspend_blocklisted(&item.name, path, item.pid, self_pid);
-    let suspended =
-        crate::platform::suspend::is_process_suspended(item.pid, item.creation_time.unwrap_or(0));
-    let label = if suspended { "Resume Process" } else { "Suspend Process" };
+    let targets = tg(state);
+    let flags: Vec<bool> = targets
+        .iter()
+        .map(|t| {
+            crate::platform::suspend::is_process_suspended(t.pid, t.creation_time.unwrap_or(0))
+        })
+        .collect();
+    let suspended = crate::modules::cpu::table_menu_proc::merged_suspended(&flags);
+    let label = match suspended {
+        Some(true) => "Resume Process",
+        Some(false) => "Suspend Process",
+        None => "Suspend Process (mixed group)",
+    };
     let resp = ui.add_enabled(!blocked, egui::Button::new(label));
+    let resp = if suspended.is_none() && !blocked {
+        resp.on_hover_text("Mixed clone group: only running members will be suspended")
+    } else {
+        resp
+    };
     if blocked {
         resp.on_hover_text("Suspend blocked: protected or critical process");
     } else if resp.clicked() {
-        let targets = tg(state);
-        if suspended {
+        if suspended == Some(true) {
             spawn_resume(state, targets, item.name.to_string());
         } else {
             spawn_suspend(state, targets, item.name.to_string());

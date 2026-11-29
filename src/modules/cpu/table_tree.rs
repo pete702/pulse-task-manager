@@ -16,8 +16,18 @@ pub enum CpuViewMode {
 const MAX_DEPTH: usize = 6;
 
 /// Orders `(pid, parent_pid)` pairs hierarchically. Orphans become roots,
-/// cycles are broken and indentation depth is capped at six levels.
+/// cycles are broken, visual indentation is capped at six levels, and deeper
+/// branches stay attached to their real parent.
+#[cfg(test)]
 pub fn build_tree_order(rows: &[(u32, Option<u32>)]) -> Vec<(u32, usize)> {
+    tree_order_sorted(rows, |_, _| std::cmp::Ordering::Equal)
+}
+
+/// Like [`build_tree_order`], but siblings are ordered by `cmp` (table sort order).
+pub(crate) fn tree_order_sorted<F>(rows: &[(u32, Option<u32>)], cmp: F) -> Vec<(u32, usize)>
+where
+    F: Fn(u32, u32) -> std::cmp::Ordering,
+{
     let present: HashSet<u32> = rows.iter().map(|&(pid, _)| pid).collect();
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut roots: Vec<u32> = Vec::new();
@@ -29,6 +39,10 @@ pub fn build_tree_order(rows: &[(u32, Option<u32>)]) -> Vec<(u32, usize)> {
             _ => roots.push(pid),
         }
     }
+    for kids in children.values_mut() {
+        kids.sort_by(|a, b| cmp(*a, *b));
+    }
+    roots.sort_by(|a, b| cmp(*a, *b));
     let mut out = Vec::with_capacity(rows.len());
     let mut visited: HashSet<u32> = HashSet::new();
     let mut stack: Vec<(u32, usize)> = roots.into_iter().rev().map(|p| (p, 0usize)).collect();
@@ -37,17 +51,15 @@ pub fn build_tree_order(rows: &[(u32, Option<u32>)]) -> Vec<(u32, usize)> {
             continue;
         }
         out.push((pid, depth));
-        if depth < MAX_DEPTH {
-            if let Some(kids) = children.get(&pid) {
-                for &kid in kids.iter().rev() {
-                    if !visited.contains(&kid) {
-                        stack.push((kid, depth + 1));
-                    }
+        if let Some(kids) = children.get(&pid) {
+            for &kid in kids.iter().rev() {
+                if !visited.contains(&kid) {
+                    stack.push((kid, (depth + 1).min(MAX_DEPTH)));
                 }
             }
         }
     }
-    // Nodes left over (cycles or depth-truncated branches) become roots.
+    // Only genuine cycle leftovers become roots; deep branches are never detached.
     for &(pid, _) in rows {
         if visited.insert(pid) {
             out.push((pid, 0));
@@ -75,13 +87,21 @@ pub(crate) fn apply_tree_order(
         return;
     }
     let present: HashSet<u32> = items.iter().map(|i| i.pid).collect();
+    // Items arrive already sorted by the table comparator: their index is the sibling order.
+    let rank: HashMap<u32, usize> = items.iter().enumerate().map(|(i, it)| (it.pid, i)).collect();
     let pairs: Vec<(u32, Option<u32>)> =
         raw.iter().filter(|r| present.contains(&r.pid)).map(|r| (r.pid, r.parent_pid)).collect();
-    let order = build_tree_order(&pairs);
-    let rank: HashMap<u32, usize> =
+    let cmp = |a: u32, b: u32| {
+        rank.get(&a)
+            .copied()
+            .unwrap_or(usize::MAX)
+            .cmp(&rank.get(&b).copied().unwrap_or(usize::MAX))
+    };
+    let order = tree_order_sorted(&pairs, cmp);
+    let order_rank: HashMap<u32, usize> =
         order.iter().enumerate().map(|(i, &(pid, _))| (pid, i)).collect();
     let depth: HashMap<u32, usize> = order.into_iter().collect();
-    items.sort_by_key(|i| rank.get(&i.pid).copied().unwrap_or(usize::MAX));
+    items.sort_by_key(|i| order_rank.get(&i.pid).copied().unwrap_or(usize::MAX));
     for item in items.iter_mut() {
         item.tree_depth = depth.get(&item.pid).copied().unwrap_or(0).min(MAX_DEPTH);
     }
@@ -126,7 +146,30 @@ mod tests {
         let order = build_tree_order(&rows);
         assert_eq!(order.len(), 10);
         assert!(order.iter().all(|&(_, d)| d <= 6));
+        assert_eq!(order.iter().filter(|&&(_, d)| d == 0).count(), 1, "one real root only");
         assert_eq!(order[6].1, 6);
+        assert_eq!(order[9].0, 9, "deepest node stays under its parent");
+    }
+
+    #[test]
+    fn siblings_follow_the_supplied_sort_order() {
+        let rows = [
+            (1, None),
+            (2, Some(1)),
+            (3, Some(1)),
+            (4, Some(1)),
+            (5, Some(2)),
+            (6, Some(2)),
+            (9, None),
+        ];
+        let asc = tree_order_sorted(&rows, |a, b| a.cmp(&b));
+        assert_eq!(asc, vec![(1, 0), (2, 1), (5, 2), (6, 2), (3, 1), (4, 1), (9, 0)]);
+        let desc = tree_order_sorted(&rows, |a, b| b.cmp(&a));
+        let roots: Vec<u32> = desc.iter().filter(|&&(_, d)| d == 0).map(|&(p, _)| p).collect();
+        assert_eq!(roots, vec![9, 1], "roots follow the descending sort");
+        let kids_of_one: Vec<u32> =
+            desc.iter().filter(|&&(_, d)| d == 1).map(|&(p, _)| p).collect();
+        assert_eq!(kids_of_one, vec![4, 3, 2]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::modules::cpu::collector::pid_contains;
-use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
+use crate::modules::cpu::model::{cmp_cpu_pct, ProcessCpuItem, RawProcessCpuRow};
 use crate::modules::cpu::table_rows;
 use crate::modules::cpu::table_state::CpuSortCol;
 
@@ -15,14 +15,6 @@ pub fn item_from_raw_cpu(row: &RawProcessCpuRow, delta: i64) -> ProcessCpuItem {
     item.ram_delta_10s = delta;
     item.update_formatted();
     item
-}
-
-/// Quantized CPU percentage comparison to tenths.
-pub fn cmp_cpu_pct(a: f32, b: f32) -> std::cmp::Ordering {
-    let _ = crate::modules::cpu::table_rows::cmp_cpu_pct;
-    let aa = if a.is_finite() { a } else { 0.0 };
-    let bb = if b.is_finite() { b } else { 0.0 };
-    ((aa * 10.0).round() as i32).cmp(&((bb * 10.0).round() as i32))
 }
 
 /// Filters rows, merges clone groups, then sorts the result.

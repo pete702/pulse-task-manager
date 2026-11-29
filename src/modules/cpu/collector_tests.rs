@@ -1,6 +1,6 @@
 //! CPU collector tests.
 
-use super::{creation_probe_budget, pid_contains, CpuCollector};
+use super::{creation_probe_budget, pid_contains, should_advance_disk_baseline, CpuCollector};
 use crate::modules::cpu::table_sort::contains_ci;
 
 /// Serializes tests that share the process-global `ORIG_PRIORITY` map.
@@ -25,12 +25,11 @@ fn disk_rates_from_prev_counter_rollback_zeroes() {
     assert_eq!(CpuCollector::disk_rates_from_prev(Some((500, 500)), 100, 100, 1.0), (0.0, 0.0));
 }
 #[test]
-fn pid_reuse_with_new_start_time_is_new() {
-    let mut c = CpuCollector::new();
-    c.seen_pids.insert((100, 1));
-    assert!(!c.is_new(100, 1));
-    assert!(c.is_new(100, 2));
-    assert!(c.is_new(101, 1));
+fn short_skip_keeps_the_cumulative_disk_baseline() {
+    // A sub-0.2 s tick must keep the previous byte baseline (only a brand-new PID is primed).
+    assert!(!should_advance_disk_baseline(true, true));
+    assert!(should_advance_disk_baseline(true, false));
+    assert!(should_advance_disk_baseline(false, true));
 }
 #[test]
 fn disk_rate_uses_production_helper() {

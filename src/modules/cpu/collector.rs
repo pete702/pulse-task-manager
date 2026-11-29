@@ -3,15 +3,13 @@
 pub use crate::modules::cpu::collector_cpu::{collect_cpu, warmup_cpu};
 use crate::modules::cpu::collector_eco;
 use crate::modules::cpu::model::RawProcessCpuRow;
-#[allow(unused_imports)]
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 use sysinfo::{ProcessRefreshKind, System, UpdateKind};
-type PrevDiskEntry = (u64, u64, Option<u64>, f32, f32);
+type PrevDiskEntry = (u64, u64, f32, f32);
 
 pub struct CpuCollector {
-    pub seen_pids: HashSet<(u32, u64)>,
     eco_cache: HashMap<(u32, u64), (bool, Instant)>,
     eco_cursor: usize,
     prev_disk: HashMap<(u32, u64), PrevDiskEntry>,
@@ -21,17 +19,12 @@ pub struct CpuCollector {
 impl CpuCollector {
     pub fn new() -> Self {
         Self {
-            seen_pids: HashSet::new(),
             eco_cache: HashMap::new(),
             eco_cursor: 0,
             prev_disk: HashMap::new(),
             creation_cache: HashMap::new(),
             last_scan: None,
         }
-    }
-    #[cfg(test)]
-    pub fn is_new(&self, pid: u32, start_time: u64) -> bool {
-        !self.seen_pids.contains(&(pid, start_time))
     }
     pub fn collect_process_cpu(
         &mut self,
@@ -94,10 +87,10 @@ impl CpuCollector {
                 };
             let short_dt = elapsed_secs > 0.0 && elapsed_secs < 0.2;
             let (r_mb, w_mb) = if short_dt {
-                prev.map(|(_, _, _, rr, ww)| (rr, ww)).unwrap_or((0.0, 0.0))
+                prev.map(|(_, _, rr, ww)| (rr, ww)).unwrap_or((0.0, 0.0))
             } else {
                 Self::disk_rates_from_prev(
-                    prev.map(|(r, w, _, _, _)| (r, w)),
+                    prev.map(|(r, w, _, _)| (r, w)),
                     tot_r,
                     tot_w,
                     elapsed_secs.max(0.2),
@@ -107,7 +100,7 @@ impl CpuCollector {
             let meta = crate::modules::cpu::proc_meta::get_or_compute(pid_u32, start_time, || {
                 let cmd = process.cmd();
                 let command_line =
-                    if cmd.is_empty() { Arc::from("") } else { Arc::from(cmd.join(" ")) };
+                    Arc::from(crate::modules::cpu::proc_meta::join_command_line(cmd));
                 let user = process
                     .user_id()
                     .map(|u| Arc::from(format!("{}", **u)))
@@ -117,7 +110,11 @@ impl CpuCollector {
             let command_line =
                 (!meta.command_line.is_empty()).then(|| Arc::clone(&meta.command_line));
             let user = (!meta.user.is_empty()).then(|| Arc::clone(&meta.user));
-            self.prev_disk.insert(key, (tot_r, tot_w, creation_time, r_mb, w_mb));
+            // A sub-0.2 s skip reuses the last rates; the byte baseline must not move either,
+            // otherwise the bytes from the skipped window are lost from the next delta.
+            if should_advance_disk_baseline(short_dt, prev.is_some()) {
+                self.prev_disk.insert(key, (tot_r, tot_w, r_mb, w_mb));
+            }
             raw_rows.push(RawProcessCpuRow {
                 pid: pid_u32,
                 name: crate::util::intern_name(process.name()),
@@ -144,7 +141,6 @@ impl CpuCollector {
         self.eco_cache.retain(|k, _| live.contains(k));
         self.prev_disk.retain(|k, _| live.contains(k));
         self.creation_cache.retain(|k, _| live.contains(k));
-        self.seen_pids = live;
         raw_rows.sort_by(|a, b| b.cpu_usage.total_cmp(&a.cpu_usage));
         raw_rows
     }
@@ -199,7 +195,11 @@ impl CpuCollector {
             Some(prev) => now.duration_since(prev).as_secs_f32(),
             None => 1.0,
         };
-        self.last_scan = Some(now);
+        // Baselines and their timestamp advance together: a sub-0.2 s skip must keep
+        // measuring from the last committed window, never from the skipped tick.
+        if elapsed >= 0.2 {
+            self.last_scan = Some(now);
+        }
         elapsed
     }
 }
@@ -235,6 +235,11 @@ pub(crate) fn creation_probe_budget(cached_len: usize) -> usize {
     } else {
         128
     }
+}
+
+/// A sub-0.2 s skip keeps the previous cumulative baseline; new PIDs still get primed.
+pub(crate) fn should_advance_disk_baseline(short_dt: bool, had_prev: bool) -> bool {
+    !short_dt || !had_prev
 }
 
 #[cfg(test)]

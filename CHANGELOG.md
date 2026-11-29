@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.16] - 2026-11-29
+- **cpu**: disk baselines survive sub-0.2 s skips, quoted command lines, honest live-clock fallback, NaN chart gaps, sample-snapped scanner, exe-aware clone groups, deep-tree and sibling sorting, plus a recoverable menu worker.
 ## [0.6.15] - 2026-11-29
 - **memory**: leak slope reaches 1 MB/min, spike culprit needs real growth, Commit validity gaps in history, scanner snaps to samples, and dead virtual-bytes fields are gone.
 ## [0.6.14] - 2026-11-29

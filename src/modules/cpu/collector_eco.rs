@@ -11,6 +11,18 @@ pub(crate) fn fill_eco_qos_with<F>(
     items: &mut [RawProcessCpuRow],
     eco_cache: &mut HashMap<(u32, u64), (bool, Instant)>,
     eco_cursor: &mut usize,
+    probe_fn: F,
+) where
+    F: FnMut(u32, &mut u8) -> Option<bool>,
+{
+    fill_eco_qos_at(items, eco_cache, eco_cursor, Instant::now(), probe_fn);
+}
+
+fn fill_eco_qos_at<F>(
+    items: &mut [RawProcessCpuRow],
+    eco_cache: &mut HashMap<(u32, u64), (bool, Instant)>,
+    eco_cursor: &mut usize,
+    now: Instant,
     mut probe_fn: F,
 ) where
     F: FnMut(u32, &mut u8) -> Option<bool>,
@@ -24,7 +36,6 @@ pub(crate) fn fill_eco_qos_with<F>(
         return;
     }
     let start = *eco_cursor;
-    let now = Instant::now();
     for item in items.iter_mut() {
         if let Some(&(val, _)) = eco_cache.get(&(item.pid, item.start_time)) {
             item.eco_qos = Some(val);
@@ -54,6 +65,9 @@ pub(crate) fn fill_eco_qos_with<F>(
                 *eco_cursor = (start + ECO_PROBE_BUDGET) % items.len();
                 return;
             }
+        } else if eco_cache.remove(&key).is_some() {
+            // The expired value could not be refreshed: never keep showing stale EcoQoS.
+            items[idx].eco_qos = None;
         }
     }
     *eco_cursor = (start + ECO_PROBE_BUDGET) % items.len();
@@ -136,6 +150,23 @@ mod tests {
         assert!(items.iter().all(|r| r.eco_qos.is_some()));
         assert_eq!(items[0].eco_qos, Some(false));
         assert_eq!(items[1].eco_qos, Some(true));
+    }
+
+    #[test]
+    fn expired_entry_is_dropped_when_reprobe_fails() {
+        let mut items = vec![raw(7, "a.exe")];
+        let mut cache: HashMap<(u32, u64), (bool, Instant)> = HashMap::new();
+        cache.insert((7, 100), (true, Instant::now()));
+        let mut cursor = 0usize;
+        let now = Instant::now() + ECO_CACHE_TTL + Duration::from_secs(1);
+        let mut calls = 0u32;
+        fill_eco_qos_at(&mut items, &mut cache, &mut cursor, now, |_pid, _b| {
+            calls += 1;
+            None
+        });
+        assert_eq!(calls, 1, "the expired entry is re-probed exactly once");
+        assert!(!cache.contains_key(&(7, 100)), "expired value is invalidated");
+        assert_eq!(items[0].eco_qos, None, "stale EcoQoS badge is cleared");
     }
 
     #[test]

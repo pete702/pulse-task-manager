@@ -73,6 +73,36 @@ pub fn format_process_copy_line(
     format!("{name} | {pid} | {ram} | {cpu} | {path} | {command_line}")
 }
 
+/// Joins argv into a readable command line, quoting empty or tricky arguments
+/// instead of the lossy `join(" ")` that erases argument boundaries.
+pub fn join_command_line(args: &[String]) -> String {
+    let mut out = String::new();
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(&quote_arg(arg));
+    }
+    out
+}
+
+/// Quotes an argument containing whitespace or quotes; empty arguments get "".
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.chars().any(|c| c.is_whitespace() || c == '"') {
+        return arg.to_owned();
+    }
+    let mut out = String::with_capacity(arg.len() + 2);
+    out.push('"');
+    for ch in arg.chars() {
+        if ch == '"' {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +132,23 @@ mod tests {
         assert!(!store.0.contains_key(&(100, 1)));
         assert!(store.0.contains_key(&(101, 1)));
         assert!(store.0.contains_key(&(9999, 1)));
+    }
+
+    #[test]
+    fn command_line_quotes_tricky_arguments() {
+        let args = vec![
+            "app.exe".to_string(),
+            "--flag".to_string(),
+            String::new(),
+            "C:\\Program Files\\a b.exe".to_string(),
+            "say \"hi\"".to_string(),
+        ];
+        assert_eq!(
+            join_command_line(&args),
+            "app.exe --flag \"\" \"C:\\Program Files\\a b.exe\" \"say \\\"hi\\\"\""
+        );
+        assert_eq!(join_command_line(&[]), "");
+        assert_eq!(join_command_line(&["one".to_string()]), "one");
     }
 
     #[test]

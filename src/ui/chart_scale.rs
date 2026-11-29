@@ -163,33 +163,34 @@ pub fn format_tick_label(window_secs: usize, tick: f64) -> String {
 }
 
 /// Formats an X-axis mark in minutes; both `0.0` and `-0.0` become `"0m"`.
+/// Negative marks mean "minutes ago" and lose the sign, matching `format_tick_label`.
 #[cfg(test)]
 pub fn format_minutes(mark: f64) -> String {
-    let rounded = mark.round();
-    if mark.abs() < 0.05 {
+    let m = mark.abs();
+    let rounded = m.round();
+    if m < 0.05 {
         "0m".to_owned()
-    } else if (mark - rounded).abs() < 0.05 {
+    } else if (m - rounded).abs() < 0.05 {
         format!("{rounded:.0}m")
     } else {
-        format!("{mark:.1}m")
+        format!("{m:.1}m")
     }
 }
 
-/// X-axis label for a window. The 1m view only labels `-1m`, `-0.5m`, and `0m`.
+/// X-axis label for a window, in the same "time ago" convention as
+/// `format_tick_label` (no minus signs anywhere). The 1m view only labels
+/// `-1m`, `-0.5m`, and `0m`, rendered as `60s`, `30s`, `0s`.
 #[cfg(test)]
 pub fn axis_label(window_secs: u32, mark: f64) -> String {
+    let ago = mark.abs();
     if window_secs == 60 {
-        if (mark + 1.0).abs() < 0.01 {
-            "-1m".to_owned()
-        } else if (mark + 0.5).abs() < 0.01 {
-            "-0.5m".to_owned()
-        } else if mark.abs() < 0.01 {
-            "0m".to_owned()
+        if (ago - 1.0).abs() < 0.01 || (ago - 0.5).abs() < 0.01 || ago < 0.01 {
+            format_tick_label(window_secs as usize, ago)
         } else {
             String::new()
         }
     } else {
-        format_minutes(mark)
+        format_minutes(ago)
     }
 }
 

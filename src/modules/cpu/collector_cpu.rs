@@ -29,7 +29,10 @@ pub fn collect_cpu(sys: &mut System) -> CpuSnapshot {
     let raw_total = total_usage / logical_cores.max(1) as f32;
     let total_pct = if raw_total.is_finite() { raw_total.clamp(0.0, 100.0) } else { 0.0 };
     let hottest_core_pct = if hottest_core_pct.is_finite() { hottest_core_pct } else { 0.0 };
-    let (base_mhz, current_mhz) = read_cpu_frequencies();
+    let (base_mhz, current_mhz, live_clock_valid) = {
+        let f = read_cpu_frequencies();
+        (f.base_mhz, f.current_mhz, f.live_valid)
+    };
     let brand = read_cpu_brand(sys);
     CpuSnapshot {
         total_pct,
@@ -38,6 +41,7 @@ pub fn collect_cpu(sys: &mut System) -> CpuSnapshot {
         hottest_core_pct,
         frequency_mhz: current_mhz,
         base_mhz,
+        live_clock_valid,
         logical_cores,
         brand,
         raw_processes: Arc::new([]),
