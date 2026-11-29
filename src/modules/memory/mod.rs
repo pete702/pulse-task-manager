@@ -7,9 +7,11 @@ pub mod chart_view;
 pub mod collector;
 pub mod constants;
 pub mod delta_tracker;
+#[cfg(test)]
 pub mod delta_tracker_tests;
 pub mod formatters;
 pub mod history;
+#[cfg(test)]
 pub mod history_tests;
 pub mod leak_detector;
 pub mod model;

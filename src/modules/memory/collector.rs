@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use sysinfo::{ProcessRefreshKind, System};
 
-use crate::modules::memory::constants::{MAX_DISPLAY_RAM_BYTES, MAX_SANE_VIRTUAL_BYTES};
+use crate::modules::memory::constants::MAX_DISPLAY_RAM_BYTES;
 use crate::modules::memory::delta_tracker::ProcessDeltaTracker;
 use crate::modules::memory::model::{MemorySnapshot, ProcessSample, RawProcessRow};
 use crate::modules::memory::process_spike::MemorySpikeEvent;
@@ -40,9 +40,8 @@ pub fn collect_memory(sys: &mut System) -> MemorySnapshot {
         snap.system_handles = kernel_metrics.system_handles;
         snap.system_threads = kernel_metrics.system_threads;
         snap.system_processes = kernel_metrics.system_processes;
-        if kernel_metrics.system_cache_bytes > 0 {
-            snap.ram_cached_bytes_override = kernel_metrics.system_cache_bytes;
-        }
+        // Valid kernel telemetry wins even when SystemCache is a legitimate zero.
+        snap.ram_cached_bytes_override = kernel_metrics.system_cache_bytes;
         snap.kernel_metrics_valid = kernel_metrics.is_valid;
     }
 
@@ -93,12 +92,6 @@ pub fn collect_process_memory(
         .iter()
         .map(|(pid, process)| {
             let ram = process.memory().min(MAX_DISPLAY_RAM_BYTES);
-            let mut virt = process.virtual_memory();
-            if virt >= MAX_SANE_VIRTUAL_BYTES {
-                virt = MAX_SANE_VIRTUAL_BYTES;
-            } else {
-                virt = virt.min(MAX_DISPLAY_RAM_BYTES);
-            }
             // exe_path will be None since we use without_exe()
             // It will be resolved on-demand via query_process_exe_path when needed
             let exe_path: Option<Arc<str>> = None;
@@ -106,7 +99,6 @@ pub fn collect_process_memory(
                 pid.as_u32(),
                 crate::util::intern_name(process.name()),
                 ram,
-                virt,
                 exe_path,
                 process.start_time(),
             )
@@ -114,9 +106,9 @@ pub fn collect_process_memory(
         .collect();
 
     const HEAVY_THRESHOLD: u64 = 2560_u64 << 20; // 2.5 GiB
-    let has_heavy_process = processes.iter().any(|(_, _, ram, _, _, _)| *ram >= HEAVY_THRESHOLD);
+    let has_heavy_process = processes.iter().any(|(_, _, ram, _, _)| *ram >= HEAVY_THRESHOLD);
     let leak_input: Vec<(u32, u64, u64)> =
-        processes.iter().map(|(pid, _, ram, _, _, start)| (*pid, *start, *ram)).collect();
+        processes.iter().map(|(pid, _, ram, _, start)| (*pid, *start, *ram)).collect();
     crate::modules::memory::leak_detector::record_memory_snapshot(&leak_input);
     let processes_with_delta = delta_tracker.track(&processes);
     let spike = crate::modules::memory::process_spike::detect_memory_spike(

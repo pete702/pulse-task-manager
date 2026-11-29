@@ -4,11 +4,14 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 pub const MAX_PROCESSES: usize = 128;
-pub const MAX_SAMPLES: usize = 20;
+/// 21 checkpoints x 30 s = a 10-minute window at the minimum cadence.
+pub const MAX_SAMPLES: usize = 21;
 pub const SAMPLE_INTERVAL_SECS: u64 = 30;
 pub const MIN_SAMPLES: usize = 10;
 pub const MIN_SPAN_SECS: u64 = 300;
-pub const MIN_GROWTH_BYTES: u64 = 32 * 1024 * 1024;
+/// Growth gate: 4 MiB keeps the 5-minute minimum span reachable for a 1 MB/min leak
+/// (1 MB/min x 300 s = 5 MB) with slack for sampling jitter.
+pub const MIN_GROWTH_BYTES: u64 = 4 * 1024 * 1024;
 const MIN_SLOPE_MB_PER_MIN: f64 = 1.0;
 const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
 

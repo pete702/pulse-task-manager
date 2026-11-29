@@ -10,14 +10,13 @@ pub struct RawProcessRow {
     pub pid: u32,
     pub name: Arc<str>,
     pub ram_bytes: u64,
-    pub virtual_bytes: u64,
     pub delta_bytes_per_sec: i64,
     pub exe_path: Option<Arc<str>>,
     pub creation_time: Option<u64>,
 }
 
-/// Incoming process sample: (PID, name, RAM, virtual, exe path, sysinfo start time).
-pub type ProcessSample = (u32, Arc<str>, u64, u64, Option<Arc<str>>, u64);
+/// Incoming process sample: (PID, name, RAM, exe path, sysinfo start time).
+pub type ProcessSample = (u32, Arc<str>, u64, Option<Arc<str>>, u64);
 
 /// Time window for chart display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -83,10 +82,11 @@ pub struct MemorySnapshot {
 }
 
 impl MemorySnapshot {
-    /// Returns real System Cache, falling back to `available - free`.
+    /// Returns real System Cache; falls back to `available - free` only when the
+    /// kernel counters were unreadable. A valid zero cache stays an honest zero.
     #[inline]
     pub fn ram_cached_bytes(&self) -> u64 {
-        if self.ram_cached_bytes_override > 0 {
+        if self.kernel_metrics_valid || self.ram_cached_bytes_override > 0 {
             self.ram_cached_bytes_override
         } else {
             self.ram_available_bytes.saturating_sub(self.ram_free_bytes)
@@ -127,5 +127,30 @@ impl MemorySnapshot {
     #[inline]
     pub fn commit_charge_pct(&self) -> f32 {
         self.commit_usage_percent()
+    }
+
+    /// True when Commit Charge is meaningful (kernel counters readable, limit known).
+    #[inline]
+    pub fn commit_metrics_available(&self) -> bool {
+        self.kernel_metrics_valid && self.commit_limit_bytes > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_zero_system_cache_is_not_replaced_by_a_fallback() {
+        let mut m = MemorySnapshot {
+            ram_available_bytes: 8_u64 << 30,
+            ram_free_bytes: 2_u64 << 30,
+            ..Default::default()
+        };
+        assert_eq!(m.ram_cached_bytes(), 6_u64 << 30, "fallback without kernel telemetry");
+        m.kernel_metrics_valid = true;
+        assert_eq!(m.ram_cached_bytes(), 0, "a valid zero SystemCache stays zero");
+        m.ram_cached_bytes_override = 1_u64 << 30;
+        assert_eq!(m.ram_cached_bytes(), 1_u64 << 30);
     }
 }

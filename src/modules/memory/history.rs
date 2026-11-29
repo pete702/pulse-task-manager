@@ -4,8 +4,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use super::model::{ChartWindow, MemorySnapshot};
-use crate::core::downsampling::lttb_downsample;
+use crate::core::downsampling::lttb_segments;
 use crate::core::ring_history;
+
+/// Maximum sample spacing still bridged when anchoring a window to its cutoff.
+const GAP_SECS: f64 = 4.5;
 
 /// Ring buffer for memory usage history. Stores up to `ring_history::HISTORY_CAPACITY` (1920) points
 /// (RAM/Swap/Commit %) covering 15 min at 2 Hz. Tracks session peaks.
@@ -28,7 +31,6 @@ pub struct MemoryHistory {
     cached_commit_1m: Option<Arc<Vec<[f64; 2]>>>,
     cached_commit_5m: Option<Arc<Vec<[f64; 2]>>>,
     cached_commit_15m: Option<Arc<Vec<[f64; 2]>>>,
-    cached_revision: u64,
 }
 
 impl MemoryHistory {
@@ -52,11 +54,12 @@ impl MemoryHistory {
             cached_commit_1m: None,
             cached_commit_5m: None,
             cached_commit_15m: None,
-            cached_revision: 0,
         }
     }
 
     pub fn push(&mut self, snap: &MemorySnapshot) {
+        let commit_pct =
+            if snap.commit_metrics_available() { snap.commit_usage_percent() } else { f32::NAN };
         if let Some(last) = self.timestamps.back().copied() {
             if !ring_history::is_newer(Some(last), snap.sample_elapsed_secs) {
                 return;
@@ -64,7 +67,6 @@ impl MemoryHistory {
             if snap.sample_elapsed_secs - last < 0.85 {
                 let ram_pct = snap.ram_usage_percent();
                 let swap_pct = snap.swap_usage_percent();
-                let commit_pct = snap.commit_usage_percent();
                 if let Some(v) = self.ram_points.back_mut() {
                     *v = ram_pct;
                 }
@@ -77,8 +79,9 @@ impl MemoryHistory {
                 if let Some(t) = self.timestamps.back_mut() {
                     *t = snap.sample_elapsed_secs;
                 }
-                self.peak_ram_percent = self.ram_points.iter().copied().fold(0.0_f32, f32::max);
-                self.peak_swap_percent = self.swap_points.iter().copied().fold(0.0_f32, f32::max);
+                // Session peaks stay monotonic: an evicted peak must not lower them.
+                self.peak_ram_percent = self.peak_ram_percent.max(ram_pct);
+                self.peak_swap_percent = self.peak_swap_percent.max(swap_pct);
                 self.revision = self.revision.wrapping_add(1);
                 self.invalidate_caches();
                 return;
@@ -86,7 +89,6 @@ impl MemoryHistory {
         }
         let ram_pct = snap.ram_usage_percent();
         let swap_pct = snap.swap_usage_percent();
-        let commit_pct = snap.commit_usage_percent();
         if ram_pct > self.peak_ram_percent {
             self.peak_ram_percent = ram_pct;
         }
@@ -124,7 +126,11 @@ impl MemoryHistory {
         self.cached_commit_1m = None;
         self.cached_commit_5m = None;
         self.cached_commit_15m = None;
-        self.cached_revision = self.revision;
+    }
+
+    /// True once at least one sample had readable Commit Charge (sticky across gaps).
+    pub fn has_commit_data(&self) -> bool {
+        self.commit_points.iter().any(|v| v.is_finite())
     }
 
     fn get_ram_series(&mut self, window: ChartWindow) -> Arc<Vec<[f64; 2]>> {
@@ -137,7 +143,7 @@ impl MemoryHistory {
             return c;
         }
         let points = self.build_windowed_series(&self.ram_points, window);
-        let arc = Arc::new(lttb_downsample(&points, 920));
+        let arc = Arc::new(lttb_segments(&points, 920));
         match window {
             ChartWindow::OneMin => self.cached_ram_1m = Some(arc.clone()),
             ChartWindow::FiveMin => self.cached_ram_5m = Some(arc.clone()),
@@ -156,7 +162,7 @@ impl MemoryHistory {
             return c;
         }
         let points = self.build_windowed_series(&self.swap_points, window);
-        let arc = Arc::new(lttb_downsample(&points, 920));
+        let arc = Arc::new(lttb_segments(&points, 920));
         match window {
             ChartWindow::OneMin => self.cached_swap_1m = Some(arc.clone()),
             ChartWindow::FiveMin => self.cached_swap_5m = Some(arc.clone()),
@@ -175,7 +181,7 @@ impl MemoryHistory {
             return c;
         }
         let points = self.build_windowed_series(&self.commit_points, window);
-        let arc = Arc::new(lttb_downsample(&points, 920));
+        let arc = Arc::new(lttb_segments(&points, 920));
         match window {
             ChartWindow::OneMin => self.cached_commit_1m = Some(arc.clone()),
             ChartWindow::FiveMin => self.cached_commit_5m = Some(arc.clone()),
@@ -201,7 +207,11 @@ impl MemoryHistory {
         }
         let cutoff = now - window_secs;
         if start_idx > 0 && out.len() > 1 && out[0][0] > cutoff {
-            out.insert(0, [cutoff, points[start_idx - 1] as f64]);
+            let prev_t = timestamps[start_idx - 1];
+            // Never glue a stale pre-window sample onto the cutoff across a real gap.
+            if cutoff - prev_t <= GAP_SECS {
+                out.insert(0, [cutoff, points[start_idx - 1] as f64]);
+            }
         }
         // Startup single-point guard: treat <= 1 point as warm-up (no series).
         if out.len() <= 1 {

@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.15] - 2026-11-29
+- **memory**: leak slope reaches 1 MB/min, spike culprit needs real growth, Commit validity gaps in history, scanner snaps to samples, and dead virtual-bytes fields are gone.
 ## [0.6.14] - 2026-11-29
 - **gpu/network**: paged usage needs a readable `Total Committed` counter, a DNS flush survives a busy probe queue, and session byte totals stay monotonic when NICs unplug.
 ## [0.6.13] - 2026-11-29

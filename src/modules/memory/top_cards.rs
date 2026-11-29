@@ -124,6 +124,8 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
     } else {
         0.0
     };
+    let pct_text = if v { format!("{cp:.1}%") } else { "--".to_owned() };
+    let (commit_text, pools_text, avail_text) = commit_metrics_texts(m);
     let c = load_color(cp);
     let resp2 = card_frame().show(ui, |ui| {
         ui.vertical(|ui| {
@@ -136,7 +138,7 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
                     "Commit Charge = virtual memory committed by programs (RAM + Pagefile). Kernel Pools = memory used by Windows core (paged/non-paged).",
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(format!("{:.1}%", cp)).monospace().size(28.0).color(c));
+                    ui.label(egui::RichText::new(&pct_text).monospace().size(28.0).color(c));
                 });
             });
             ui.add_space(8.0);
@@ -152,10 +154,7 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
                 ui.label(egui::RichText::new("|").font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(format!(
-                            "{} Procs / {} Threads / {} Handles",
-                            m.system_processes, m.system_threads, m.system_handles
-                        ))
+                        egui::RichText::new(system_counts_text(m))
                             .font(egui::FontId::proportional(11.0))
                             .color(colors::TEXT_PRIMARY),
                     )
@@ -164,9 +163,9 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
             });
             ui.add_space(10.0);
             egui::Grid::new("commit_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
-                metric_cell(ui, "Commit / Limit", &format!("{:.2} / {:.2} GiB", m.commit_total_gib(), m.commit_limit_gib()), colors::ACCENT_PURPLE);
-                metric_cell(ui, "Kernel Pools", &format!("{:.2} GiB ({:.0}/{:.0}M)", m.kernel_total_mib() / 1024.0, m.kernel_paged_mib(), m.kernel_nonpaged_mib()), colors::ACCENT_AMBER);
-                metric_cell(ui, "Available Commit", &format_bytes(m.commit_limit_bytes.saturating_sub(m.commit_total_bytes)), colors::TEXT_PRIMARY);
+                metric_cell(ui, "Commit / Limit", &commit_text, colors::ACCENT_PURPLE);
+                metric_cell(ui, "Kernel Pools", &pools_text, colors::ACCENT_AMBER);
+                metric_cell(ui, "Available Commit", &avail_text, colors::TEXT_PRIMARY);
                 ui.end_row();
             });
         });
@@ -202,9 +201,37 @@ pub(crate) fn cached_memory_tooltip() -> &'static str {
     "OS file cache (SystemCache) -- may differ from Task Manager"
 }
 
+/// Commit / Kernel Pools / Available Commit readouts; gaps when K32 metrics failed.
+pub(crate) fn commit_metrics_texts(m: &MemorySnapshot) -> (String, String, String) {
+    if !m.kernel_metrics_valid {
+        return ("--".to_owned(), "--".to_owned(), "--".to_owned());
+    }
+    (
+        format!("{:.2} / {:.2} GiB", m.commit_total_gib(), m.commit_limit_gib()),
+        format!(
+            "{:.2} GiB ({:.0}/{:.0}M)",
+            m.kernel_total_mib() / 1024.0,
+            m.kernel_paged_mib(),
+            m.kernel_nonpaged_mib()
+        ),
+        format_bytes(m.commit_limit_bytes.saturating_sub(m.commit_total_bytes)),
+    )
+}
+
+/// Process/thread/handle counts; dashes when the kernel counters were unreadable.
+pub(crate) fn system_counts_text(m: &MemorySnapshot) -> String {
+    if !m.kernel_metrics_valid {
+        return "-- Procs / -- Threads / -- Handles".to_owned();
+    }
+    format!(
+        "{} Procs / {} Threads / {} Handles",
+        m.system_processes, m.system_threads, m.system_handles
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::cached_memory_tooltip;
+    use super::*;
 
     #[test]
     fn cached_memory_tooltip_text() {
@@ -212,5 +239,22 @@ mod tests {
             cached_memory_tooltip(),
             "OS file cache (SystemCache) -- may differ from Task Manager"
         );
+    }
+
+    #[test]
+    fn invalid_kernel_metrics_render_dashes_not_zeros() {
+        let mut m = MemorySnapshot {
+            commit_total_bytes: 4 << 30,
+            commit_limit_bytes: 8 << 30,
+            system_processes: 200,
+            ..Default::default()
+        };
+        let (commit, pools, avail) = commit_metrics_texts(&m);
+        assert_eq!((commit.as_str(), pools.as_str(), avail.as_str()), ("--", "--", "--"));
+        assert_eq!(system_counts_text(&m), "-- Procs / -- Threads / -- Handles");
+        m.kernel_metrics_valid = true;
+        let (commit, pools, avail) = commit_metrics_texts(&m);
+        assert!(commit.ends_with("GiB") && pools.contains("GiB") && avail.ends_with("GiB"));
+        assert_eq!(system_counts_text(&m), "200 Procs / 0 Threads / 0 Handles");
     }
 }

@@ -17,6 +17,34 @@ use eframe::egui;
 use egui_plot::{HLine, Line, LineStyle, Plot, PlotPoints};
 use std::sync::Arc;
 
+type AnchoredSeries = Arc<(u64, Vec<[f64; 2]>, Vec<[f64; 2]>)>;
+
+/// Minutes-ago RAM + Commit/Swap series, rebuilt only when the history revision changes.
+fn anchored_series(
+    ui: &egui::Ui,
+    h: &mut MemoryHistory,
+    window: ChartWindow,
+    has_commit: bool,
+) -> AnchoredSeries {
+    let id = egui::Id::new(("mem_chart_series", window.seconds(), has_commit));
+    let revision = h.revision;
+    if let Some(cached) = ui.ctx().data(|d| d.get_temp::<AnchoredSeries>(id)) {
+        if cached.0 == revision {
+            return cached;
+        }
+    }
+    let now = h.latest_timestamp();
+    let ram = anchored(convert_to_minutes_ago(&h.ram_series(window), now));
+    let purple = if has_commit {
+        anchored(convert_to_minutes_ago(&h.commit_series(window), now))
+    } else {
+        anchored(convert_to_minutes_ago(&h.swap_series(window), now))
+    };
+    let out: AnchoredSeries = Arc::new((revision, ram, purple));
+    ui.ctx().data_mut(|d| d.insert_temp(id, Arc::clone(&out)));
+    out
+}
+
 fn window_id() -> egui::Id {
     egui::Id::new("pulse_memory_chart_window")
 }
@@ -37,9 +65,9 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
     let resp = crate::ui::chart_kit::chart_frame().show(ui, |ui| {
         ui.vertical(|ui| {
             let ram = h.current_ram_percent();
-            let commit = s.commit_usage_percent();
+            let commit_now = s.commit_metrics_available().then(|| s.commit_usage_percent());
             let swap = s.swap_usage_percent();
-            let has_commit = s.kernel_metrics_valid && s.commit_limit_bytes > 0;
+            let has_commit = h.has_commit_data() || commit_now.is_some();
             // Format spike for blackbox indicator in header
             let spike_text = s.latest_spike.as_ref().map(|e| {
                 format!(
@@ -63,41 +91,29 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                 (None, Some(leak)) => Some(leak),
                 (None, None) => None,
             };
-            render_header(ui, &mut selected, ram, commit, swap, has_commit, note.as_deref());
+            render_header(ui, &mut selected, ram, commit_now, swap, has_commit, note.as_deref());
             ui.add_space(6.0);
             h.chart_window = selected;
 
-            let now = h.latest_timestamp();
             let span = window_minutes(selected);
 
-            // Get precomputed LTTB-downsampled series (zero allocation on render path)
-            let ram_series: Arc<Vec<[f64; 2]>> = h.ram_series(selected);
-            let purple_series: Arc<Vec<[f64; 2]>> =
-                if has_commit { h.commit_series(selected) } else { h.swap_series(selected) };
-
-            // Convert timestamps to minutes-ago and anchor to right edge
-            let ram_raw = anchored(convert_to_minutes_ago(&ram_series, now));
-            let purple_raw = anchored(convert_to_minutes_ago(&purple_series, now));
+            // Conversion is cached per revision: no per-frame LTTB/clone churn.
+            let series = anchored_series(ui, h, selected, has_commit);
+            let ram_raw: &Vec<[f64; 2]> = &series.1;
+            let purple_raw: &Vec<[f64; 2]> = &series.2;
 
             // Handle empty series (startup)
             let ram_points = if ram_raw.len() <= 1 {
-                let mut pts = Vec::with_capacity(2);
-                pts.extend([[-ONE_SEC_MIN, ram as f64], [0.0, ram as f64]]);
-                PlotPoints::new(pts)
+                PlotPoints::new(vec![[-ONE_SEC_MIN, ram as f64], [0.0, ram as f64]])
             } else {
-                let mut pts = Vec::with_capacity(ram_raw.len());
-                pts.extend(ram_raw.clone());
-                PlotPoints::new(pts)
+                PlotPoints::new(ram_raw.clone())
             };
             let purple_points = if purple_raw.len() <= 1 {
-                let flat = if has_commit { commit as f64 } else { swap as f64 };
-                let mut pts = Vec::with_capacity(2);
-                pts.extend([[-ONE_SEC_MIN, flat], [0.0, flat]]);
-                PlotPoints::new(pts)
+                let flat =
+                    if has_commit { commit_now.unwrap_or(f32::NAN) as f64 } else { swap as f64 };
+                PlotPoints::new(vec![[-ONE_SEC_MIN, flat], [0.0, flat]])
             } else {
-                let mut pts = Vec::with_capacity(purple_raw.len());
-                pts.extend(purple_raw.clone());
-                PlotPoints::new(pts)
+                PlotPoints::new(purple_raw.clone())
             };
 
             // Compute plot height AFTER header so bottom labels fit.
@@ -185,8 +201,8 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                 ui,
                 plot_rect,
                 span,
-                &ram_raw,
-                &purple_raw,
+                ram_raw,
+                purple_raw,
                 show_ram,
                 show_commit,
                 has_commit,

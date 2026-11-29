@@ -9,11 +9,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn row(pid: u32, name: &str, ram: u64) -> ProcessSample {
-        (pid, Arc::from(name), ram, ram * 2, None, 1_000 + pid as u64)
+        (pid, Arc::from(name), ram, None, 1_000 + pid as u64)
     }
 
     fn row_started(pid: u32, name: &str, ram: u64, start: u64) -> ProcessSample {
-        (pid, Arc::from(name), ram, ram * 2, None, start)
+        (pid, Arc::from(name), ram, None, start)
     }
 
     #[test]
@@ -115,6 +115,16 @@ mod tests {
         let out = tracker
             .track_at(&[row(100, "chrome.exe", 1_050_000_000)], t0 + Duration::from_millis(500));
         assert_ne!(out[0].delta_bytes_per_sec, 0);
+    }
+
+    #[test]
+    fn short_interval_rate_is_plain_delta_over_dt() {
+        let t0 = Instant::now();
+        let mut tracker = ProcessDeltaTracker::new();
+        tracker.track_at(&[row(100, "chrome.exe", 1_000_000_000)], t0);
+        let out = tracker
+            .track_at(&[row(100, "chrome.exe", 1_050_000_000)], t0 + Duration::from_millis(500));
+        assert_eq!(out[0].delta_bytes_per_sec, 100_000_000, "50 MB / 0.5 s without extra scaling");
     }
 
     #[test]

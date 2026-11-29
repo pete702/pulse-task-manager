@@ -3,6 +3,13 @@ use super::*;
 
 const MB: u64 = 1024 * 1024;
 
+/// Serializes tests that mutate the process-global `HISTORY` map.
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
+
+fn history_guard() -> std::sync::MutexGuard<'static, ()> {
+    HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn climb(steps: usize, step_mb: u64) -> Vec<Checkpoint> {
     (0..steps).map(|i| (i as u64 * SAMPLE_INTERVAL_SECS, (100 + i as u64 * step_mb) * MB)).collect()
 }
@@ -45,7 +52,32 @@ fn early_burst_then_plateau_is_not_a_leak() {
 }
 
 #[test]
+fn slow_two_mb_per_minute_leak_triggers() {
+    // +1 MB every 30 s == +2 MB/min; both the 5-minute and 10-minute windows pass.
+    for steps in [11usize, 21] {
+        let samples = climb(steps, 1);
+        assert_eq!(evaluate_leak_slope(&samples), Some(2), "steps={steps}");
+    }
+}
+
+#[test]
+fn one_mb_per_minute_is_the_slope_floor() {
+    let samples: Vec<Checkpoint> =
+        (0..=10).map(|i| (i * SAMPLE_INTERVAL_SECS, 200 * MB + i * MB / 2)).collect();
+    assert_eq!(evaluate_leak_slope(&samples), Some(1));
+}
+
+#[test]
+fn window_and_growth_gates_stay_consistent() {
+    let window = (MAX_SAMPLES as u64 - 1) * SAMPLE_INTERVAL_SECS;
+    assert!(window >= 600, "must retain a 10-minute window, got {window}s");
+    let min_growth = MIN_SLOPE_MB_PER_MIN as u64 * MIN_SPAN_SECS / 60 * MB;
+    assert!(MIN_GROWTH_BYTES <= min_growth, "growth gate must not mask a 1 MB/min leak");
+}
+
+#[test]
 fn pid_reuse_does_not_inherit_ram_history() {
+    let _guard = history_guard();
     history().lock().unwrap_or_else(|e| e.into_inner()).clear();
     record_at(&[(7, 100, 100 * MB)], 0);
     record_at(&[(7, 200, 110 * MB)], 30);
@@ -59,6 +91,7 @@ fn pid_reuse_does_not_inherit_ram_history() {
 
 #[test]
 fn sampling_interval_and_pruning_are_bounded() {
+    let _guard = history_guard();
     history().lock().unwrap_or_else(|e| e.into_inner()).clear();
     record_at(&[(1, 1000, 100 * MB), (2, 2000, 50 * MB)], 0);
     record_at(&[(1, 1000, 200 * MB), (2, 2000, 60 * MB)], 10);

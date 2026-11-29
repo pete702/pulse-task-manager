@@ -25,8 +25,8 @@ pub fn detect_memory_spike(
     }
     let culprit = processes
         .iter()
-        .filter(|r| r.delta_bytes_per_sec != 0)
-        .max_by_key(|r| r.delta_bytes_per_sec.unsigned_abs());
+        .filter(|r| r.delta_bytes_per_sec > 0)
+        .max_by_key(|r| r.delta_bytes_per_sec);
     culprit.map(|row| MemorySpikeEvent {
         timestamp: Arc::from(format_timestamp_now()),
         peak_ram_pct: current_ram_pct,
@@ -46,7 +46,6 @@ mod tests {
             pid,
             name: Arc::from(name),
             ram_bytes,
-            virtual_bytes: 0,
             delta_bytes_per_sec: delta,
             exe_path: None,
             creation_time: None,
@@ -66,26 +65,35 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_largest_when_no_growth() {
+    fn shrinking_process_is_never_blamed_for_growth() {
+        let rows = [
+            row(100, "draining.exe", 4 * 1024 * 1024 * 1024, -200 * 1024 * 1024),
+            row(200, "growing.exe", 100 * 1024 * 1024, 1024 * 1024),
+        ];
+        let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
+        let event = event.unwrap_or_default();
+        assert_eq!(event.culprit_pid, 200, "positive growth wins over a larger shrinking delta");
+        assert_eq!(event.culprit_name.as_ref(), "growing.exe");
+    }
+
+    #[test]
+    fn no_growth_raises_no_event_instead_of_blaming_a_shrinker() {
         let rows = [
             row(100, "large_static.exe", 2 * 1024 * 1024 * 1024, 0),
             row(200, "small_shrinking.exe", 500 * 1024 * 1024, -1024),
         ];
         let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
-        let event = event.unwrap_or_default();
-        assert_eq!(event.culprit_pid, 200);
+        assert!(event.is_none(), "neither the static nor the shrinking process is a culprit");
     }
 
     #[test]
-    fn all_negative_selects_largest_abs_delta() {
+    fn all_shrinking_processes_raise_no_event() {
         let rows = [
             row(100, "large_static.exe", 2 * 1024 * 1024 * 1024, -1),
             row(200, "small_shrinking.exe", 500 * 1024 * 1024, -100 * 1024 * 1024),
         ];
         let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
-        let event = event.unwrap_or_default();
-        assert_eq!(event.culprit_pid, 200);
-        assert_eq!(event.culprit_name.as_ref(), "small_shrinking.exe");
+        assert!(event.is_none(), "no growth means no culprit");
     }
 
     #[test]

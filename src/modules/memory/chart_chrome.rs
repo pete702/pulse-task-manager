@@ -28,7 +28,7 @@ pub(crate) fn render_header(
     ui: &mut egui::Ui,
     selected: &mut ChartWindow,
     ram: f32,
-    commit: f32,
+    commit: Option<f32>,
     swap: f32,
     has_commit: bool,
     latest_spike: Option<&str>,
@@ -57,12 +57,13 @@ pub(crate) fn render_header(
                 mono_badge(ui, "BLACKBOX: ARMED (85% trigger)", colors::EMERALD);
             }
             if !narrow {
-                let (label, value) = if has_commit { ("COMMIT", commit) } else { ("SWAP", swap) };
-                mono_badge(
-                    ui,
-                    &format!("RAM {ram:.1}% | {label} {value:.1}%"),
-                    colors::TEXT_SECONDARY,
-                );
+                let (label, value) = if has_commit {
+                    let text = commit.map_or_else(|| "--".to_owned(), |c| format!("{c:.1}%"));
+                    ("COMMIT", text)
+                } else {
+                    ("SWAP", format!("{swap:.1}%"))
+                };
+                mono_badge(ui, &format!("RAM {ram:.1}% | {label} {value}"), colors::TEXT_SECONDARY);
             }
         });
     });

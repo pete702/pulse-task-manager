@@ -88,7 +88,7 @@ impl ProcessDeltaTracker {
         let probe_budget = creation_probe_budget(self.states.len());
         let mut budget: u32 = probe_budget as u32;
 
-        for (pid, name, ram, virt, exe_path, start_time) in processes {
+        for (pid, name, ram, exe_path, start_time) in processes {
             let key = (*pid, *start_time);
             let seen_pid = *pid;
 
@@ -136,8 +136,7 @@ impl ProcessDeltaTracker {
                 0
             } else if short_interval {
                 let dt_clamped = dt_raw.max(0.2);
-                let scale = 10.0 / dt_clamped;
-                (delta_bytes as f64 * scale).round() as i64
+                (delta_bytes as f64 / dt_clamped).round() as i64
             } else {
                 (delta_bytes as f64 / dt).round() as i64
             };
@@ -158,7 +157,6 @@ impl ProcessDeltaTracker {
                 pid: *pid,
                 name: Arc::clone(name),
                 ram_bytes: *ram,
-                virtual_bytes: *virt,
                 delta_bytes_per_sec: delta_per_sec,
                 exe_path: exe_path.clone(),
                 creation_time: identity,
@@ -187,11 +185,11 @@ mod tests {
         let mut tracker = ProcessDeltaTracker::new();
         let pid = u32::MAX - 1000;
         let start_time = 5678u64;
-        let sample1 = vec![(pid, Arc::from("test.exe"), 1000u64, 2000u64, None, start_time)];
+        let sample1 = vec![(pid, Arc::from("test.exe"), 1000u64, None, start_time)];
         let result1 = tracker.track_with_resolver(&sample1, Instant::now(), |_| None);
         assert_eq!(result1.len(), 1);
         assert_eq!(result1[0].creation_time, None);
-        let sample2 = vec![(pid, Arc::from("test.exe"), 1500u64, 2000u64, None, start_time)];
+        let sample2 = vec![(pid, Arc::from("test.exe"), 1500u64, None, start_time)];
         let result2 = tracker.track_with_resolver(&sample2, Instant::now(), |_| None);
         assert_eq!(result2.len(), 1);
         assert_eq!(tracker.states.len(), 1);
@@ -204,8 +202,8 @@ mod tests {
     fn test_new_pid_gets_new_entry() {
         let mut tracker = ProcessDeltaTracker::new();
         let sample = vec![
-            (u32::MAX - 2, Arc::from("a.exe"), 100u64, 200u64, None, 1000u64),
-            (u32::MAX - 1, Arc::from("b.exe"), 200u64, 300u64, None, 2000u64),
+            (u32::MAX - 2, Arc::from("a.exe"), 100u64, None, 1000u64),
+            (u32::MAX - 1, Arc::from("b.exe"), 200u64, None, 2000u64),
         ];
         tracker.track_with_resolver(&sample, Instant::now(), |_| None);
         assert_eq!(tracker.states.len(), 2);
@@ -219,7 +217,6 @@ mod tests {
                     u32::MAX - 20 + i,
                     Arc::from(format!("p{i}.exe")),
                     100u64,
-                    200u64,
                     None,
                     5000u64 + i as u64,
                 )
