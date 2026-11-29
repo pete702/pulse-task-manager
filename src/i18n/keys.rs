@@ -19,7 +19,6 @@ pub enum Key {
     AwaitingMemoryModel,
 
     // Self-test
-    #[cfg(test)]
     SelfTestPassedHeadless,
     SelfTestPassedLive,
     SelfTestFailed,
@@ -28,35 +27,21 @@ pub enum Key {
     StatusReady,
 
     // Memory module - Card headers
-    #[cfg(test)]
     PhysicalRamTitle,
-    #[cfg(test)]
     SwapCommitTitle,
 
     // Memory module - Grid labels (Card 1: RAM)
-    #[cfg(test)]
     UsedTotal,
-    #[cfg(test)]
     AvailableFree,
-    #[cfg(test)]
     CachedStandby,
-    #[cfg(test)]
     PeakSession,
 
     // Memory module - Grid labels (Card 2: Swap/Commit)
-    #[cfg(test)]
     SwapUsedTotal,
-    #[cfg(test)]
     CommitChargeLimit,
-    #[cfg(test)]
-    CommitPercent,
 
     // Kernel mini-tiles
-    #[cfg(test)]
     KernelPool,
-    #[cfg(test)]
-    CommitCharge,
-    #[cfg(test)]
     OsActivityTitle,
 
     // Chart

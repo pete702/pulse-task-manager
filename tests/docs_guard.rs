@@ -168,6 +168,24 @@ fn all_rs_files_under_src_and_tests_respect_line_limit() {
 }
 
 #[test]
+fn all_rs_files_under_src_and_tests_are_strict_ascii() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for dir in ["src", "tests"] {
+        walk_text_files(&root.join(dir), &mut files);
+    }
+    for path in &files {
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let bytes =
+            fs::read(path).unwrap_or_else(|e| panic!("Failed to read {}: {}", path.display(), e));
+        let rel = path.strip_prefix(root).unwrap_or(path).display().to_string();
+        assert!(bytes.iter().all(|b| b.is_ascii()), "{} contains non-ASCII byte(s)", rel);
+    }
+}
+
+#[test]
 fn no_allow_dead_code_in_src() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();

@@ -107,8 +107,7 @@ impl Key {
     }
 }
 
-#[cfg(test)]
-pub use frame::{commit_limit_label, kernel_pool_detail, os_activity, system_cache_subtitle};
+pub use frame::{os_activity, system_cache_subtitle};
 
 pub mod frame;
 mod keys;

@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.18] - 2026-11-29
+- **docs/security**: SHA-pinned workflow actions, `contents: read` CI default, env-based release scripting, accurate SECURITY.md probe/scope text, full MIT/Apache/OFL notices, i18n keys wired into production and an ASCII `.rs` guard.
 ## [0.6.17] - 2026-11-29
 - **services/locks**: `ERROR_NO_MORE_ITEMS` ends SCM enumeration cleanly, file-lock reports carry `error`/`truncated`, and lookups run off the UI thread.
 - **blackbox/selftest**: monotonic 60 s expiry, packet-loss samples and exports, fresh disk spikes only, atomic paired receipt writes, and CPU+memory self-test gates.

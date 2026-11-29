@@ -30,23 +30,21 @@ fn test_key_translation_en() {
     assert_eq!(Key::StatusReady.t(), "* READY");
 
     // Memory module - Card headers
-    assert_eq!(Key::PhysicalRamTitle.t(), "* PHYSICAL MEMORY (RAM)");
-    assert_eq!(Key::SwapCommitTitle.t(), "* SWAP FILE & COMMIT");
+    assert_eq!(Key::PhysicalRamTitle.t(), "Physical Memory (RAM)");
+    assert_eq!(Key::SwapCommitTitle.t(), "Commit Charge & Kernel Pools");
 
     // Memory module - Grid labels (Card 1: RAM)
     assert_eq!(Key::UsedTotal.t(), "Used / Total");
-    assert_eq!(Key::AvailableFree.t(), "Available / Free");
-    assert_eq!(Key::CachedStandby.t(), "Cached (System)");
-    assert_eq!(Key::PeakSession.t(), "Peak (Session)");
+    assert_eq!(Key::AvailableFree.t(), "Available RAM");
+    assert_eq!(Key::CachedStandby.t(), "OS Cache / Peak");
+    assert_eq!(Key::PeakSession.t(), "Peak");
 
     // Memory module - Grid labels (Card 2: Swap/Commit)
-    assert_eq!(Key::SwapUsedTotal.t(), "Swap (Pagefile) Used");
-    assert_eq!(Key::CommitChargeLimit.t(), "Commit Charge / Limit");
-    assert_eq!(Key::CommitPercent.t(), "Commit %");
+    assert_eq!(Key::SwapUsedTotal.t(), "Pagefile Swap:");
+    assert_eq!(Key::CommitChargeLimit.t(), "Commit / Limit");
 
     // Kernel mini-tiles
-    assert_eq!(Key::KernelPool.t(), "Kernel Pool");
-    assert_eq!(Key::CommitCharge.t(), "Committed");
+    assert_eq!(Key::KernelPool.t(), "Kernel Pools");
     assert_eq!(Key::OsActivityTitle.t(), "OS Activity");
 
     // Chart

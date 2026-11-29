@@ -186,7 +186,7 @@ pub fn run_headless_self_test() -> Result<(), String> {
     );
     let _ = TrimSkipReason::Protected;
     println!("[SelfTest] Memory Actions Engine & Safety Gate: API surface OK");
-    println!("[SelfTest] SELF-TEST PASSED (HEADLESS CI)");
+    println!("[SelfTest] {}", crate::i18n::Key::SelfTestPassedHeadless.t());
     Ok(())
 }
 

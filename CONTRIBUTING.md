@@ -29,21 +29,24 @@ git commit -s -m "Fix issue: description"
 2. Ensure all code follows the project style (`cargo fmt --all`).
 3. Run the full verification chain before submitting:
    ```powershell
-   cargo fmt --all
+   cargo fmt --all -- --check
    cargo clippy --locked --all-targets -- -D warnings
-   cargo test --locked -q
+   cargo test --bin pulse_manager
+   cargo test --test docs_guard
    cargo build --release --locked
    ```
 4. Keep changes focused and minimal. Large refactors should be discussed first.
-5. Update `CHANGELOG.md` with a brief entry under `## [Unreleased]`.
+5. Update `CHANGELOG.md` with a brief entry for the next patch version.
 6. Submit the PR with a clear title and description.
 
 ## Coding Standards
 
 - **Rust Edition**: 2021
 - **MSRV**: 1.88 (stable toolchain only)
-- **Line Limit**: Every `.rs` file ≤ 280 lines after `cargo fmt --all`
-- **Dependencies**: 6 direct dependencies, all pinned exactly in `Cargo.toml`
+- **Line Limit**: Every `.rs` file <= 280 lines after `cargo fmt --all`
+- **Pure ASCII Sources**: every `.rs` file must be strict ASCII (checked by `docs_guard`)
+- **Dependencies**: 5 direct dependencies (`eframe`, `egui`, `egui_plot`, `sysinfo`,
+  `windows-sys`), all pinned exactly in `Cargo.toml`
 - **No Unstable Features**: No `#![feature(...)]`, no nightly-only syntax
 - **Zero Allocations on Hot Paths**: Prefer stack allocation, `Arc<str>` for shared strings
 - **Forbidden**: `rustfmt::skip`, Cyrillic characters, NUL bytes, `unwrap()`/`expect()` on hot paths
@@ -51,16 +54,17 @@ git commit -s -m "Fix issue: description"
 ## Architecture Guidelines
 
 - **Zero-Copy Telemetry**: Background worker sends `Arc<SystemSnapshot>` via bounded channel
-- **O(1) UI Caching**: `MemoryTableState` keyed by `process_scan_id` short-circuits unchanged scans
+- **O(1) UI Caching**: `CpuTableState` keyed by `process_scan_id` short-circuits unchanged scans
 - **Adaptive Cadence**: 1 Hz system telemetry, 3 s process scan (Processes tab), 5 s (Overview), 0 fps minimized
 - **PID Safety**: All mutating actions verify 3-point identity (basename + creation_time + full_path)
 
 ## Testing
 
-- Unit tests in `#[cfg(test)]` modules alongside source
-- Integration tests in `tests/`
-- `docs_guard` tests enforce line limits, forbidden tokens, and README link freshness
-- All 171 automated checks (167 unit + 4 guard) must pass on Windows x64 MSVC
+- Unit tests in `#[cfg(test)]` modules alongside source (sibling `*_tests.rs` files)
+- Integration tests in `tests/` (`docs_guard`)
+- `docs_guard` enforces the 280-line limit, true ASCII on all `.rs` files, forbidden tokens,
+  doc size caps, and README release-link freshness
+- All 542 automated checks (535 unit + 7 docs_guard) must pass on Windows x64 MSVC
 
 ## Legal
 

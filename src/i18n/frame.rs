@@ -25,7 +25,6 @@ impl Lang {
             }
 
             // Self-test
-            #[cfg(test)]
             (Lang::En, Key::SelfTestPassedHeadless) => Some("SELF-TEST PASSED (HEADLESS CI)"),
             (Lang::En, Key::SelfTestPassedLive) => Some("SELF-TEST PASSED (LIVE GUI)"),
             (Lang::En, Key::SelfTestFailed) => Some("SELF-TEST FAILED"),
@@ -79,27 +78,12 @@ pub mod locale {
 }
 
 /// Formats the system-cache subtitle, e.g. "OS Reserve * 13.4% of RAM".
-#[cfg(test)]
 pub fn system_cache_subtitle(pct: f64) -> String {
     let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
     format!("OS Reserve * {pct:.1}% of RAM")
 }
 
-/// Formats the kernel pool paged/non-paged detail line.
-#[cfg(test)]
-pub fn kernel_pool_detail(paged: &str, nonpaged: &str) -> String {
-    format!("Paged: {paged} / Non-paged: {nonpaged}")
-}
-
-/// Formats the commit limit line with its usage percentage.
-#[cfg(test)]
-pub fn commit_limit_label(limit: &str, pct: f32) -> String {
-    let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    format!("Limit: {limit} ({pct:.1}%)")
-}
-
 /// Formats the OS activity counts (processes, threads, handles).
-#[cfg(test)]
 pub fn os_activity(processes: u32, threads: u32, handles: u32) -> String {
     format!("{processes} processes | {threads} threads | {handles} handles")
 }

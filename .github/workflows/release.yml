@@ -14,11 +14,13 @@ jobs:
     timeout-minutes: 20
     env:
       CARGO_TERM_COLOR: always
+      # Job-level so non-shell contexts (`with:`) can resolve it; shells use $env:RELEASE_FILE.
+      RELEASE_FILE: PULSE_${{ github.ref_name }}_windows_x64.exe
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Install Rust toolchain (stable)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@f79b0fb67304176b162f65f206c595715c137e47 # stable
         with:
           components: rustfmt, clippy
       - name: Cache cargo registry
@@ -40,18 +42,19 @@ jobs:
       - name: Build release
         run: cargo build --release --locked
       - name: Prepare release binary
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $out = "PULSE_${tag}_windows_x64.exe"
+          $out = "PULSE_${env:TAG}_windows_x64.exe"
           Copy-Item target/release/pulse_manager.exe $out
           echo "RELEASE_FILE=$out" >> $env:GITHUB_ENV
       - name: Generate checksums
         run: |
-          $out = "${{ env.RELEASE_FILE }}"
+          $out = $env:RELEASE_FILE
           $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
           "$hash  $out" | Out-File -Encoding ascii "$out.sha256"
       - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@a0dd6bf5a54ca13124002a27d7c0435509952854 # v2.2.2
         with:
           files: |
             ${{ env.RELEASE_FILE }}

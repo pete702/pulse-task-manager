@@ -6,38 +6,25 @@ use super::{Key, Lang};
 impl Lang {
     /// Translates a key for this language.
     /// This covers memory module keys and process table keys.
+    /// Every key here is used by `memory/top_cards.rs` in release builds.
     pub(super) fn translate_memory(self, key: Key) -> Option<&'static str> {
         match (self, key) {
             // Memory module - Card headers
-            #[cfg(test)]
-            (Lang::En, Key::PhysicalRamTitle) => Some("* PHYSICAL MEMORY (RAM)"),
-            #[cfg(test)]
-            (Lang::En, Key::SwapCommitTitle) => Some("* SWAP FILE & COMMIT"),
+            (Lang::En, Key::PhysicalRamTitle) => Some("Physical Memory (RAM)"),
+            (Lang::En, Key::SwapCommitTitle) => Some("Commit Charge & Kernel Pools"),
 
             // Memory module - Grid labels (Card 1: RAM)
-            #[cfg(test)]
             (Lang::En, Key::UsedTotal) => Some("Used / Total"),
-            #[cfg(test)]
-            (Lang::En, Key::AvailableFree) => Some("Available / Free"),
-            #[cfg(test)]
-            (Lang::En, Key::CachedStandby) => Some("Cached (System)"),
-            #[cfg(test)]
-            (Lang::En, Key::PeakSession) => Some("Peak (Session)"),
+            (Lang::En, Key::AvailableFree) => Some("Available RAM"),
+            (Lang::En, Key::CachedStandby) => Some("OS Cache / Peak"),
+            (Lang::En, Key::PeakSession) => Some("Peak"),
 
             // Memory module - Grid labels (Card 2: Swap/Commit)
-            #[cfg(test)]
-            (Lang::En, Key::SwapUsedTotal) => Some("Swap (Pagefile) Used"),
-            #[cfg(test)]
-            (Lang::En, Key::CommitChargeLimit) => Some("Commit Charge / Limit"),
-            #[cfg(test)]
-            (Lang::En, Key::CommitPercent) => Some("Commit %"),
+            (Lang::En, Key::SwapUsedTotal) => Some("Pagefile Swap:"),
+            (Lang::En, Key::CommitChargeLimit) => Some("Commit / Limit"),
 
             // Kernel mini-tiles
-            #[cfg(test)]
-            (Lang::En, Key::KernelPool) => Some("Kernel Pool"),
-            #[cfg(test)]
-            (Lang::En, Key::CommitCharge) => Some("Committed"),
-            #[cfg(test)]
+            (Lang::En, Key::KernelPool) => Some("Kernel Pools"),
             (Lang::En, Key::OsActivityTitle) => Some("OS Activity"),
 
             // Chart
