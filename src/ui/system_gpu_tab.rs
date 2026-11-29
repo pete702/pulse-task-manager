@@ -1,4 +1,5 @@
 //! Live [05] System & GPU dashboard: compact bar + 2-column cockpit + consumers.
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use eframe::egui;
@@ -20,12 +21,15 @@ pub mod system_gpu_chart;
 pub mod system_gpu_chart_hud;
 #[path = "system_gpu_table.rs"]
 pub mod system_gpu_table;
+#[path = "system_gpu_table_rows.rs"]
+pub mod system_gpu_table_rows;
 
 pub use system_gpu_chart::gpu_badge;
 
 const UPPER_H: f32 = 265.0;
 const MIB: f64 = 1_048_576.0;
 static ADAPTERS: OnceLock<Mutex<Vec<DxgiGpuAdapter>>> = OnceLock::new();
+static DXGI_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn adapters_slot() -> &'static Mutex<Vec<DxgiGpuAdapter>> {
     ADAPTERS.get_or_init(|| Mutex::new(Vec::new()))
@@ -42,12 +46,19 @@ fn spawn_adapter_refresh() -> bool {
         .is_ok()
 }
 
+/// Starts the DXGI thread exactly once; a failed spawn re-arms the flag for a later retry.
+fn ensure_adapter_thread() {
+    if DXGI_STARTED.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return;
+    }
+    if !spawn_adapter_refresh() {
+        DXGI_STARTED.store(false, Ordering::Release);
+    }
+}
+
 /// Latest DXGI adapter limits; refreshed off the UI thread.
 pub fn background_adapters() -> Vec<DxgiGpuAdapter> {
-    static START: OnceLock<()> = OnceLock::new();
-    if START.get().is_none() && spawn_adapter_refresh() {
-        let _ = START.set(());
-    }
+    ensure_adapter_thread();
     adapters_slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -66,19 +77,18 @@ fn pill_label(integrated: bool) -> (&'static str, egui::Color32) {
 }
 
 /// Rectangular bar with a >= 4 px fill whenever usage is non-zero.
-/// A zero dedicated limit renders only the `-- / --` caption, never a bar.
-fn solid_bar(ui: &mut egui::Ui, label: &str, used: u64, limit: u64) {
-    let text = if limit == 0 {
-        format!("{label}: -- / --")
-    } else {
-        format!("{label}: {:.1} / {:.1} MB", used as f64 / MIB, limit as f64 / MIB)
+/// Missing usage renders only the `-- / --` caption, never a fake zero.
+fn solid_bar(ui: &mut egui::Ui, label: &str, used: Option<u64>, limit: u64) {
+    let text = match used {
+        Some(u) if limit > 0 => {
+            format!("{label}: {:.1} / {:.1} MB", u as f64 / MIB, limit as f64 / MIB)
+        }
+        _ => format!("{label}: -- / --"),
     };
     let rich =
         egui::RichText::new(text).font(egui::FontId::monospace(10.0)).color(colors::TEXT_SECONDARY);
     ui.label(rich);
-    if limit == 0 {
-        return;
-    }
+    let Some(used) = used.filter(|_| limit > 0) else { return };
     let w = ui.available_width().max(80.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 10.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, egui::Rounding::same(0.0), colors::BORDER_SUBTLE);
@@ -137,8 +147,10 @@ fn render_adapter_card(
             .color(colors::TEXT_SECONDARY),
         );
         ui.add_space(4.0);
-        solid_bar(ui, "DEDICATED VRAM", a.dedicated_used_bytes, a.dedicated_limit_bytes);
-        solid_bar(ui, "SHARED RAM", a.shared_used_bytes, a.shared_limit_bytes);
+        // Usage is scoped to this adapter's exact LUID; a missing LUID shows `--`.
+        let usage = system_gpu_chart::adapter_usage(snap, a.luid);
+        solid_bar(ui, "DEDICATED VRAM", usage.map(|u| u.0), a.dedicated_limit_bytes);
+        solid_bar(ui, "SHARED RAM", usage.map(|u| u.1), a.shared_limit_bytes);
         let engine = system_gpu_chart::total_gpu_pct(snap, adapters)
             .map_or_else(|| "GPU ENGINE: --".to_owned(), |g| format!("GPU ENGINE: {g:.1}%"));
         ui.add_space(4.0);
@@ -147,7 +159,12 @@ fn render_adapter_card(
                 .font(egui::FontId::monospace(10.0))
                 .color(colors::ACCENT_CYAN),
         );
-        if let Some(top) = snap.processes.values().max_by_key(|p| p.local_bytes) {
+        let top = snap
+            .processes
+            .values()
+            .filter(|p| p.luid == Some(a.luid) && p.local_bytes > 0)
+            .max_by_key(|p| p.local_bytes);
+        if let Some(top) = top {
             let name =
                 raw.iter().find(|p| p.pid == top.pid).map(|p| p.name.as_ref()).unwrap_or("unknown");
             ui.label(
@@ -215,57 +232,6 @@ pub fn render_system_gpu_tab(
 fn raw_processes(snapshot: &Option<Arc<SystemSnapshot>>) -> &[RawProcessCpuRow] {
     snapshot.as_ref().and_then(|s| s.cpu.as_ref()).map(|c| c.raw_processes.as_ref()).unwrap_or(&[])
 }
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pci_id_is_uppercase_hex() {
-        assert_eq!(pci_id(0x10DE, 0x2882), "PCI 10DE:2882");
-        assert_eq!(pci_id(0x8086, 0x0007), "PCI 8086:0007");
-    }
-
-    #[test]
-    fn pill_is_cyan_or_emerald_never_red() {
-        assert_eq!(pill_label(false).0, "Discrete GPU");
-        assert_eq!(pill_label(false).1, colors::ACCENT_CYAN);
-        assert_eq!(pill_label(true).1, OPTIMAL_EMERALD);
-    }
-
-    #[test]
-    fn upper_columns_are_bounded_and_non_zero() {
-        let (left, right) = upper_column_widths(980.0, 8.0);
-        assert!(left >= 120.0 && right >= 160.0);
-        assert!((left + right - 972.0).abs() < 1.0);
-        let (min_left, min_right) = upper_column_widths(0.0, 8.0);
-        assert!(min_left > 0.0 && min_right > 0.0);
-    }
-
-    #[test]
-    fn gpu_tab_headless_render_is_not_blank() {
-        let ctx = egui::Context::default();
-        let mut input = egui::RawInput::default();
-        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 800.0));
-        input.screen_rect = Some(rect);
-        let mut cpu_state = CpuTableState::default();
-        let mut cmds = Vec::new();
-        let snapshot: Option<Arc<SystemSnapshot>> = None;
-        let output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                render_system_gpu_tab(ui, &snapshot, &mut cpu_state, &mut cmds);
-            });
-        });
-        assert!(output.shapes.len() >= 20, "cockpit collapsed to a blank view");
-        let text_pos = |needle: &str| {
-            output.shapes.iter().find_map(|cs| match &cs.shape {
-                egui::epaint::Shape::Text(t) if t.galley.job.text.contains(needle) => Some(t.pos),
-                _ => None,
-            })
-        };
-        let chart = text_pos("GPU & VRAM UTILIZATION HISTORY").expect("chart title missing");
-        let table = text_pos("PROCESS GPU & VRAM CONSUMERS").expect("table title missing");
-        assert!(chart.y < 760.0, "chart pushed off-screen at y={}", chart.y);
-        assert!(table.y < 760.0, "consumers table pushed off-screen at y={}", table.y);
-    }
-}
+#[path = "system_gpu_tab_tests.rs"]
+mod tests;

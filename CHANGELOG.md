@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.12] - 2026-11-29
+- **gpu**: deadlock-free consumer table, atomic DXGI thread, 1024-point 15m chart, stale-PDH gaps, LUID-scoped VRAM and honest `--` counters.
 ## [0.6.11] - 2026-11-29
 - **tray/hotkey/instance**: TaskbarCreated icon recovery, safe tray spawn, request-counter hotkey, bounded instance reacquire and cross-tab selection.
 ## [0.6.10] - 2026-11-29

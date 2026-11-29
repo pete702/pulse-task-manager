@@ -1,0 +1,205 @@
+//! GPU consumer row model, filtering and sorting (split from system_gpu_table.rs).
+use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::platform::dxgi_gpu::DxgiGpuAdapter;
+use crate::platform::pdh_gpu::{detect_ai_model_tag, GpuTelemetrySnapshot};
+
+const MIB: f64 = 1_048_576.0;
+const ACTIVE_LOCAL: u64 = 1024 * 1024;
+const ACTIVE_SHARED: u64 = 16 * 1024 * 1024;
+const ACTIVE_GPU: f32 = 0.5;
+
+pub(crate) type GpuSortCol = u8;
+pub(crate) const COL_PID: u8 = 0;
+pub(crate) const COL_NAME: u8 = 1;
+pub(crate) const COL_GPU: u8 = 2;
+pub(crate) const COL_LOCAL: u8 = 3;
+pub(crate) const COL_SHARED: u8 = 4;
+pub(crate) const COL_PAGED: u8 = 5;
+
+#[derive(Clone, Default)]
+pub(crate) struct GpuRow {
+    pub pid: u32,
+    pub name: String,
+    pub gpu: Option<f32>,
+    pub local: Option<u64>,
+    pub shared: Option<u64>,
+    pub paged: Option<u64>,
+    pub discrete: bool,
+    pub flag: String,
+}
+
+/// `--` for unavailable counters; a genuinely measured zero renders `0.0 MB`.
+pub(crate) fn mib(bytes: Option<u64>) -> String {
+    bytes.map_or_else(|| "--".to_owned(), |b| format!("{:.1} MB", b as f64 / MIB))
+}
+
+/// Adds bytes only when the underlying PDH counter was readable.
+fn add_valid(acc: Option<u64>, valid: bool, bytes: u64) -> Option<u64> {
+    valid.then(|| acc.unwrap_or(0).saturating_add(bytes)).or(acc)
+}
+
+pub(crate) fn is_active(r: &GpuRow) -> bool {
+    r.local.is_some_and(|b| b >= ACTIVE_LOCAL)
+        || r.shared.is_some_and(|b| b >= ACTIVE_SHARED)
+        || r.gpu.is_some_and(|g| g >= ACTIVE_GPU)
+}
+
+fn discrete_for_luid(luid: Option<u64>, adapters: &[DxgiGpuAdapter]) -> bool {
+    luid.is_some_and(|l| adapters.iter().any(|a| a.luid == l && !a.integrated))
+}
+
+pub(crate) fn build_rows(
+    ps: &[RawProcessCpuRow],
+    snap: &GpuTelemetrySnapshot,
+    ad: &[DxgiGpuAdapter],
+) -> Vec<GpuRow> {
+    let mut map: std::collections::HashMap<u32, GpuRow> = std::collections::HashMap::new();
+    for p in ps {
+        let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
+            .unwrap_or_default();
+        for t in snap.processes.values().filter(|t| t.pid == p.pid) {
+            let e = map.entry(p.pid).or_insert_with(|| GpuRow {
+                pid: p.pid,
+                name: p.name.to_string(),
+                flag: flag.clone(),
+                ..GpuRow::default()
+            });
+            e.local = add_valid(e.local, t.local_valid, t.local_bytes);
+            e.shared = add_valid(e.shared, t.non_local_valid, t.non_local_bytes);
+            e.paged = add_valid(e.paged, t.paged_valid, t.paged_est_bytes);
+            e.discrete |= discrete_for_luid(t.luid, ad);
+            e.gpu = match (e.gpu, t.gpu_pct) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+        }
+    }
+    map.into_values().collect()
+}
+
+pub(crate) fn spill_risk(r: &GpuRow) -> bool {
+    // `integrated == !discrete`: only discrete-GPU consumers can spill VRAM into RAM.
+    r.shared.is_some_and(|b| crate::platform::dxgi_gpu::adapter_shared_is_spill(!r.discrete, b))
+}
+
+pub(crate) fn flags_for(r: &GpuRow) -> String {
+    let mut out = String::new();
+    if spill_risk(r) {
+        out.push_str("Non-Local >128M / Spill Risk");
+    }
+    if !r.flag.is_empty() {
+        if !out.is_empty() {
+            out.push_str(" | ");
+        }
+        out.push_str(r.flag.trim_start_matches("[ ").trim_end_matches(" ]"));
+    }
+    out
+}
+
+pub(crate) fn sort_rows(rows: &mut [GpuRow], col: GpuSortCol, asc: bool) {
+    rows.sort_unstable_by(|a, b| match col {
+        COL_PID => a.pid.cmp(&b.pid),
+        COL_NAME => a.name.cmp(&b.name),
+        COL_GPU => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
+        COL_LOCAL => a.local.cmp(&b.local),
+        COL_SHARED => a.shared.cmp(&b.shared),
+        COL_PAGED => a.paged.cmp(&b.paged),
+        _ => a.pid.cmp(&b.pid),
+    });
+    if !asc {
+        rows.reverse();
+    }
+}
+
+pub(crate) fn filter_rows(mut rows: Vec<GpuRow>, active_only: bool, search: &str) -> Vec<GpuRow> {
+    let q = search.trim().to_ascii_lowercase();
+    let hit = |r: &GpuRow| r.name.to_ascii_lowercase().contains(&q) || r.pid.to_string() == q;
+    rows.retain(|r| (!active_only || is_active(r)) && (q.is_empty() || hit(r)));
+    rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::pdh_gpu::is_vram_spill;
+    use crate::platform::pdh_gpu_counters::ProcessGpuTelemetry;
+
+    fn row(pid: u32, gpu: f32, local: u64) -> GpuRow {
+        GpuRow {
+            pid,
+            name: format!("p{pid}.exe"),
+            gpu: Some(gpu),
+            local: Some(local),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn gpu_table_rules() {
+        let rows = vec![row(1, 0.0, 0), row(2, 3.0, 4 * MIB as u64)];
+        assert_eq!(filter_rows(rows.clone(), true, "").len(), 1);
+        assert_eq!(filter_rows(rows.clone(), false, "").len(), 2);
+        let mut v = filter_rows(rows, false, "");
+        sort_rows(&mut v, COL_GPU, false);
+        assert_eq!(v[0].pid, 2);
+        sort_rows(&mut v, COL_LOCAL, true);
+        assert_eq!(v[0].pid, 1);
+        let base = GpuRow {
+            pid: 9,
+            name: "p9.exe".into(),
+            gpu: Some(1.0),
+            local: Some(4 * MIB as u64),
+            shared: Some(200 * MIB as u64),
+            discrete: true,
+            ..Default::default()
+        };
+        assert!(flags_for(&base).contains("Spill Risk"));
+        assert!(!flags_for(&GpuRow { discrete: false, ..base.clone() }).contains("Spill"));
+        assert_eq!(flags_for(&GpuRow { gpu: None, discrete: false, ..base }), "");
+        assert!(is_vram_spill(150 * MIB as u64) && !is_vram_spill(MIB as u64));
+    }
+
+    #[test]
+    fn missing_counters_render_dashes_but_zero_is_real() {
+        assert_eq!(mib(None), "--");
+        assert_eq!(mib(Some(0)), "0.0 MB");
+        assert_eq!(mib(Some(3 * MIB as u64)), "3.0 MB");
+        let proc = RawProcessCpuRow { pid: 5, name: "p5.exe".into(), ..Default::default() };
+        let mut snap = GpuTelemetrySnapshot::default();
+        assert!(!snap.stale, "aggregated snapshots are fresh until PDH fails");
+        snap.processes.insert((5, 0), ProcessGpuTelemetry { pid: 5, ..Default::default() });
+        let row = &build_rows(std::slice::from_ref(&proc), &snap, &[])[0];
+        assert_eq!((row.local, row.shared, row.paged, row.gpu), (None, None, None, None));
+        let t = snap.processes.get_mut(&(5, 0)).unwrap();
+        t.gpu_pct = Some(0.0);
+        t.local_valid = true;
+        t.local_bytes = 0;
+        t.paged_valid = true;
+        let row = &build_rows(std::slice::from_ref(&proc), &snap, &[])[0];
+        assert_eq!((row.local, row.paged, row.gpu), (Some(0), Some(0), Some(0.0)));
+        assert_eq!(row.shared, None, "an unreadable counter stays a gap");
+    }
+
+    #[test]
+    fn duplicate_fallback_rows_are_summed_per_pid() {
+        use crate::platform::pdh_gpu_counters::ProcessGpuTelemetry;
+        let proc = RawProcessCpuRow { pid: 7, name: "p7.exe".into(), ..Default::default() };
+        let mut snap = GpuTelemetrySnapshot::default();
+        snap.processes.insert(
+            (7, 1),
+            ProcessGpuTelemetry {
+                pid: 7,
+                local_valid: true,
+                local_bytes: 10,
+                ..Default::default()
+            },
+        );
+        snap.processes.insert(
+            (7, 2),
+            ProcessGpuTelemetry { pid: 7, local_valid: true, local_bytes: 5, ..Default::default() },
+        );
+        let rows = build_rows(&[proc], &snap, &[]);
+        assert_eq!(rows.len(), 1, "one row per process");
+        assert_eq!(rows[0].local, Some(15));
+    }
+}

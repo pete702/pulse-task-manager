@@ -1,9 +1,10 @@
 //! Tests for PDH GPU parsers, aggregation and the live Windows sample path.
 use super::*;
 use crate::platform::dxgi_gpu::pack_luid;
+use crate::platform::pdh_gpu_ai::hf_model_repo;
 use crate::platform::pdh_gpu_counters::{
-    aggregate, clean_engine_pct, hf_model_repo, paged_estimate, parse_adapter_luid,
-    parse_engine_pid_luid, parse_pdh_gpu_instance_pid, CounterRows,
+    aggregate, clean_engine_pct, paged_estimate, parse_adapter_luid, parse_engine_pid_luid,
+    parse_pdh_gpu_instance_pid, CounterRows,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -197,6 +198,64 @@ fn adapter_totals_dominate_process_usage_fixture() {
     assert!(max_adapter > 0);
 }
 
+#[test]
+fn duplicate_fallback_rows_are_summed_not_overwritten() {
+    let l = pack_luid(0x100, 0);
+    let inst = |eng: u32| format!("pid_42_luid_0x00000000_0x00000100_eng_{eng}");
+    let rows = CounterRows {
+        proc_dedicated: vec![(inst(0), 10.0), (inst(1), 5.0)],
+        proc_shared: vec![(inst(0), 2.0), (inst(1), 3.0)],
+        ..CounterRows::default()
+    };
+    let snap = aggregate(rows, 1, 0);
+    let row = &snap.processes[&(42, l)];
+    assert_eq!(row.local_bytes, 15, "duplicate (pid, luid) rows accumulate");
+    assert_eq!(row.non_local_bytes, 5);
+}
+
+#[test]
+fn multi_adapter_engine_without_luid_uses_the_pids_unique_adapter() {
+    let a = pack_luid(0x100, 0);
+    let b = pack_luid(0x200, 0);
+    let adapter = |low: u32| format!("luid_0x00000000_0x{low:08X}_phys_0");
+    let rows = CounterRows {
+        adapter_dedicated: vec![(adapter(0x100), 100.0), (adapter(0x200), 200.0)],
+        local: vec![("pid_9_luid_0x00000000_0x00000200_phys_0".to_string(), 50.0)],
+        engines: vec![("pid_9_engtype_3D_0".to_string(), 40.0)],
+        ..CounterRows::default()
+    };
+    let snap = aggregate(rows, 1, 0);
+    assert!(!snap.processes.contains_key(&(9, 0)), "no split (pid, 0) duplicate row");
+    assert_eq!(snap.processes[&(9, b)].gpu_pct, Some(40.0));
+    assert!(!snap.processes.contains_key(&(9, a)), "percent is never stolen by another adapter");
+    // Two memory adapters for one PID make the LUID genuinely ambiguous: stay unattributed.
+    let rows = CounterRows {
+        local: vec![
+            ("pid_9_luid_0x00000000_0x00000100_phys_0".to_string(), 10.0),
+            ("pid_9_luid_0x00000000_0x00000200_phys_0".to_string(), 20.0),
+        ],
+        engines: vec![("pid_9_engtype_3D_0".to_string(), 12.0)],
+        ..CounterRows::default()
+    };
+    let snap = aggregate(rows, 1, 0);
+    assert_eq!(snap.processes[&(9, 0)].gpu_pct, Some(12.0), "ambiguous rows stay unattributed");
+}
+
+#[test]
+fn paged_validity_requires_both_vram_counters() {
+    let inst = "pid_3_luid_0x00000000_0x00000001_phys_0";
+    let mut rows = CounterRows {
+        committed: vec![(inst.to_string(), 100.0)],
+        local: vec![(inst.to_string(), 10.0)],
+        ..CounterRows::default()
+    };
+    let row = &aggregate(rows.clone(), 1, 0).processes[&(3, pack_luid(1, 0))];
+    assert_eq!((row.paged_est_bytes, row.paged_valid), (90, false), "Non-Local was unreadable");
+    rows.non_local = vec![(inst.to_string(), 5.0)];
+    let row = &aggregate(rows, 1, 0).processes[&(3, pack_luid(1, 0))];
+    assert_eq!((row.paged_est_bytes, row.paged_valid), (85, true), "both counters present");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn live_pdh_sampling_is_crash_free() {
@@ -206,7 +265,8 @@ fn live_pdh_sampling_is_crash_free() {
     let again = sample_gpu_telemetry();
     assert!(snap.adapters.len() <= 32);
     assert!(snap.processes.len() < 100_000);
-    assert_eq!(snap.epoch, again.epoch);
+    // A second sample may advance the epoch when >900 ms passed; it must never go back.
+    assert!(again.epoch >= snap.epoch, "epoch must be monotonic");
     // Headless CI VMs report a Basic Display adapter with zero dedicated VRAM,
     // so adapter positivity is checked only by the pure fixture test below.
     for p in snap.processes.values() {

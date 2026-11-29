@@ -10,7 +10,7 @@ use crate::ui::primitives::pill_button_colored;
 use crate::ui::system_gpu_tab::system_gpu_chart_hud::{draw_gpu_plot, legend_ids, segments};
 use eframe::egui;
 
-const CAP: usize = 960;
+const CAP: usize = 1024;
 const WINDOWS: [ChartWindow; 3] =
     [ChartWindow::OneMin, ChartWindow::FiveMin, ChartWindow::FifteenMin];
 
@@ -70,18 +70,19 @@ pub fn recent_gpu_series(limit: usize) -> Vec<Option<f32>> {
     out
 }
 
-/// System-wide dedicated VRAM percentage from DXGI limits and PDH usage.
-pub fn vram_usage_percent(adapters: &[DxgiGpuAdapter]) -> f32 {
-    let mut used = 0u64;
-    let mut limit = 0u64;
-    for a in adapters {
-        used = used.saturating_add(a.dedicated_used_bytes);
-        limit = limit.saturating_add(a.dedicated_limit_bytes);
+/// Usage bytes for one exact adapter LUID; `None` when PDH has no totals for it.
+pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(u64, u64)> {
+    snap.adapters.get(&luid).map(|t| (t.dedicated_used_bytes, t.shared_used_bytes))
+}
+
+/// Dedicated VRAM percentage for the active adapter; `--` when its telemetry is missing.
+pub fn vram_usage_percent(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -> Option<f32> {
+    let a = adapters.first()?;
+    let (used, _) = adapter_usage(snap, a.luid)?;
+    if a.dedicated_limit_bytes == 0 {
+        return None;
     }
-    if limit == 0 {
-        return 0.0;
-    }
-    (used as f64 / limit as f64 * 100.0).clamp(0.0, 100.0) as f32
+    Some((used as f64 / a.dedicated_limit_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
 }
 
 fn sample_key(uptime_secs: u64, snapshot_id: u64) -> (u64, u64) {
@@ -132,7 +133,7 @@ pub fn render_gpu_chart(
     uptime_secs: u64,
 ) {
     let has_vram = adapters.iter().any(|a| a.dedicated_limit_bytes > 0);
-    let vram_now = vram_usage_percent(adapters);
+    let vram_now = vram_usage_percent(snap, adapters);
     let gpu_now = total_gpu_pct(snap, adapters);
     let rows: Vec<(f64, Option<f32>, Option<f32>)> = {
         let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
@@ -165,8 +166,10 @@ pub fn render_gpu_chart(
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let v =
-                    if has_vram { format!("VRAM {vram_now:.1}%") } else { "VRAM --".to_owned() };
+                let v = match vram_now {
+                    Some(v) if has_vram => format!("VRAM {v:.1}%"),
+                    _ => "VRAM --".to_owned(),
+                };
                 let g = gpu_now
                     .map_or_else(|| "GPU Engine --".to_owned(), |g| format!("GPU Engine {g:.1}%"));
                 ui.label(
@@ -210,5 +213,38 @@ mod tests {
     #[test]
     fn total_gpu_pct_is_none_without_engine_rows() {
         assert_eq!(total_gpu_pct(&GpuTelemetrySnapshot::default(), &[]), None);
+    }
+
+    #[test]
+    fn vram_percent_is_none_without_the_active_luid_totals() {
+        use crate::platform::pdh_gpu_counters::AdapterMemoryTotals;
+        let cap = crate::platform::dxgi_gpu::DxgiGpuAdapter {
+            name: "Test GPU".into(),
+            luid: 7,
+            vendor_id: 0x10DE,
+            device_id: 0x2882,
+            adapter_kind: "Discrete VRAM",
+            integrated: false,
+            dedicated_limit_bytes: 1000,
+            shared_limit_bytes: 500,
+            dedicated_budget_bytes: 1000,
+        };
+        let mut snap = GpuTelemetrySnapshot::default();
+        assert_eq!(
+            vram_usage_percent(&snap, std::slice::from_ref(&cap)),
+            None,
+            "missing totals are --"
+        );
+        snap.adapters.insert(
+            7,
+            AdapterMemoryTotals { luid: 7, dedicated_used_bytes: 0, ..Default::default() },
+        );
+        assert_eq!(vram_usage_percent(&snap, &[cap]), Some(0.0), "a real zero still renders 0%");
+    }
+
+    #[test]
+    fn chart_capacity_covers_the_fifteen_minute_window() {
+        let need = ChartWindow::FifteenMin.seconds() as usize;
+        assert!(CAP >= need, "CAP {CAP} must hold every second of the 15m window");
     }
 }

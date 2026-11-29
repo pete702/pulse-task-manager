@@ -18,9 +18,10 @@ pub struct ProcessGpuTelemetry {
     /// False means the PDH counter was unavailable, not that the value was zero.
     pub local_valid: bool,
     pub non_local_valid: bool,
+    /// Paged estimate is only meaningful when both VRAM counters were readable.
+    pub paged_valid: bool,
 }
 /// System-wide memory totals for one adapter, matched by exact packed LUID.
-#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AdapterMemoryTotals {
     pub luid: u64,
@@ -31,12 +32,13 @@ pub struct AdapterMemoryTotals {
 /// Cached snapshot of all GPU telemetry for one successful collection tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GpuTelemetrySnapshot {
-    #[cfg(any(target_os = "windows", test))]
     pub adapters: HashMap<u64, AdapterMemoryTotals>,
     pub processes: HashMap<(u32, u64), ProcessGpuTelemetry>,
     /// Total GPU engine utilization per adapter LUID, summed from raw engine rows.
     pub engine_pct_by_luid: HashMap<u64, f32>,
     pub epoch: u64,
+    /// True when the last PDH collection failed and these values are a frozen retry copy.
+    pub stale: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg(target_os = "windows")]
@@ -131,52 +133,7 @@ pub fn clean_engine_pct(raw: f64) -> Option<f32> {
 pub fn paged_estimate(total_committed: u64, local: u64, non_local: u64) -> u64 {
     total_committed.saturating_sub(local.saturating_add(non_local))
 }
-/// Extracts `org/repo` from a Hugging Face `models--org--repo` cache path.
-pub fn hf_model_repo(cmdline: &str) -> Option<String> {
-    for word in cmdline.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'')) {
-        let Some(at) = word.find("models--") else { continue };
-        let rest = &word[at + 8..];
-        let end = rest.find(['\\', '/', '"', '\'']).unwrap_or(rest.len());
-        let mut it = rest[..end].split("--");
-        let (org, repo) = (it.next()?, it.next()?);
-        if org.is_empty() || repo.is_empty() {
-            continue;
-        }
-        return Some(format!("{org}/{repo}"));
-    }
-    None
-}
-/// Builds an `[ AI: <model> ]` tag, including Hugging Face `org/repo` paths.
-pub fn detect_ai_model_tag(process_name: &str, cmdline: &str) -> Option<String> {
-    let hf = hf_model_repo(cmdline);
-    let (name, lower) = (process_name.to_ascii_lowercase(), cmdline.to_ascii_lowercase());
-    let engines = ["ollama", "llama-server", "llama", "lm-studio", "comfyui"];
-    let engine = engines.iter().any(|&e| name.contains(e) || lower.contains(e))
-        || (name.contains("python") && lower.contains("model"));
-    if !engine && hf.is_none() {
-        return None;
-    }
-    let model = hf.or_else(|| extract_model_token(cmdline)).unwrap_or_else(|| "local".to_string());
-    Some(format!("[ AI: {model} ]"))
-}
-fn extract_model_token(cmd: &str) -> Option<String> {
-    let lower = cmd.to_ascii_lowercase();
-    for marker in ["--model=", "--model ", "-m=", "-m ", " run "] {
-        let word =
-            lower.find(marker).and_then(|p| cmd[p + marker.len()..].split_whitespace().next());
-        let token = word.map(|w| w.trim().trim_matches('"').trim_matches('\''));
-        if token.is_some_and(|t| !t.is_empty()) {
-            return token.map(str::to_string);
-        }
-    }
-    cmd.split_whitespace()
-        .map(|w| w.trim().trim_matches('"').trim_matches('\''))
-        .find(|t| {
-            t.to_ascii_lowercase().ends_with(".gguf")
-                || t.to_ascii_lowercase().ends_with(".safetensors")
-        })
-        .map(|t| t.rsplit(['/', '\\']).next().unwrap_or(t).to_string())
-}
+pub use super::pdh_gpu_ai::detect_ai_model_tag;
 #[cfg(any(target_os = "windows", test))]
 fn positive(value: f64) -> u64 {
     value.max(0.0) as u64
@@ -187,7 +144,14 @@ fn pid_key(name: &str) -> Option<(u32, u64)> {
 }
 #[cfg(any(target_os = "windows", test))]
 fn pid_amounts(rows: Vec<(String, f64)>) -> HashMap<(u32, u64), u64> {
-    rows.into_iter().filter_map(|(n, v)| pid_key(&n).map(|k| (k, positive(v)))).collect()
+    let mut out: HashMap<(u32, u64), u64> = HashMap::new();
+    for (name, value) in rows {
+        if let Some(key) = pid_key(&name) {
+            let slot = out.entry(key).or_insert(0);
+            *slot = slot.saturating_add(positive(value));
+        }
+    }
+    out
 }
 #[cfg(any(target_os = "windows", test))]
 fn accumulate_pid<F: Fn(&mut ProcessGpuTelemetry, u64)>(
@@ -200,6 +164,33 @@ fn accumulate_pid<F: Fn(&mut ProcessGpuTelemetry, u64)>(
             set(processes.entry(key).or_default(), positive(value));
         }
     }
+}
+/// Multi-adapter engine rows without a LUID segment inherit this PID's unique memory LUID.
+#[cfg(any(target_os = "windows", test))]
+fn resolve_engine_luid(
+    pid: u32,
+    raw_luid: u64,
+    solo_luid: u64,
+    processes: &HashMap<(u32, u64), ProcessGpuTelemetry>,
+) -> u64 {
+    if raw_luid != 0 {
+        return raw_luid;
+    }
+    if solo_luid != 0 {
+        return solo_luid;
+    }
+    let mut found: Option<u64> = None;
+    for (row_pid, luid) in processes.keys() {
+        if *row_pid != pid || *luid == 0 {
+            continue;
+        }
+        match found {
+            None => found = Some(*luid),
+            Some(prev) if prev != *luid => return 0,
+            Some(_) => {}
+        }
+    }
+    found.unwrap_or(0)
 }
 /// Aggregates PDH rows into a snapshot keyed by (PID, LUID) and by LUID.
 #[cfg(any(target_os = "windows", test))]
@@ -247,22 +238,28 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
     }
     let solo_luid = if adapters.len() == 1 { *adapters.keys().next().unwrap_or(&0) } else { 0 };
     let engine_pct_by_luid = crate::platform::pdh_gpu::engine_pct_by_luid(&rows.engines, solo_luid);
+    // Resolve engine LUIDs before mutating `processes`, so the lookup sees all memory rows.
+    let mut engines: Vec<(u32, u64, f32)> = Vec::new();
     for (name, value) in rows.engines {
         if let Some((pid, raw_luid)) = pid_key(&name) {
-            let luid = if raw_luid == 0 { solo_luid } else { raw_luid };
             if let Some(pct) = clean_engine_pct(value) {
-                let row = processes.entry((pid, luid)).or_default();
-                row.gpu_pct = Some(row.gpu_pct.map_or(pct, |old| old.max(pct)));
+                engines.push((pid, raw_luid, pct));
             }
         }
+    }
+    for (pid, raw_luid, pct) in engines {
+        let luid = resolve_engine_luid(pid, raw_luid, solo_luid, &processes);
+        let row = processes.entry((pid, luid)).or_default();
+        row.gpu_pct = Some(row.gpu_pct.map_or(pct, |old| old.max(pct)));
     }
     for ((pid, luid), row) in processes.iter_mut() {
         row.pid = *pid;
         row.luid = (*luid != 0).then_some(*luid);
         row.paged_est_bytes =
             paged_estimate(row.total_committed_bytes, row.local_bytes, row.non_local_bytes);
+        row.paged_valid = row.local_valid && row.non_local_valid;
     }
-    GpuTelemetrySnapshot { adapters, processes, engine_pct_by_luid, epoch }
+    GpuTelemetrySnapshot { adapters, processes, engine_pct_by_luid, epoch, stale: false }
 }
 #[cfg(target_os = "windows")]
 pub(crate) fn wide(text: &str) -> Vec<u16> {

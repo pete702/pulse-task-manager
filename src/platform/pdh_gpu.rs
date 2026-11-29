@@ -119,6 +119,7 @@ impl PdhGpuCollector {
         })
     }
     fn penalize(&mut self) {
+        self.snapshot.stale = true;
         self.retry_after = Instant::now() + Duration::from_secs(self.backoff_secs);
         self.backoff_secs = next_backoff_secs(self.backoff_secs);
     }
@@ -228,7 +229,7 @@ fn windows_sample() -> GpuTelemetrySnapshot {
         *guard = PdhGpuCollector::open();
     }
     let Some(collector) = guard.as_mut() else {
-        return GpuTelemetrySnapshot::default();
+        return GpuTelemetrySnapshot { stale: true, ..Default::default() };
     };
     if Instant::now() < collector.retry_after || collector.last_collect.elapsed() < REFRESH_INTERVAL
     {
@@ -246,7 +247,7 @@ pub fn sample_gpu_telemetry() -> GpuTelemetrySnapshot {
 }
 #[cfg(not(target_os = "windows"))]
 pub fn sample_gpu_telemetry() -> GpuTelemetrySnapshot {
-    GpuTelemetrySnapshot::default()
+    GpuTelemetrySnapshot { stale: true, ..Default::default() }
 }
 #[cfg(target_os = "windows")]
 pub fn sample_gpu_history() -> GpuHistoryRing {

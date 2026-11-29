@@ -140,11 +140,8 @@ pub struct DxgiGpuAdapter {
     pub adapter_kind: &'static str,
     pub integrated: bool,
     pub dedicated_limit_bytes: u64,
-    pub dedicated_used_bytes: u64,
     pub shared_limit_bytes: u64,
-    pub shared_used_bytes: u64,
     pub dedicated_budget_bytes: u64,
-    pub shared_is_spill: bool,
 }
 #[cfg(any(target_os = "windows", test))]
 pub fn pack_luid(low: u32, high: i32) -> u64 {
@@ -161,7 +158,7 @@ pub fn is_integrated_gpu(vendor_id: u32, dedicated: u64, shared: u64) -> bool {
         && dedicated <= 512 * 1024 * 1024
         && shared > dedicated
 }
-#[cfg(any(target_os = "windows", test))]
+/// True when a discrete adapter's shared usage exceeds the spill threshold.
 pub fn adapter_shared_is_spill(integrated: bool, shared_used: u64) -> bool {
     !integrated && crate::platform::pdh_gpu::is_vram_spill(shared_used)
 }
@@ -224,8 +221,6 @@ fn windows_query() -> Vec<DxgiGpuAdapter> {
     {
         return Vec::new();
     }
-    let telemetry = crate::platform::pdh_gpu::sample_gpu_telemetry();
-    let totals = telemetry.adapters;
     let factory_vtbl = unsafe { factory.vtable::<Factory1Vtbl>() };
     let mut hardware = Vec::new();
     let mut software = Vec::new();
@@ -246,9 +241,6 @@ fn windows_query() -> Vec<DxgiGpuAdapter> {
         let luid = pack_luid(desc.adapter_luid.low_part, desc.adapter_luid.high_part);
         let (d_budget, s_limit) = query_budgets(&adapter, dedicated, shared);
         let integrated = is_integrated_gpu(desc.vendor_id, dedicated, shared);
-        let used = totals.get(&luid);
-        let d_used = used.map_or(0, |t| t.dedicated_used_bytes);
-        let s_used = used.map_or(0, |t| t.shared_used_bytes);
         let gpu = DxgiGpuAdapter {
             name: decode_adapter_description(&desc.description),
             luid,
@@ -257,11 +249,8 @@ fn windows_query() -> Vec<DxgiGpuAdapter> {
             adapter_kind: classify_gpu_memory_kind(desc.vendor_id, dedicated, shared),
             integrated,
             dedicated_limit_bytes: dedicated,
-            dedicated_used_bytes: d_used,
             shared_limit_bytes: s_limit,
-            shared_used_bytes: s_used,
             dedicated_budget_bytes: d_budget,
-            shared_is_spill: adapter_shared_is_spill(integrated, s_used),
         };
         if is_software_adapter(desc.flags, desc.vendor_id, desc.device_id) {
             software.push(gpu);

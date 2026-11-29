@@ -17,6 +17,7 @@ pub mod hybrid_cores;
 pub mod instance;
 pub mod location;
 pub mod pdh_gpu;
+mod pdh_gpu_ai;
 pub mod pdh_gpu_counters;
 pub mod pick_window;
 pub mod protected;
