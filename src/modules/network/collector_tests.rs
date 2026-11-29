@@ -100,6 +100,50 @@ fn adapter_list_refreshes_every_five_ticks() {
     assert!(!should_refresh_adapter_list(4));
 }
 
+/// Live session bytes from the current tick, mirroring `read_adapters` before retirement.
+fn live_session(
+    prev: &HashMap<Arc<str>, (u64, u64)>,
+    baseline: &HashMap<Arc<str>, (u64, u64)>,
+    live: &HashMap<Arc<str>, (u64, u64)>,
+) -> (u64, u64) {
+    let mut out = (0u64, 0u64);
+    for name in live.keys() {
+        if let (Some(p), Some(b)) = (prev.get(name), baseline.get(name)) {
+            out.0 = out.0.saturating_add(p.0.saturating_sub(b.0));
+            out.1 = out.1.saturating_add(p.1.saturating_sub(b.1));
+        }
+    }
+    out
+}
+
+#[test]
+fn adapter_unplug_keeps_session_bytes_monotonic() {
+    let eth: Arc<str> = Arc::from("Ethernet");
+    let usb: Arc<str> = Arc::from("USB Dock");
+    let mut prev: HashMap<Arc<str>, (u64, u64)> = HashMap::new();
+    let mut baseline: HashMap<Arc<str>, (u64, u64)> = HashMap::new();
+    let mut live: HashMap<Arc<str>, (u64, u64)> = HashMap::new();
+    prev.insert(eth.clone(), (1_000, 500));
+    baseline.insert(eth.clone(), (200, 100));
+    live.insert(eth.clone(), (1_000, 500));
+    prev.insert(usb.clone(), (900, 300));
+    baseline.insert(usb.clone(), (100, 50));
+    live.insert(usb.clone(), (900, 300));
+    let before = live_session(&prev, &baseline, &live);
+    assert_eq!(before, (1_600, 650));
+    live.remove(&usb);
+    let retired = retired_session_bytes(&prev, &baseline, &live);
+    assert_eq!(retired, (800, 250), "the unplugged dock keeps its session bytes");
+    let (rx, tx) = live_session(&prev, &baseline, &live);
+    assert_eq!((rx + retired.0, tx + retired.1), before, "session totals never shrink");
+    live.clear();
+    assert_eq!(
+        retired_session_bytes(&prev, &baseline, &live),
+        before,
+        "every vanished adapter keeps its session bytes"
+    );
+}
+
 #[test]
 fn disabled_probe_masks_latency_fields() {
     assert_eq!(mask_probe(false, Some(20.0), Some(2.0), 5.0), (None, None, 0.0));

@@ -70,6 +70,27 @@ fn sanitize_probe_target_strict() {
 }
 
 #[test]
+fn busy_queue_keeps_dns_flush_pending_not_idle() {
+    let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    let (tx, rx) = mpsc::sync_channel::<Cmd>(1);
+    tx.try_send(Cmd::Probe(1)).expect("prime the only slot");
+    DNS_FLUSH_PENDING.store(false, Ordering::Release);
+    {
+        let mut g = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
+        g.0 = DnsFlushState::Running;
+        g.1 = None;
+    }
+    assert!(enqueue_flush(&tx), "a full queue keeps the flush alive");
+    assert_eq!(dns_flush_state(), DnsFlushState::Running, "never silently back to Idle");
+    assert!(take_pending_flush(), "the worker runs the flush after the queued probe");
+    assert!(!take_pending_flush(), "the pending flag is consumed once");
+    assert!(matches!(rx.recv(), Ok(Cmd::Probe(1))), "the queued probe is untouched");
+    let mut g = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
+    g.0 = DnsFlushState::Idle;
+    g.1 = None;
+}
+
+#[test]
 fn probe_helpers_basic() {
     let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(probe_timeout_ms(), 2000);

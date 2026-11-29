@@ -38,6 +38,8 @@ pub(crate) static TX: OnceLock<
     Mutex<Option<(mpsc::SyncSender<Cmd>, Option<std::thread::JoinHandle<()>>)>>,
 > = OnceLock::new();
 static DNS_STATE: OnceLock<Mutex<(DnsFlushState, Option<Instant>)>> = OnceLock::new();
+/// Set when a flush could not be queued because the bounded channel was busy.
+static DNS_FLUSH_PENDING: AtomicBool = AtomicBool::new(false);
 
 fn generation_slot() -> &'static AtomicU64 {
     PROBE_GENERATION.get_or_init(|| AtomicU64::new(1))
@@ -161,6 +163,10 @@ pub(crate) fn ensure_worker() -> Option<mpsc::SyncSender<Cmd>> {
                 Cmd::Flush => crate::modules::network::latency_probe_handle::run_flush(),
                 Cmd::Shutdown => break,
             }
+            // A flush that found a busy queue runs right after the current probe.
+            if take_pending_flush() {
+                crate::modules::network::latency_probe_handle::run_flush();
+            }
         }
     });
     *guard = Some((tx2.clone(), Some(handle)));
@@ -235,21 +241,35 @@ fn record_sample(rtt: Option<f32>) {
     }
 }
 pub use crate::modules::network::latency_probe_handle::{probe_snapshot, LatencyProbe};
-pub fn trigger_dns_flush() {
-    let mut g = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
-    if g.0 == DnsFlushState::Running {
-        return;
+/// Consumes the pending-flush flag; true only while a flush is still owed.
+pub(crate) fn take_pending_flush() -> bool {
+    DNS_FLUSH_PENDING.swap(false, Ordering::AcqRel) && dns_flush_state() == DnsFlushState::Running
+}
+
+/// Queues a flush. `Full` keeps it pending for the worker; `Disconnected` cannot be served.
+fn enqueue_flush(tx: &mpsc::SyncSender<Cmd>) -> bool {
+    match tx.try_send(Cmd::Flush) {
+        Ok(()) => true,
+        Err(mpsc::TrySendError::Full(_)) => {
+            DNS_FLUSH_PENDING.store(true, Ordering::Release);
+            true
+        }
+        Err(mpsc::TrySendError::Disconnected(_)) => false,
     }
-    g.0 = DnsFlushState::Running;
-    drop(g);
-    let Some(tx) = ensure_worker() else {
-        let mut g2 = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
-        g2.0 = DnsFlushState::Idle;
-        return;
-    };
-    if tx.try_send(Cmd::Flush).is_err() {
-        let mut g2 = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
-        g2.0 = DnsFlushState::Idle;
+}
+
+pub fn trigger_dns_flush() {
+    {
+        let mut g = dns_slot().lock().unwrap_or_else(|e| e.into_inner());
+        if g.0 == DnsFlushState::Running {
+            return;
+        }
+        g.0 = DnsFlushState::Running;
+    }
+    if !ensure_worker().is_some_and(|tx| enqueue_flush(&tx)) {
+        // No worker can serve the request: fail back to Idle instead of hanging in Running.
+        DNS_FLUSH_PENDING.store(false, Ordering::Release);
+        dns_slot().lock().unwrap_or_else(|e| e.into_inner()).0 = DnsFlushState::Idle;
     }
 }
 #[cfg(test)]

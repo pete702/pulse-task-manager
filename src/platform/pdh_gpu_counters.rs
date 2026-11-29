@@ -18,7 +18,9 @@ pub struct ProcessGpuTelemetry {
     /// False means the PDH counter was unavailable, not that the value was zero.
     pub local_valid: bool,
     pub non_local_valid: bool,
-    /// Paged estimate is only meaningful when both VRAM counters were readable.
+    /// `Total Committed` was present for this (pid, luid); without it paged usage is unknown.
+    pub committed_valid: bool,
+    /// Paged estimate is only meaningful when all three PDH counters were readable.
     pub paged_valid: bool,
 }
 /// System-wide memory totals for one adapter, matched by exact packed LUID.
@@ -219,7 +221,10 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
         r.non_local_bytes += v;
         r.non_local_valid = true;
     });
-    accumulate_pid(rows.committed, &mut processes, |r, v| r.total_committed_bytes += v);
+    accumulate_pid(rows.committed, &mut processes, |r, v| {
+        r.total_committed_bytes += v;
+        r.committed_valid = true;
+    });
     let dedicated = pid_amounts(rows.proc_dedicated);
     let shared = pid_amounts(rows.proc_shared);
     for (key, v) in dedicated {
@@ -257,20 +262,13 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
         row.luid = (*luid != 0).then_some(*luid);
         row.paged_est_bytes =
             paged_estimate(row.total_committed_bytes, row.local_bytes, row.non_local_bytes);
-        row.paged_valid = row.local_valid && row.non_local_valid;
+        row.paged_valid = row.committed_valid && row.local_valid && row.non_local_valid;
     }
     GpuTelemetrySnapshot { adapters, processes, engine_pct_by_luid, epoch, stale: false }
 }
 #[cfg(target_os = "windows")]
-pub(crate) fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
-pub(crate) unsafe fn read_wide(ptr: *const u16) -> String {
-    let mut len = 0usize;
-    while len < 512 && unsafe { *ptr.add(len) } != 0 {
-        len += 1;
-    }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) })
-}
+pub(crate) use super::pdh_wide::{read_wide, wide};
+
+#[cfg(test)]
+#[path = "pdh_gpu_committed_tests.rs"]
+mod committed_tests;

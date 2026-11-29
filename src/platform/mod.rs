@@ -19,6 +19,8 @@ pub mod location;
 pub mod pdh_gpu;
 mod pdh_gpu_ai;
 pub mod pdh_gpu_counters;
+#[cfg(target_os = "windows")]
+mod pdh_wide;
 pub mod pick_window;
 pub mod protected;
 pub mod qos;

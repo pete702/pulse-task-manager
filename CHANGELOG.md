@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.14] - 2026-11-29
+- **gpu/network**: paged usage needs a readable `Total Committed` counter, a DNS flush survives a busy probe queue, and session byte totals stay monotonic when NICs unplug.
 ## [0.6.13] - 2026-11-29
 - **network**: adapter hotplug refresh, bounded probe queue with generation tokens, NaN latency gaps, DNS flush TTL and probe-off masking.
 - **storage**: low-space absolute threshold gating, spike aging and scan-id keyed consumer cache; segmented LTTB stays within budget.

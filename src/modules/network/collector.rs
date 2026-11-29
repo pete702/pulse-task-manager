@@ -74,6 +74,26 @@ fn rate_and_session(prev_lifetime: u64, baseline: u64, now: u64, elapsed: f32) -
     (mbps, session)
 }
 
+/// Session bytes of adapters that vanished since the last tick (unplugged USB/dock NICs).
+fn retired_session_bytes(
+    prev: &HashMap<Arc<str>, (u64, u64)>,
+    baseline: &HashMap<Arc<str>, (u64, u64)>,
+    live: &HashMap<Arc<str>, (u64, u64)>,
+) -> (u64, u64) {
+    let mut rx = 0u64;
+    let mut tx = 0u64;
+    for (name, base) in baseline {
+        if live.contains_key(name) {
+            continue;
+        }
+        if let Some((rx_prev, tx_prev)) = prev.get(name) {
+            rx = rx.saturating_add(rx_prev.saturating_sub(base.0));
+            tx = tx.saturating_add(tx_prev.saturating_sub(base.1));
+        }
+    }
+    (rx, tx)
+}
+
 type CachedRates = (Arc<[NetworkAdapterInfo]>, f32, f32, u64, u64);
 
 /// Stateful network collector over sysinfo `Networks`.
@@ -84,6 +104,9 @@ pub struct NetworkCollector {
     adapter_baseline: HashMap<Arc<str>, (u64, u64)>,
     scratch: HashMap<Arc<str>, (u64, u64)>,
     last_rates: Option<CachedRates>,
+    /// Session bytes of adapters that disappeared (or reset), so totals stay monotonic.
+    retired_rx_bytes: u64,
+    retired_tx_bytes: u64,
     tick: u64,
 }
 
@@ -99,6 +122,8 @@ impl NetworkCollector {
             adapter_baseline: HashMap::new(),
             scratch: HashMap::new(),
             last_rates: None,
+            retired_rx_bytes: 0,
+            retired_tx_bytes: 0,
             tick: 0,
         }
     }
@@ -163,7 +188,14 @@ impl NetworkCollector {
             let rolled_back = rx_now < previous.0 || tx_now < previous.1;
             let prev = if rolled_back { (rx_now, tx_now) } else { previous };
             let base = if rolled_back {
-                self.adapter_baseline.insert(Arc::from(name.as_str()), (rx_now, tx_now));
+                let old = self.adapter_baseline.insert(Arc::from(name.as_str()), (rx_now, tx_now));
+                if let Some(old) = old {
+                    // A driver counter reset must not shrink the session total either.
+                    self.retired_rx_bytes =
+                        self.retired_rx_bytes.saturating_add(previous.0.saturating_sub(old.0));
+                    self.retired_tx_bytes =
+                        self.retired_tx_bytes.saturating_add(previous.1.saturating_sub(old.1));
+                }
                 (rx_now, tx_now)
             } else {
                 *self.adapter_baseline.entry(Arc::from(name.as_str())).or_insert((rx_now, tx_now))
@@ -181,8 +213,18 @@ impl NetworkCollector {
             self.scratch.insert(Arc::from(name.as_str()), (rx_now, tx_now));
         }
         adapters.sort_by(|a, b| a.name.cmp(&b.name));
-        let rx_total: u64 = adapters.iter().map(|a| a.total_rx_bytes).sum();
-        let tx_total: u64 = adapters.iter().map(|a| a.total_tx_bytes).sum();
+        let (retired_rx, retired_tx) =
+            retired_session_bytes(&self.prev, &self.adapter_baseline, &self.scratch);
+        self.retired_rx_bytes = self.retired_rx_bytes.saturating_add(retired_rx);
+        self.retired_tx_bytes = self.retired_tx_bytes.saturating_add(retired_tx);
+        let rx_total = adapters
+            .iter()
+            .map(|a| a.total_rx_bytes)
+            .fold(self.retired_rx_bytes, u64::saturating_add);
+        let tx_total = adapters
+            .iter()
+            .map(|a| a.total_tx_bytes)
+            .fold(self.retired_tx_bytes, u64::saturating_add);
         self.adapter_baseline.retain(|k, _| self.scratch.contains_key(k));
         std::mem::swap(&mut self.prev, &mut self.scratch);
         (adapters, rx_total, tx_total)
