@@ -45,6 +45,11 @@ pub fn add_series(pu: &mut PlotUi, segments: &[Vec<[f64; 2]>], color: Color32, f
     }
 }
 
+/// Converts line points into scanner samples, treating NaN as a gap.
+pub fn scanner_points(points: &[[f64; 2]]) -> Vec<(f64, Option<f32>)> {
+    points.iter().map(|p| (p[0], p[1].is_finite().then_some(p[1] as f32))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +59,7 @@ mod tests {
         assert_eq!(segment_kind(&[]), SegmentKind::Empty);
         assert_eq!(segment_kind(&[[0.0, 1.0]]), SegmentKind::Point);
         assert_eq!(segment_kind(&[[0.0, 1.0], [1.0, 2.0]]), SegmentKind::Line);
+        let scan = scanner_points(&[[0.0, 1.0], [1.0, f64::NAN]]);
+        assert_eq!(scan, vec![(0.0, Some(1.0)), (1.0, None)]);
     }
 }

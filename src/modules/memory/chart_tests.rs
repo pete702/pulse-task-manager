@@ -182,6 +182,7 @@ mod tests {
 
     #[test]
     fn test_history_wrap_invalidates_cache() {
+        use std::sync::Arc;
         let mut history = MemoryHistory::new();
         for i in 0..1925 {
             let snap = MemorySnapshot {
@@ -196,18 +197,22 @@ mod tests {
         history.chart_window = ChartWindow::FifteenMin;
         assert_eq!(history.windowed_ram_timed().count(), 901);
 
-        // Verify that new data invalidates and recomputes the precomputed series
-        let _series_before = history.ram_series(ChartWindow::FifteenMin).clone();
+        let before = history.ram_series(ChartWindow::FifteenMin);
+        let before_again = history.ram_series(ChartWindow::FifteenMin);
+        assert!(Arc::ptr_eq(&before, &before_again), "unchanged data must hit the cache");
+
         history.push(&MemorySnapshot {
             ram_total_bytes: 1000,
             ram_used_bytes: 999,
             sample_elapsed_secs: 1926.0,
             ..Default::default()
         });
-        let series_after = history.ram_series(ChartWindow::FifteenMin);
+        let after = history.ram_series(ChartWindow::FifteenMin);
+        assert!(!Arc::ptr_eq(&before, &after), "new data must rebuild the series");
+        assert!((after.last().unwrap()[1] - 99.9).abs() < 0.2, "new sample is plotted");
 
-        // Series should be recomputed (different Arc or different data)
-        // We can't easily test Arc pointer equality, but we can verify it still works
-        assert!(!series_after.is_empty());
+        let five_min = history.ram_series(ChartWindow::FiveMin);
+        assert!(!Arc::ptr_eq(&after, &five_min), "a different window has its own cache");
+        assert!(five_min.len() < after.len(), "5m must contain less than 15m");
     }
 }

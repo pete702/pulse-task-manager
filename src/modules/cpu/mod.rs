@@ -2,7 +2,6 @@
 
 pub mod bottleneck_card;
 pub mod chart_axis;
-pub mod chart_hud;
 pub mod chart_view;
 pub mod collector;
 pub mod collector_cpu;

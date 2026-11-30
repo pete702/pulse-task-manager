@@ -43,8 +43,4 @@ pub enum Key {
     // Kernel mini-tiles
     KernelPool,
     OsActivityTitle,
-
-    // Chart
-    MemoryHistoryTitle,
-    RamPercent,
 }

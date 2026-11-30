@@ -1,10 +1,9 @@
 //! CPU hardware cockpit: charts, per-core grid, and the master Processes entry.
 
 use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::chart_axis::{selected_window, set_window};
 use crate::modules::cpu::chart_view::render_cpu_chart;
 use crate::modules::cpu::core_grid::render_core_grid;
-use crate::modules::cpu::history::{CpuChartWindow, CpuHistory};
+use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::model::CpuSnapshot;
 use crate::modules::cpu::table::render_cpu_table;
 use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
@@ -128,19 +127,6 @@ fn render_overview(ui: &mut egui::Ui, cpu: &CpuSnapshot, history: &mut CpuHistor
                 let col = if active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
                 if pill_button_colored(ui, label, col).clicked() {
                     history.set_show_core_grid(is_grid);
-                }
-            }
-            if !history.show_core_grid() {
-                let mut window = selected_window(ui.ctx());
-                for w in
-                    [CpuChartWindow::OneMin, CpuChartWindow::FiveMin, CpuChartWindow::FifteenMin]
-                {
-                    let active = window == w;
-                    let col = if active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-                    if pill_button_colored(ui, w.label_en(), col).clicked() {
-                        window = w;
-                        set_window(ui.ctx(), w);
-                    }
                 }
             }
         });

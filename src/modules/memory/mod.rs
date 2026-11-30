@@ -1,8 +1,6 @@
 //! Memory module for PULSE: RAM/swap collector, HUD view, chart, and safety helpers.
 
 pub mod chart_axis;
-pub mod chart_chrome;
-pub mod chart_hud;
 pub mod chart_view;
 pub mod collector;
 pub mod constants;

@@ -27,10 +27,6 @@ impl Lang {
             (Lang::En, Key::KernelPool) => Some("Kernel Pools"),
             (Lang::En, Key::OsActivityTitle) => Some("OS Activity"),
 
-            // Chart
-            (Lang::En, Key::MemoryHistoryTitle) => Some("* MEMORY UTILIZATION HISTORY"),
-            (Lang::En, Key::RamPercent) => Some("RAM %"),
-
             _ => None,
         }
     }

@@ -46,8 +46,4 @@ fn test_key_translation_en() {
     // Kernel mini-tiles
     assert_eq!(Key::KernelPool.t(), "Kernel Pools");
     assert_eq!(Key::OsActivityTitle.t(), "OS Activity");
-
-    // Chart
-    assert_eq!(Key::MemoryHistoryTitle.t(), "* MEMORY UTILIZATION HISTORY");
-    assert_eq!(Key::RamPercent.t(), "RAM %");
 }

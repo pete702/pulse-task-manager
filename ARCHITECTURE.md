@@ -2,7 +2,7 @@
 
 PULSE (`pulse_manager`) is a native Windows 10/11 hardware telemetry HUD and process manager
 written in Rust (`Edition 2021`, `rust-version = "1.88"`) using `eframe` / `egui` (`0.27.2`).
-Current release: **0.6.22**.
+Current release: **0.6.23**.
 
 ## 1. Core Architectural Principles
 
@@ -15,7 +15,7 @@ Current release: **0.6.22**.
 
 ## 2. Hard Modularity & Hygiene Guards
 
-- **Source File Limit** (`MAX_RS_LINES = 280`): every `.rs` file under `src/` and `tests/` is checked by `tests/docs_guard.rs`.
+- **Source File Limit** (`MAX_RS_LINES = 450`): every `.rs` file under `src/` and `tests/` is checked by `tests/docs_guard.rs`.
 - **Strict ASCII Sources**: `tests/docs_guard.rs` asserts true `is_ascii()` on every `.rs` file and byte-level ASCII on `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`.
 - **Submodule Test Architecture**: unit tests in sibling `*_tests.rs` with `#[cfg(test)] #[path = ...] mod tests;`.
 - **Language & Documentation Guards**: zero Cyrillic, zero NUL bytes, docs at most 120 lines / 8192 bytes.

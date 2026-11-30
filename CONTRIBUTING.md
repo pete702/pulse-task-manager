@@ -43,7 +43,7 @@ git commit -s -m "Fix issue: description"
 
 - **Rust Edition**: 2021
 - **MSRV**: 1.88 (stable toolchain only)
-- **Line Limit**: Every `.rs` file <= 280 lines after `cargo fmt --all`
+- **Line Limit**: Every `.rs` file <= 450 lines after `cargo fmt --all`
 - **Pure ASCII Sources**: every `.rs` file must be strict ASCII (checked by `docs_guard`)
 - **Dependencies**: 5 direct dependencies (`eframe`, `egui`, `egui_plot`, `sysinfo`,
   `windows-sys`), all pinned exactly in `Cargo.toml`
@@ -80,9 +80,9 @@ as `$env:NAME`; never interpolate `${{ ... }}` inside a shell string.
 
 - Unit tests in `#[cfg(test)]` modules alongside source (sibling `*_tests.rs` files)
 - Integration tests in `tests/` (`docs_guard`)
-- `docs_guard` enforces the 280-line limit, true ASCII on all `.rs` files, forbidden tokens,
+- `docs_guard` enforces the 450-line limit, true ASCII on all `.rs` files, forbidden tokens,
   doc size caps, and README release-link freshness
-- All 584 automated checks (576 unit + 8 docs_guard) must pass on Windows x64 MSVC
+- All 583 automated checks (575 unit + 8 docs_guard) must pass on Windows x64 MSVC
 
 ## Legal
 
