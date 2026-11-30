@@ -144,30 +144,28 @@ fn right_controls(
     raw_rows: &[RawProcessCpuRow],
     state: &mut CpuTableState,
 ) {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let purge_ok = !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
-        if action_button(ui, purge_ok, "[ Purge All RAM ]", colors::ACCENT_CYAN).clicked() {
-            do_purge(raw_rows, state);
-        }
-        ui.add_space(8.0);
-        let pause_label = if state.paused { "Resume List" } else { "Freeze List" };
-        if ui
-            .button(pause_label)
-            .on_hover_text(
-                "Freeze only table row order/updates while live charts and background telemetry continue (unlike F10, which pauses global telemetry).",
-            )
-            .clicked()
-        {
-            state.toggle_pause();
-        }
-        ui.add_space(8.0);
-        ui.label(
-            egui::RichText::new(format!("{} / {} rows", shown, total))
-                .monospace()
-                .size(11.0)
-                .color(colors::TEXT_SECONDARY),
-        );
-    });
+    let purge_ok = !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
+    if action_button(ui, purge_ok, "[ Purge All RAM ]", colors::ACCENT_CYAN).clicked() {
+        do_purge(raw_rows, state);
+    }
+    ui.add_space(8.0);
+    let pause_label = if state.paused { "Resume List" } else { "Freeze List" };
+    if ui
+        .button(pause_label)
+        .on_hover_text(
+            "Freeze only table row order/updates while live charts and background telemetry continue (unlike F10, which pauses global telemetry).",
+        )
+        .clicked()
+    {
+        state.toggle_pause();
+    }
+    ui.add_space(8.0);
+    ui.label(
+        egui::RichText::new(format!("{} / {} rows", shown, total))
+            .monospace()
+            .size(11.0)
+            .color(colors::TEXT_SECONDARY),
+    );
 }
 fn render_toolbar(
     ui: &mut egui::Ui,
@@ -183,7 +181,7 @@ fn render_toolbar(
         })
     });
     let avail_w = ui.available_width();
-    if avail_w >= 1180.0 {
+    if avail_w >= 1500.0 {
         ui.horizontal(|ui| {
             let right_w = 300.0;
             let left_w = (avail_w - right_w - 8.0).max(240.0);
@@ -240,11 +238,15 @@ fn render_toolbar(
                 ui.add_space(8.0);
                 filter_field(ui, state, fw);
                 clear_btn(ui, state);
+            });
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
                 crate::modules::cpu::quick_filter::render_quick_filters(ui, state);
             });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
                 group_density(ui, state);
+                ui.add_space(8.0);
                 right_controls(ui, total, shown, raw_rows, state);
             });
         });

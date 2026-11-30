@@ -246,7 +246,11 @@ pub fn render_chrome(
         egui::SidePanel::left("left_sidebar")
             .resizable(false)
             .exact_width(layout::sidebar_width(ctx.screen_rect().width()))
-            .show(ctx, |ui| render_sidebar(ui, active_tab, snapshot, cmds, &series));
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| render_sidebar(ui, active_tab, snapshot, cmds, &series));
+            });
     }
     egui::CentralPanel::default()
         .frame(egui::Frame::none().inner_margin(egui::Margin {
@@ -257,20 +261,28 @@ pub fn render_chrome(
         }))
         .show(ctx, |ui| {
             ui.set_clip_rect(ui.max_rect());
-            render_central_panel(
-                ui,
-                active_tab,
-                cpu_sub_view,
-                cpu_table_state,
-                memory_history,
-                cpu_history,
-                storage_state,
-                network_state,
-                snapshot,
-                uptime_secs,
-                telemetry_paused,
-                cmds,
-            );
+            let tight = ui.available_height() < 560.0;
+            let mut page = |ui: &mut egui::Ui| {
+                render_central_panel(
+                    ui,
+                    active_tab,
+                    cpu_sub_view,
+                    cpu_table_state,
+                    memory_history,
+                    cpu_history,
+                    storage_state,
+                    network_state,
+                    snapshot,
+                    uptime_secs,
+                    telemetry_paused,
+                    cmds,
+                );
+            };
+            if tight {
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| page(ui));
+            } else {
+                page(ui);
+            }
         });
     crate::modules::cpu::table_tools::render_pick_mode_feedback(ctx);
 }

@@ -13,26 +13,6 @@ use logic::{
     PaletteAction,
 };
 const INPUT_ID: &str = "command_palette_search";
-/// Strips navigation bracket markers from command labels for clean UI rows.
-fn clean_label(label: &str) -> String {
-    let mut out = String::with_capacity(label.len());
-    let mut skipped = false;
-    for ch in label.chars() {
-        if ch == '[' {
-            skipped = true;
-            continue;
-        }
-        if ch == ']' {
-            skipped = false;
-            continue;
-        }
-        if skipped || (ch == ' ' && out.ends_with(' ')) {
-            continue;
-        }
-        out.push(ch);
-    }
-    out
-}
 #[derive(Default)]
 struct PaletteState {
     open: bool,
@@ -215,11 +195,11 @@ pub fn render_command_palette(
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                     for (row, &idx) in visible.iter().enumerate() {
                         let is_selected = row == selected;
-                        let label = clean_label(&items[idx].label);
+                        let label = &items[idx].label;
                         let color =
                             if is_selected { colors::ACCENT_CYAN } else { colors::TEXT_PRIMARY };
                         let mut text =
-                            egui::RichText::new(&label).monospace().size(12.0).color(color);
+                            egui::RichText::new(label.as_str()).monospace().size(12.0).color(color);
                         if is_selected {
                             text = text.strong();
                         }

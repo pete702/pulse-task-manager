@@ -13,11 +13,11 @@ impl Lang {
             (Lang::En, Key::UptimeLabel) => Some("Uptime"),
 
             // Sidebar tabs (geometric Unicode symbols, no emoji)
-            (Lang::En, Key::TabMemory) => Some("[01] Memory (RAM)"),
-            (Lang::En, Key::TabCpu) => Some("[02] Processor (CPU)"),
-            (Lang::En, Key::TabStorage) => Some("[03] Storage"),
-            (Lang::En, Key::TabNetwork) => Some("[04] Network"),
-            (Lang::En, Key::TabSystem) => Some("[05] System & GPU"),
+            (Lang::En, Key::TabMemory) => Some("Memory (RAM)"),
+            (Lang::En, Key::TabCpu) => Some("Processor (CPU)"),
+            (Lang::En, Key::TabStorage) => Some("Storage"),
+            (Lang::En, Key::TabNetwork) => Some("Network"),
+            (Lang::En, Key::TabSystem) => Some("System & GPU"),
 
             // Central panel
             (Lang::En, Key::AwaitingMemoryModel) => {

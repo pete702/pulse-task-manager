@@ -2,6 +2,7 @@
 
 use crate::theme::{self, colors};
 use crate::theme_fonts::read_font_bounded;
+use eframe::egui;
 use std::io::Write;
 
 #[test]
@@ -116,6 +117,16 @@ fn typography_scale_matches_design_md() {
     assert_eq!(TextRole::LabelSm.size(), 10.0);
     assert_eq!(TextRole::HeadlineSm.weight(), 600);
     assert_eq!(TextRole::TelemetryValue.weight(), 500);
+}
+
+#[test]
+fn scrollbars_use_a_surface_handle_not_the_text_color() {
+    let ctx = egui::Context::default();
+    theme::apply_obsidian_theme(&ctx);
+    let style = ctx.style();
+    assert!(!style.spacing.scroll.foreground_color);
+    assert!(!style.spacing.scroll.floating);
+    assert_eq!(style.spacing.scroll.bar_width, 5.0);
 }
 
 #[test]

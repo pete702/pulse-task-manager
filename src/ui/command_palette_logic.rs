@@ -48,11 +48,12 @@ pub struct PaletteItem {
 }
 
 const COMMANDS: &[(&str, PaletteAction)] = &[
-    ("Tab: [01] CPU & Processes", PaletteAction::Tab(ActiveTab::Cpu)),
-    ("Tab: [02] Memory", PaletteAction::Tab(ActiveTab::Memory)),
-    ("Tab: [03] Storage", PaletteAction::Tab(ActiveTab::Storage)),
-    ("Tab: [04] Network", PaletteAction::Tab(ActiveTab::Network)),
-    ("Tab: [05] System & GPU", PaletteAction::Tab(ActiveTab::System)),
+    ("Tab: Processes", PaletteAction::Tab(ActiveTab::Processes)),
+    ("Tab: Processor", PaletteAction::Tab(ActiveTab::Cpu)),
+    ("Tab: Memory", PaletteAction::Tab(ActiveTab::Memory)),
+    ("Tab: Storage", PaletteAction::Tab(ActiveTab::Storage)),
+    ("Tab: Network", PaletteAction::Tab(ActiveTab::Network)),
+    ("Tab: System & GPU", PaletteAction::Tab(ActiveTab::System)),
     ("Action: Toggle Mini-HUD", PaletteAction::ToggleMiniHud),
     ("Action: Trim RAM Working Sets", PaletteAction::TrimRam),
     ("Action: Export Lag-Receipt (CSV/JSON)", PaletteAction::ExportReceipt),
@@ -95,11 +96,11 @@ mod tests {
     #[test]
     fn palette_query_is_case_insensitive_token_match() {
         assert!(matches_palette_query("", "anything"));
-        assert!(matches_palette_query("MEM", "Tab: [02] Memory"));
-        assert!(matches_palette_query("tab memory", "Tab: [02] Memory"));
+        assert!(matches_palette_query("MEM", "Tab: Memory"));
+        assert!(matches_palette_query("tab memory", "Tab: Memory"));
         assert!(matches_palette_query("exit pulse", "Action: Exit PULSE"));
-        assert!(!matches_palette_query("storage", "Tab: [02] Memory"));
-        assert!(!matches_palette_query("mem storage", "Tab: [02] Memory"));
+        assert!(!matches_palette_query("storage", "Tab: Memory"));
+        assert!(!matches_palette_query("mem storage", "Tab: Memory"));
     }
 
     #[test]

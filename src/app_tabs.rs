@@ -43,7 +43,7 @@ impl ActiveTab {
         match self {
             ActiveTab::Processes => "Processes",
             ActiveTab::Memory => "Memory",
-            ActiveTab::Cpu => "CPU",
+            ActiveTab::Cpu => "Processor",
             ActiveTab::Storage => "Storage",
             ActiveTab::Network => "Network",
             ActiveTab::System => "System & GPU",
@@ -53,7 +53,7 @@ impl ActiveTab {
     /// Button label for the tab (localized).
     pub fn label(self) -> &'static str {
         match self {
-            ActiveTab::Processes => "[00] Processes",
+            ActiveTab::Processes => "Processes",
             ActiveTab::Memory => Key::TabMemory.t(),
             ActiveTab::Cpu => Key::TabCpu.t(),
             ActiveTab::Storage => Key::TabStorage.t(),

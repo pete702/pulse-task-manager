@@ -12,11 +12,11 @@ fn test_key_translation_en() {
     assert_eq!(Key::UptimeLabel.t(), "Uptime");
 
     // Sidebar tabs
-    assert_eq!(Key::TabMemory.t(), "[01] Memory (RAM)");
-    assert_eq!(Key::TabCpu.t(), "[02] Processor (CPU)");
-    assert_eq!(Key::TabStorage.t(), "[03] Storage");
-    assert_eq!(Key::TabNetwork.t(), "[04] Network");
-    assert_eq!(Key::TabSystem.t(), "[05] System & GPU");
+    assert_eq!(Key::TabMemory.t(), "Memory (RAM)");
+    assert_eq!(Key::TabCpu.t(), "Processor (CPU)");
+    assert_eq!(Key::TabStorage.t(), "Storage");
+    assert_eq!(Key::TabNetwork.t(), "Network");
+    assert_eq!(Key::TabSystem.t(), "System & GPU");
 
     // Central panel
     assert_eq!(Key::AwaitingMemoryModel.t(), "Telemetry core active. Awaiting memory model...");

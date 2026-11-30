@@ -121,7 +121,7 @@ pub fn render_sidebar(
             let is_active = *active_tab == tab;
             let text_col = if is_active { colors::TEXT_PRIMARY } else { colors::TEXT_SECONDARY };
             let (rect, response) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width().max(0.0), 54.0),
+                egui::vec2(ui.available_width().max(0.0), 68.0),
                 egui::Sense::click(),
             );
             let response =
@@ -154,11 +154,11 @@ pub fn render_sidebar(
             }
             let row1 = egui::Rect::from_min_max(
                 rect.left_top(),
-                egui::pos2(rect.right(), rect.top() + 26.0),
+                egui::pos2(rect.right(), rect.top() + 24.0),
             );
-            let row2 = egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top() + 26.0),
-                rect.right_bottom(),
+            let text_rect = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 12.0, rect.top() + 50.0),
+                egui::pos2(rect.right() - 12.0, rect.bottom()),
             );
             let icon_rect = egui::Rect::from_center_size(
                 egui::pos2(rect.left() + 18.0, row1.center().y),
@@ -177,22 +177,9 @@ pub fn render_sidebar(
             } else if let Some(ref snap) = latest_snapshot {
                 draw_tab_badge(ui, row1, tab, snap, &STORAGE_LATCH, &NETWORK_LATCH);
             }
-            // Row 2: clipped text ends 8 px before the spark box at right - 70.
-            let text_rect = egui::Rect::from_min_max(
-                egui::pos2(rect.left() + 12.0, row2.top()),
-                egui::pos2(rect.right() - 78.0, row2.bottom()),
-            );
-            let clipped = painter.with_clip_rect(text_rect);
-            clipped.text(
-                egui::pos2(rect.left() + 12.0, row2.center().y),
-                egui::Align2::LEFT_CENTER,
-                context_line(tab, latest_snapshot.as_deref()),
-                egui::FontId::proportional(11.0),
-                colors::TEXT_MUTED,
-            );
             let spark = egui::Rect::from_min_max(
-                egui::pos2(rect.right() - 70.0, row2.center().y - 7.0),
-                egui::pos2(rect.right() - 10.0, row2.center().y + 7.0),
+                egui::pos2(rect.left() + 10.0, rect.top() + 30.0),
+                egui::pos2(rect.right() - 10.0, rect.top() + 48.0),
             );
             let spark_color = if is_active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
             if tab != ActiveTab::Processes {
@@ -210,6 +197,14 @@ pub fn render_sidebar(
                     );
                 }
             }
+            let clipped = painter.with_clip_rect(text_rect);
+            clipped.text(
+                egui::pos2(rect.left() + 12.0, text_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                context_line(tab, latest_snapshot.as_deref()),
+                egui::FontId::proportional(10.5),
+                colors::TEXT_MUTED,
+            );
             row_ids.push((tab, response.id));
             if response.clicked() {
                 *active_tab = tab;

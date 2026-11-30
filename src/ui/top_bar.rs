@@ -126,6 +126,7 @@ pub fn render_top_panel(
     }
 
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.allocate_exact_size(egui::vec2(8.0, 1.0), egui::Sense::hover());
         if bar_w >= 720.0 {
             ui.allocate_ui_with_layout(
                 egui::vec2(130.0, 22.0),
@@ -202,7 +203,9 @@ pub fn render_top_panel(
         {
             crate::ui::command_palette::toggle();
         }
-        let _ = pill_toggle(ui, "Tray on X", close_to_tray);
+        let tray_label = if bar_w >= 1420.0 { "Tray on X" } else { "On X" };
+        let _ = pill_toggle(ui, tray_label, close_to_tray)
+            .on_hover_text("Close button hides PULSE to the system tray");
     });
 }
 

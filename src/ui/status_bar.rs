@@ -100,9 +100,39 @@ fn pill_number(ui: &mut egui::Ui, text: &str, fg: egui::Color32) -> egui::Respon
         .response
 }
 
-fn receipt_tip() -> &'static Mutex<Option<String>> {
-    static TIP: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+fn receipt_tip() -> &'static Mutex<Option<(String, f64)>> {
+    static TIP: OnceLock<Mutex<Option<(String, f64)>>> = OnceLock::new();
     TIP.get_or_init(|| Mutex::new(None))
+}
+
+/// Fixed-position toast above the status bar: fades out after five seconds.
+fn render_toast(ui: &egui::Ui, text: &str) {
+    egui::Area::new("status_toast".into())
+        .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -34.0))
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::none()
+                .fill(colors::ELEVATED)
+                .stroke(egui::Stroke::new(1.0_f32, colors::ACCENT_CYAN))
+                .rounding(egui::Rounding::same(crate::theme::layout::RADIUS_DEFAULT))
+                .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                .show(ui, |ui| {
+                    ui.set_max_width(560.0);
+                    ui.horizontal(|ui| {
+                        let (dot, _) =
+                            ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0_f32, colors::ACCENT_CYAN);
+                        ui.add_space(5.0);
+                        let label = egui::Label::new(
+                            egui::RichText::new(text)
+                                .font(egui::FontId::monospace(10.5))
+                                .color(colors::TEXT_PRIMARY),
+                        )
+                        .truncate(true);
+                        ui.add(label).on_hover_text(text);
+                    });
+                });
+        });
 }
 
 /// Renders the bottom status bar as a single row of rounded information pills.
@@ -114,10 +144,15 @@ pub fn render_status_bar(
     dropped_snapshots: u64,
 ) {
     let bar_w = ui.available_width().max(0.0);
+    let mid = bar_w >= 1000.0;
+    let roomy = bar_w >= 1150.0;
+    let wide = bar_w >= 1480.0;
     let elevated = crate::platform::handle::is_app_elevated();
     let portable = persist::is_portable_mode();
     ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
     ui.set_height(28.0);
+    let holder = receipt_tip();
+    let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
     ui.horizontal(|ui| {
         pill_badge_tight(ui, Key::StatusReady.t(), colors::ACCENT_CYAN);
         let (badge, badge_color) =
@@ -126,12 +161,14 @@ pub fn render_status_bar(
         if portable {
             pill_badge_tight(ui, "PORTABLE", colors::ACCENT_CYAN);
         }
-        if !elevated
-            && pill_button(ui, "Restart as Admin").clicked()
-            && crate::platform::instance::restart_as_admin(portable)
-        {
-            crate::app_tray::set_allow_real_close(true);
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        if !elevated {
+            let label = if mid { "Restart as Admin" } else { "Admin" };
+            if pill_button(ui, label).clicked()
+                && crate::platform::instance::restart_as_admin(portable)
+            {
+                crate::app_tray::set_allow_real_close(true);
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
         if crate::app_tray::admin_restart_failed() {
             pill_badge_tight(ui, "ADMIN RESTART FAILED", colors::ACCENT_RED);
@@ -141,15 +178,17 @@ pub fn render_status_bar(
                 .on_hover_text("Tray icon could not be added after one retry");
         }
         let latest_verdict = crate::core::blackbox::latest_verdict();
-        if let Some(ref verdict) = latest_verdict {
-            pill_badge_tight(ui, verdict.as_str(), colors::ACCENT_AMBER)
-                .on_hover_text("Latest stutter verdict (last 60 s)");
+        if roomy {
+            if let Some(ref verdict) = latest_verdict {
+                pill_badge_tight(ui, verdict.as_str(), colors::ACCENT_AMBER)
+                    .on_hover_text("Latest stutter verdict (last 60 s)");
+            }
         }
         let holder = receipt_tip();
-        let hint = holder
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let hint = last
+            .as_ref()
+            .map(|(msg, _)| msg.clone())
             .or_else(|| latest_verdict.clone())
             .unwrap_or_else(|| "Export last 60 seconds of blackbox samples".to_string());
         if pill_button(ui, "Lag-Receipt").on_hover_text(hint).clicked() {
@@ -157,9 +196,9 @@ pub fn render_status_bar(
                 Ok(path) => format!("Exported: {}", path.display()),
                 Err(err) => format!("Export failed: {err}"),
             };
-            *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
+            let now = ui.input(|i| i.time);
+            *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, now));
         }
-        let wide = bar_w >= 1480.0;
         if wide {
             pill_badge_tight(ui, cached_status(active_processes).as_ref(), colors::TEXT_SECONDARY);
         }
@@ -171,27 +210,31 @@ pub fn render_status_bar(
                 .on_hover_text("Snapshots dropped because the channel was full");
         }
         if let Some(ref snap) = snapshot {
-            let diag = cached_diag(snap.pulse_ram_mb, last_ui_ms);
-            pill_number(ui, diag.as_ref(), colors::ACCENT_CYAN)
-                .on_hover_text("PULSE working set, UI frame time, and real OS locale");
-            let (mode_badge, mode_color) = if let Some(ref mem) = snap.memory {
-                if mem.has_heavy_process {
-                    ("MODE: GAMING / HEAVY APP", colors::ACCENT_RED)
-                } else if mem.ram_usage_percent() >= 75.0 {
-                    ("MODE: WORKSTATION LOAD", colors::ACCENT_AMBER)
+            if roomy {
+                let diag = cached_diag(snap.pulse_ram_mb, last_ui_ms);
+                pill_number(ui, diag.as_ref(), colors::ACCENT_CYAN)
+                    .on_hover_text("PULSE working set, UI frame time, and real OS locale");
+            }
+            if mid {
+                let (mode_badge, mode_color) = if let Some(ref mem) = snap.memory {
+                    if mem.has_heavy_process {
+                        ("MODE: GAMING / HEAVY APP", colors::ACCENT_RED)
+                    } else if mem.ram_usage_percent() >= 75.0 {
+                        ("MODE: WORKSTATION LOAD", colors::ACCENT_AMBER)
+                    } else {
+                        ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
+                    }
                 } else {
                     ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
-                }
-            } else {
-                ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
-            };
-            pill_badge_tight(ui, mode_badge, mode_color);
+                };
+                pill_badge_tight(ui, mode_badge, mode_color);
+            }
             if let Some(ref cpu) = snap.cpu {
                 if cpu.total_pct >= CPU_ALERT_TIER_PCT || cpu.single_thread_bottleneck() {
                     pill_badge_tight(ui, "CPU ALERT", colors::ACCENT_RED);
                 }
             }
-            if snap.os_scheduler_jitter_ms > 0 {
+            if roomy && snap.os_scheduler_jitter_ms > 0 {
                 pill_number(
                     ui,
                     cached_jitter(snap.os_scheduler_jitter_ms).as_ref(),
@@ -200,6 +243,16 @@ pub fn render_status_bar(
             }
         }
     });
+    if let Some((msg, at)) = last {
+        let now = ui.input(|i| i.time);
+        let age = now - at;
+        if (0.0..5.0).contains(&age) {
+            render_toast(ui, &msg);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+        } else if age >= 5.0 {
+            *holder.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
 }
 
 #[cfg(test)]

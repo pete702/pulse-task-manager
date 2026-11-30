@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 const BADGE_CACHE_CAP: usize = 256;
 
-type BadgeCache = (HashMap<(u8, u16), Arc<str>>, VecDeque<(u8, u16)>);
+type BadgeCache = (HashMap<(u8, u32), Arc<str>>, VecDeque<(u8, u32)>);
 
 #[allow(clippy::type_complexity)]
 static BADGE_CACHE: OnceLock<Mutex<BadgeCache>> = OnceLock::new();
@@ -13,7 +13,7 @@ fn badge_cache() -> &'static Mutex<BadgeCache> {
     BADGE_CACHE.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())))
 }
 
-fn cached_formatted(kind: u8, key: u16, make: impl FnOnce() -> String) -> Arc<str> {
+fn cached_formatted(kind: u8, key: u32, make: impl FnOnce() -> String) -> Arc<str> {
     let k = (kind, key);
     {
         let cache = badge_cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -30,19 +30,19 @@ fn cached_formatted(kind: u8, key: u16, make: impl FnOnce() -> String) -> Arc<st
 
 pub fn cached_pct(pct: f32) -> Arc<str> {
     let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    let key = (pct * 10.0).round() as u16;
+    let key = (pct * 10.0).round() as u32;
     cached_formatted(0, key, || format!("{}%", pct.round() as u32))
 }
 
 pub fn cached_cpu_pct(pct: f32) -> Arc<str> {
     let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    let key = (pct * 10.0).round() as u16;
+    let key = (pct * 10.0).round() as u32;
     cached_formatted(1, key, || format!("{}%", pct.round() as u32))
 }
 
 pub fn cached_network_badge(total_mbps: f32) -> Arc<str> {
     let total = if total_mbps.is_finite() { total_mbps.max(0.0) } else { 0.0 };
-    let key = (total * 10.0).round().min(u16::MAX as f32) as u16;
+    let key = (total * 10.0).round() as u32;
     cached_formatted(2, key, || {
         if total >= 1000.0 {
             format!("{:.2} Gbps", total / 1000.0)
@@ -53,13 +53,13 @@ pub fn cached_network_badge(total_mbps: f32) -> Arc<str> {
 }
 
 pub fn cached_count(count: u32) -> Arc<str> {
-    let key = count.min(u16::MAX as u32) as u16;
+    let key = count;
     cached_formatted(3, key, || count.to_string())
 }
 
 pub fn cached_storage_badge(total_mb_s: f32) -> Arc<str> {
     let total = if total_mb_s.is_finite() { total_mb_s.max(0.0) } else { 0.0 };
-    let key = (total * 10.0).round().min(u16::MAX as f32) as u16;
+    let key = (total * 10.0).round() as u32;
     cached_formatted(4, key, || format!("{:.1} MB/s", total))
 }
 
@@ -105,13 +105,16 @@ pub(super) fn draw_badge_text(
     let radius = eframe::egui::Rounding::same(colors::BADGE_RADIUS);
     painter.rect_filled(pill, radius, colors::ELEVATED);
     painter.rect_stroke(pill, radius, eframe::egui::Stroke::new(1.0_f32, colors::BORDER));
-    painter.text(
-        pill.center(),
-        eframe::egui::Align2::CENTER_CENTER,
-        text,
-        eframe::egui::FontId::monospace(size),
-        color,
-    );
+    let max_w = (pill.width() - 8.0).max(1.0);
+    let mut font = eframe::egui::FontId::monospace(size);
+    let mut galley = painter.layout_no_wrap(text.to_owned(), font.clone(), color);
+    if galley.size().x > max_w {
+        let scaled = (size * max_w / galley.size().x).max(7.0);
+        font = eframe::egui::FontId::monospace(scaled);
+        galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    }
+    let pos = pill.center() - galley.size() * 0.5;
+    painter.galley(pos, galley, color);
 }
 
 /// Badge text matches the GPU % sparkline: same metric, honest `--` when missing.
@@ -217,6 +220,12 @@ mod tests {
     }
 
     #[test]
+    fn network_badge_cache_handles_high_rates() {
+        assert_eq!(&*cached_network_badge(7000.0), "7.00 Gbps");
+        assert_eq!(&*cached_network_badge(9000.0), "9.00 Gbps");
+    }
+
+    #[test]
     fn system_badge_text_always_labels_gpu_metric() {
         assert!(system_badge_text().starts_with("GPU"));
     }
@@ -224,10 +233,10 @@ mod tests {
     #[test]
     fn badge_cache_fifo_evicts_oldest_only() {
         use std::collections::{HashMap, VecDeque};
-        let mut map: HashMap<(u8, u16), Arc<str>> = HashMap::new();
-        let mut order: VecDeque<(u8, u16)> = VecDeque::new();
+        let mut map: HashMap<(u8, u32), Arc<str>> = HashMap::new();
+        let mut order: VecDeque<(u8, u32)> = VecDeque::new();
         for i in 0..BADGE_CACHE_CAP + 1 {
-            let key = (3u8, i as u16);
+            let key = (3u8, i as u32);
             crate::util::insert_capped_fifo(
                 &mut map,
                 &mut order,
@@ -239,6 +248,6 @@ mod tests {
         assert_eq!(map.len(), BADGE_CACHE_CAP);
         assert!(!map.contains_key(&(3, 0)));
         assert!(map.contains_key(&(3, 1)));
-        assert!(map.contains_key(&(3, BADGE_CACHE_CAP as u16)));
+        assert!(map.contains_key(&(3, BADGE_CACHE_CAP as u32)));
     }
 }

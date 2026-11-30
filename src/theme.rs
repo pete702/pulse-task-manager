@@ -78,6 +78,8 @@ pub fn apply_obsidian_theme(ctx: &egui::Context) {
     scroll.bar_width = 5.0;
     scroll.bar_inner_margin = 2.0;
     scroll.bar_outer_margin = 0.0;
+    // Solid bars must use the surface fill, not the text color.
+    scroll.foreground_color = false;
     style.spacing.scroll = scroll;
     style.interaction.selectable_labels = false;
 

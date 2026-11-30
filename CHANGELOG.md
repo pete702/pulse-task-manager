@@ -1,5 +1,12 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.25]
+- **shell**: 40px top bar with icon actions on narrow windows and full labels on wide ones, a right inset so the health pill never touches the edge, and a width-aware tray toggle.
+- **sidebar**: 68px cards with icon, badge, sparkline and a context line; English tab names (`Processor`), no `[01]` prefixes, and a scrollable column on short windows.
+- **status bar**: 28px row whose pills drop out by width, plus a five-second toast for `Lag-Receipt` export feedback.
+- **tabs**: `Ctrl+B` compact bar with six styled pills and the active tab highlighted, keeping the current page.
+- **responsive**: 1600/1280/860 layouts, page scrolling under 560px of content height, and scrollbar handles drawn with the surface color instead of white.
+- **processes**: the toolbar wraps into three rows below 1500px, so `Compact`, row counts and `Freeze List` no longer overlap; the sidebar badge cache widened to `u32` for multi-gigabit rates.
 ## [0.6.24]
 - **charts**: Storage and Network now use the same chart frame, 1m/5m/15m header, legend, axes and hover scanner as the rest; traffic/latency/split and disk scope stay intact, and all five plots share the 1.5px stroke, 4% fill and honest-gap rules.
 ## [0.6.23]
