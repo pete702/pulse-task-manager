@@ -1,6 +1,6 @@
 //! Network chart tests.
 
-use super::clean_4_axis_max;
+use crate::ui::chart_scale::clean_4_axis_max;
 
 #[test]
 fn clean_4_axis_max_traffic_windows() {

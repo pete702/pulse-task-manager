@@ -1,8 +1,9 @@
 //! Shared series rendering: 1.5px lines, 4% fill and single-point markers.
 
 use eframe::egui::Color32;
-use egui_plot::{Line, PlotPoints, PlotUi, Points};
+use egui_plot::{Line, PlotPoints, PlotUi, Points, Polygon};
 
+use crate::theme::tokens::with_alpha;
 use crate::ui::chart::style::{FILL_ALPHA, MARKER_RADIUS, SERIES_WIDTH};
 
 /// How a segment should be drawn.
@@ -22,9 +23,19 @@ pub fn segment_kind(seg: &[[f64; 2]]) -> SegmentKind {
     }
 }
 
+/// Fill is only meaningful when a segment spans a visible part of the window.
+pub fn should_fill(seg: &[[f64; 2]], span_min: f64) -> bool {
+    seg.len() >= 2 && span_min > 0.0 && (seg[seg.len() - 1][0] - seg[0][0]).abs() >= span_min * 0.05
+}
+
 /// Adds every finite segment with the shared visual style.
-pub fn add_series(pu: &mut PlotUi, segments: &[Vec<[f64; 2]>], color: Color32, fill: bool) {
-    let fill_alpha = if fill { FILL_ALPHA } else { 0.0 };
+pub fn add_series(
+    pu: &mut PlotUi,
+    segments: &[Vec<[f64; 2]>],
+    color: Color32,
+    fill: bool,
+    span_min: f64,
+) {
     for seg in segments {
         match segment_kind(seg) {
             SegmentKind::Empty => {}
@@ -34,12 +45,18 @@ pub fn add_series(pu: &mut PlotUi, segments: &[Vec<[f64; 2]>], color: Color32, f
                 );
             }
             SegmentKind::Line => {
-                pu.line(
-                    Line::new(PlotPoints::new(seg.clone()))
-                        .color(color)
-                        .width(SERIES_WIDTH)
-                        .fill(fill_alpha),
-                );
+                if fill && should_fill(seg, span_min) {
+                    let first_x = seg[0][0];
+                    let last_x = seg[seg.len() - 1][0];
+                    let mut poly = seg.clone();
+                    poly.push([last_x, 0.0]);
+                    poly.push([first_x, 0.0]);
+                    pu.polygon(
+                        Polygon::new(PlotPoints::new(poly))
+                            .fill_color(with_alpha(color, (FILL_ALPHA * 255.0) as u8)),
+                    );
+                }
+                pu.line(Line::new(PlotPoints::new(seg.clone())).color(color).width(SERIES_WIDTH));
             }
         }
     }
@@ -61,5 +78,8 @@ mod tests {
         assert_eq!(segment_kind(&[[0.0, 1.0], [1.0, 2.0]]), SegmentKind::Line);
         let scan = scanner_points(&[[0.0, 1.0], [1.0, f64::NAN]]);
         assert_eq!(scan, vec![(0.0, Some(1.0)), (1.0, None)]);
+        assert!(!should_fill(&[[0.0, 1.0]], 1.0));
+        assert!(!should_fill(&[[0.0, 1.0], [1.0 / 60.0, 2.0]], 1.0));
+        assert!(should_fill(&[[0.0, 1.0], [0.1, 2.0]], 1.0));
     }
 }

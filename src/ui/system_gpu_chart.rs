@@ -185,6 +185,8 @@ pub fn render_gpu_chart(
                     .show_axes([false, false])
                     .show_grid([true, true])
                     .show_background(true)
+                    .show_x(false)
+                    .show_y(false)
                     .auto_bounds(egui::Vec2b::new(false, false))
                     .y_grid_spacer(|_| crate::ui::chart_scale::PERCENT_Y_GRID.to_vec())
                     .x_grid_spacer(move |input| {
@@ -202,10 +204,22 @@ pub fn render_gpu_chart(
                             100.0,
                         );
                         if show_vram {
-                            chart::add_series(pu, &vram_segments, colors::ACCENT_CYAN, true);
+                            chart::add_series(
+                                pu,
+                                &vram_segments,
+                                colors::ACCENT_CYAN,
+                                true,
+                                span_min,
+                            );
                         }
                         if show_engine {
-                            chart::add_series(pu, &engine_segments, colors::ACCENT_PURPLE, true);
+                            chart::add_series(
+                                pu,
+                                &engine_segments,
+                                colors::ACCENT_PURPLE,
+                                true,
+                                span_min,
+                            );
                         }
                     })
             })

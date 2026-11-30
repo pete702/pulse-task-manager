@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.24]
+- **charts**: Storage and Network now use the same chart frame, 1m/5m/15m header, legend, axes and hover scanner as the rest; traffic/latency/split and disk scope stay intact, and all five plots share the 1.5px stroke, 4% fill and honest-gap rules.
 ## [0.6.23]
 - **charts**: Processor and Memory now use the shared chart layer: matching frame, 1m/5m/15m header, 1.5px curves, clickable legend, one scanner and honest `NaN` gaps; the old duplicated HUD code is gone.
 ## [0.6.22]

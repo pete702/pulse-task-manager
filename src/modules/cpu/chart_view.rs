@@ -77,6 +77,7 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                                 std::slice::from_ref(&total_raw),
                                 colors::ACCENT_CYAN,
                                 true,
+                                span,
                             );
                         }
                         if show_peak {
@@ -85,6 +86,7 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                                 std::slice::from_ref(&peak_raw),
                                 colors::ACCENT_AMBER,
                                 false,
+                                span,
                             );
                         }
                     })

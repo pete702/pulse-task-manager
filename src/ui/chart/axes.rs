@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, Rect};
 
 use crate::theme::tokens::{colors, with_alpha};
 use crate::theme::typography::TextRole;
-use crate::ui::chart_scale::{format_tick_label, x_axis_ticks};
+use crate::ui::chart_scale::{format_tick_label, format_y_tick, x_axis_ticks};
 
 fn draw_label_bg(
     painter: &egui::Painter,
@@ -41,6 +41,32 @@ pub fn draw_percent_y(ui: &egui::Ui, plot_rect: Rect) {
             egui::pos2(plot_rect.right() - 6.0, y - 2.0),
             egui::Align2::RIGHT_CENTER,
             label,
+            color,
+        );
+    }
+}
+
+/// Draws dynamic value labels (MB/s, Mbps, ms) on the right edge.
+pub fn draw_value_y(ui: &egui::Ui, plot_rect: Rect, ceiling: f64, unit: &str) {
+    if ceiling <= 0.0 || !ceiling.is_finite() {
+        return;
+    }
+    let painter = ui.painter();
+    let color = with_alpha(colors::TEXT_SECONDARY, 135);
+    draw_label_bg(
+        painter,
+        egui::pos2(plot_rect.right() - 6.0, plot_rect.top() + 3.0),
+        egui::Align2::RIGHT_TOP,
+        &format_y_tick(ceiling, ceiling, unit),
+        color,
+    );
+    for pct in [0.75, 0.5, 0.25] {
+        let y = plot_rect.bottom() - (pct as f32) * plot_rect.height();
+        draw_label_bg(
+            painter,
+            egui::pos2(plot_rect.right() - 6.0, y - 2.0),
+            egui::Align2::RIGHT_CENTER,
+            &format_y_tick(ceiling * pct, ceiling, ""),
             color,
         );
     }

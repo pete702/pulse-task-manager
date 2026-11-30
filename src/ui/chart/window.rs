@@ -6,6 +6,15 @@ use crate::modules::memory::model::ChartWindow;
 pub const WINDOWS: [ChartWindow; 3] =
     [ChartWindow::OneMin, ChartWindow::FiveMin, ChartWindow::FifteenMin];
 
+/// Converts persisted seconds (storage/network) to the shared window.
+pub fn from_secs(secs: usize) -> ChartWindow {
+    match secs {
+        900 => ChartWindow::FifteenMin,
+        300 => ChartWindow::FiveMin,
+        _ => ChartWindow::OneMin,
+    }
+}
+
 /// Seconds for a shared window.
 pub fn seconds(window: ChartWindow) -> usize {
     window.seconds() as usize
@@ -16,10 +25,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seconds_match_the_design_windows() {
-        assert_eq!(seconds(ChartWindow::OneMin), 60);
-        assert_eq!(seconds(ChartWindow::FiveMin), 300);
-        assert_eq!(seconds(ChartWindow::FifteenMin), 900);
-        assert_eq!(WINDOWS[0], ChartWindow::OneMin);
+    fn seconds_round_trip_without_persist_changes() {
+        for window in WINDOWS {
+            assert_eq!(from_secs(seconds(window)), window);
+        }
+        assert_eq!(from_secs(0), ChartWindow::OneMin);
+        assert_eq!(from_secs(60), ChartWindow::OneMin);
+        assert_eq!(from_secs(300), ChartWindow::FiveMin);
+        assert_eq!(from_secs(900), ChartWindow::FifteenMin);
     }
 }

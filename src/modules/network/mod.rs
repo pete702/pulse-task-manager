@@ -1,7 +1,6 @@
 //! Network module: esports latency verdict plus adapter telemetry.
 
 pub mod cards;
-pub mod chart_hud;
 pub mod chart_view;
 pub mod collector;
 pub mod grade;

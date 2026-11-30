@@ -70,18 +70,29 @@ pub fn draw_scanner(
     let frac = ((pos.x - plot_rect.left()) / plot_rect.width().max(1.0)).clamp(0.0, 1.0) as f64;
     let x = -span_min * (1.0 - frac);
     let max_dist = SCANNER_MAX_PX as f64 / plot_rect.width().max(1.0) as f64 * span_min;
+    let visible: Vec<&ScannerSeries<'_>> = series.iter().filter(|s| s.visible).collect();
+    if visible.is_empty() {
+        return;
+    }
+    let mut time_x: Option<f64> = None;
+    for item in &visible {
+        if let Some((t, _)) = nearest_sample(item.points, x, max_dist) {
+            time_x = Some(t);
+            break;
+        }
+    }
+    let Some(time_x) = time_x else { return };
+    let snapped_px = plot_rect.left() + ((time_x + span_min) / span_min) as f32 * plot_rect.width();
     let painter = ui.painter();
     painter.vline(
-        pos.x,
+        snapped_px,
         plot_rect.y_range(),
         egui::Stroke::new(1.0_f32, with_alpha(colors::ACCENT_CYAN, 140)),
     );
-    let mut time_x: Option<f64> = None;
     let mut rows: Vec<(String, Color32)> = Vec::new();
-    for item in series.iter().filter(|s| s.visible) {
-        let nearest = nearest_sample(item.points, x, max_dist);
+    for item in &visible {
+        let nearest = nearest_sample(item.points, time_x, max_dist);
         if let Some((t, value)) = nearest {
-            time_x.get_or_insert(t);
             if let Some(v) = value.filter(|v| v.is_finite()) {
                 let y = plot_rect.bottom()
                     - (v.clamp(0.0, y_max as f32) / y_max as f32) * plot_rect.height();
@@ -96,7 +107,6 @@ pub fn draw_scanner(
             rows.push((format!("{}: --", item.label), item.color));
         }
     }
-    let Some(time_x) = time_x else { return };
     rows.insert(0, (fmt_time(-time_x), colors::TEXT_PRIMARY));
     let width = 168.0_f32;
     let height = rows.len() as f32 * 15.0 + 8.0;

@@ -88,7 +88,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                 (None, Some(leak)) => Some(leak),
                 (None, None) => None,
             };
-            let narrow = ui.available_width() < 960.0;
+            let narrow = ui.available_width() < 800.0;
             let mut extra = Vec::new();
             if !narrow {
                 let (label, value) = if has_commit {
@@ -106,7 +106,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                 note.clone().unwrap_or_else(|| "BLACKBOX: ARMED (85% trigger)".to_owned());
             let note_color = if note.is_some() { colors::ACCENT_RED } else { colors::EMERALD };
             extra.push(HeaderChip { text: note_text, color: note_color });
-            if draw_header(ui, "Memory Utilization History", &mut selected, &extra) {
+            if draw_header(ui, "MEMORY UTILIZATION HISTORY", &mut selected, &extra) {
                 set_window(ui.ctx(), selected);
             }
             ui.add_space(6.0);
@@ -162,6 +162,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                                     std::slice::from_ref(ram_raw),
                                     colors::ACCENT_CYAN,
                                     true,
+                                    span,
                                 );
                             }
                             if show_commit {
@@ -170,6 +171,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                                     std::slice::from_ref(purple_raw),
                                     colors::ACCENT_PURPLE,
                                     false,
+                                    span,
                                 );
                             }
                         })
