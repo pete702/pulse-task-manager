@@ -25,6 +25,7 @@ pub mod table_menu;
 pub mod table_menu_actions;
 pub mod table_menu_affinity;
 pub mod table_menu_proc;
+pub mod table_menu_snapshot;
 pub mod table_rows;
 pub mod table_sort;
 pub mod table_state;

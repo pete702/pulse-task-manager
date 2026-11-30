@@ -8,6 +8,11 @@ pub fn is_newer(last: Option<f64>, ts: f64) -> bool {
     last.is_none_or(|l| ts > l)
 }
 
+/// True when the sample at `idx` directly follows `idx - 1` without a real pause.
+pub fn contiguous_before(timestamps: &VecDeque<f64>, idx: usize, gap_secs: f64) -> bool {
+    idx > 0 && idx < timestamps.len() && timestamps[idx] - timestamps[idx - 1] <= gap_secs
+}
+
 /// Window slice indices (start, end) for a given window in seconds.
 pub fn window_bounds(
     len: usize,
@@ -102,5 +107,13 @@ mod tests {
     fn test_window_bounds_duplicate_timestamps() {
         let ts: VecDeque<f64> = [1.0, 2.0, 2.0, 3.0].into_iter().collect();
         assert_eq!(window_bounds(4, 3.0, &ts, 1.0), (1, 4));
+    }
+    #[test]
+    fn test_contiguous_before_detects_real_pauses() {
+        let ts: VecDeque<f64> = [10.0, 11.0, 25.0].into_iter().collect();
+        assert!(contiguous_before(&ts, 1, 4.5));
+        assert!(!contiguous_before(&ts, 2, 4.5));
+        assert!(!contiguous_before(&ts, 0, 4.5));
+        assert!(!contiguous_before(&ts, 3, 4.5));
     }
 }

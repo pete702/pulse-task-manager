@@ -98,6 +98,11 @@ fn render_top_cores(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
     });
 }
 
+/// Tooltip text is built lazily, only while the pointer hovers the cell.
+fn core_tooltip(idx: usize, usage: f32) -> String {
+    format!("Core {}: {:.1}%", core_label(idx), usage)
+}
+
 fn render_core_cell(
     ui: &mut egui::Ui,
     idx: usize,
@@ -120,7 +125,9 @@ fn render_core_cell(
             if hot { colors::ACCENT_CYAN } else { colors::BORDER },
         ),
     );
-    response.on_hover_text(format!("Core {}: {:.1}%", core_label(idx), usage));
+    response.on_hover_ui(|ui| {
+        ui.label(core_tooltip(idx, usage));
+    });
     let kind = core_type_badge(idx).map(|k| format!(" {k}")).unwrap_or_default();
     ui.painter().text(
         egui::pos2(rect.left() + 6.0, rect.top() + 8.0),
@@ -193,12 +200,13 @@ pub fn render_core_grid(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_grid_cols, core_label, usage_label};
+    use super::{compute_grid_cols, core_label, core_tooltip, usage_label};
 
     #[test]
     fn core_grid_helpers() {
         assert_eq!(core_label(0).as_ref(), "C00");
         assert_eq!(core_label(256).as_ref(), "C256");
+        assert_eq!(core_tooltip(3, 42.44), "Core C03: 42.4%");
         for &(v, s) in
             &[(0.0, "0%"), (100.0, "100%"), (f32::NAN, "0%"), (-5.0, "0%"), (150.0, "100%")]
         {

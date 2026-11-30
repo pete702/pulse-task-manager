@@ -78,6 +78,7 @@ pub(crate) fn apply_escape(active_tab: ActiveTab, cpu_table_state: &mut CpuTable
                 cpu_table_state.selected_pid = None;
                 cpu_table_state.selected_start_time = None;
                 cpu_table_state.selected_name = None;
+                cpu_table_state.selected_exe_path = None;
                 cpu_table_state.confirm_kill = None;
                 cpu_table_state.mark_dirty();
                 true

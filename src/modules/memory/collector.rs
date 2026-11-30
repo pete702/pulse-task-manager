@@ -118,7 +118,3 @@ pub fn collect_process_memory(
     );
     ProcessMemoryResult { processes: processes_with_delta, spike, has_heavy_process }
 }
-
-// Re-export Win32 API functions for backward compatibility
-#[allow(unused_imports)]
-pub use crate::platform::win32_api::{own_working_set_mb, trim_own_working_set};

@@ -170,6 +170,7 @@ pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, n
         state.selected_pid = None;
         state.selected_start_time = None;
         state.selected_name = None;
+        state.selected_exe_path = None;
         state.confirm_kill = None;
     }
 }

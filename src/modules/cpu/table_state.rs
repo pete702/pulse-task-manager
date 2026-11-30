@@ -31,6 +31,7 @@ pub struct CpuTableState {
     pub selected_pid: Option<u32>,
     pub selected_start_time: Option<u64>,
     pub selected_name: Option<String>,
+    pub selected_exe_path: Option<String>,
     pub paused: bool,
     pub last_action_msg: Option<(String, Instant)>,
     pub action_rx: Option<std::sync::mpsc::Receiver<ActionMsg>>,
@@ -58,6 +59,7 @@ impl Default for CpuTableState {
             selected_pid: None,
             selected_start_time: None,
             selected_name: None,
+            selected_exe_path: None,
             paused: false,
             last_action_msg: None,
             action_rx: None,
@@ -134,36 +136,45 @@ impl CpuTableState {
         true
     }
     fn preserve_selection(&mut self, rows: &[ProcessCpuItem]) {
+        let exe = |r: &ProcessCpuItem| (!r.exe_path.is_empty()).then(|| r.exe_path.to_string());
         if let Some(pid) = self.selected_pid {
             if let Some(found) = rows.iter().find(|r| r.pid == pid) {
                 if self.selected_start_time.is_some_and(|st| st != found.start_time) {
                     self.selected_pid = None;
                     self.selected_start_time = None;
                     self.selected_name = None;
+                    self.selected_exe_path = None;
                     self.confirm_kill = None;
                     return;
                 }
                 self.selected_pid = Some(found.pid);
                 self.selected_start_time = Some(found.start_time);
                 self.selected_name = Some(found.name.to_string());
+                self.selected_exe_path = exe(found);
                 return;
             }
         }
         if self.group_clones {
-            if let Some(found) = self
-                .selected_name
-                .as_ref()
-                .and_then(|n| rows.iter().find(|r| r.name.eq_ignore_ascii_case(n)))
-            {
+            let found = self.selected_name.as_ref().and_then(|n| {
+                rows.iter().find(|r| {
+                    r.name.eq_ignore_ascii_case(n)
+                        && self.selected_exe_path.as_deref().is_none_or(|e| {
+                            !r.exe_path.is_empty() && e.eq_ignore_ascii_case(&r.exe_path)
+                        })
+                })
+            });
+            if let Some(found) = found {
                 self.selected_pid = Some(found.pid);
                 self.selected_start_time = Some(found.start_time);
                 self.selected_name = Some(found.name.to_string());
+                self.selected_exe_path = exe(found);
                 return;
             }
         }
         self.selected_pid = None;
         self.selected_start_time = None;
         self.selected_name = None;
+        self.selected_exe_path = None;
     }
     pub fn cached_rows(&self) -> Option<Arc<[ProcessCpuItem]>> {
         self.cached_rows.clone()
@@ -260,6 +271,9 @@ impl CpuTableState {
 }
 #[path = "table_state_deltas.rs"]
 mod table_state_deltas;
+#[cfg(test)]
+#[path = "table_state_selection_tests.rs"]
+mod table_state_selection_tests;
 #[cfg(test)]
 #[path = "table_state_tests.rs"]
 mod table_state_tests;

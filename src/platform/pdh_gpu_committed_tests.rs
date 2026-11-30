@@ -25,3 +25,17 @@ fn missing_total_committed_invalidates_paged_usage() {
     assert!(full.committed_valid && full.paged_valid, "all three counters present");
     assert_eq!(full.paged_est_bytes, 85 * MIB);
 }
+
+#[test]
+fn fallback_counters_stay_out_of_paged_validity() {
+    let inst = "pid_3_luid_0x00000000_0x00000001_phys_0";
+    let rows = CounterRows {
+        committed: vec![(inst.to_string(), 100.0 * MIB as f64)],
+        proc_dedicated: vec![(inst.to_string(), 10.0 * MIB as f64)],
+        proc_shared: vec![(inst.to_string(), 5.0 * MIB as f64)],
+        ..CounterRows::default()
+    };
+    let row = row_for(rows);
+    assert!(row.local_valid && row.non_local_valid, "fallback bytes are still displayed");
+    assert!(!row.paged_valid, "fallback values must not validate the paged estimate");
+}

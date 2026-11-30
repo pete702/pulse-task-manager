@@ -151,6 +151,10 @@ pub fn col_widths(ui: &mut egui::Ui, avail_w: f32) -> [f32; 7] {
     });
     w
 }
+/// Separator drag delta from the last valid pointer x; never a NaN snap-back.
+pub fn drag_dx(current: Option<f32>, last: Option<f32>, start_x: f32) -> Option<f32> {
+    current.filter(|px| px.is_finite()).or(last.filter(|px| px.is_finite())).map(|px| px - start_x)
+}
 pub fn draw_separators(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -174,21 +178,31 @@ pub fn draw_separators(
         }
         // Anchor each frame to the drag-start widths: cumulative pointer deltas must not compound.
         let drag_id = egui::Id::new("pulse_cpu_col_drag").with(i);
-        let px = ui.ctx().pointer_interact_pos().map_or(f32::NAN, |p| p.x);
+        let px_id = egui::Id::new("pulse_cpu_col_drag_px").with(i);
+        let px = ui.ctx().pointer_interact_pos().map(|p| p.x).filter(|p| p.is_finite());
+        if let Some(px) = px {
+            ui.ctx().data_mut(|d| d.insert_temp(px_id, px));
+        }
         if resp.drag_started() {
-            ui.ctx().data_mut(|d| d.insert_temp(drag_id, (*widths, px)));
+            if let Some(px) = px {
+                ui.ctx().data_mut(|d| d.insert_temp(drag_id, (*widths, px)));
+            }
         }
         let mut changed = false;
         if resp.dragged() {
             let base: Option<([f32; 7], f32)> = ui.ctx().data(|d| d.get_temp(drag_id));
+            let last: Option<f32> = ui.ctx().data(|d| d.get_temp(px_id));
             if let Some((base, start_x)) = base {
-                let mut w = base;
-                apply_drag(&mut w, i, px - start_x);
-                changed = w != *widths;
-                *widths = w;
+                if let Some(dx) = drag_dx(px, last, start_x) {
+                    let mut w = base;
+                    apply_drag(&mut w, i, dx);
+                    changed = w != *widths;
+                    *widths = w;
+                }
             }
         } else if resp.drag_stopped() {
             ui.ctx().data_mut(|d| d.remove_temp::<([f32; 7], f32)>(drag_id));
+            ui.ctx().data_mut(|d| d.remove_temp::<f32>(px_id));
         }
         if resp.double_clicked() {
             autofit_widths(widths, i, rows);
@@ -211,69 +225,5 @@ pub fn draw_separators(
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("pulse_cpu_table_col_widths"), *widths));
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn check(w: &[f32; 7], avail: f32) {
-        for i in 0..7 {
-            assert!(w[i] >= MIN_COL_W[i] - 0.001, "col {i} below min");
-        }
-        assert!((w.iter().sum::<f32>() - avail.max(MIN_SUM)).abs() < 0.05);
-    }
-    fn assert_width_clamp_and_narrow_truncate() {
-        for avail in [601.0_f32, 860.0, 1200.0, 1920.0] {
-            let mut w = default_widths(avail);
-            fit_column_widths(&mut w, avail);
-            let sum: f32 = w.iter().sum();
-            assert!((sum - avail.max(MIN_SUM)).abs() < 0.1);
-            for i in 0..7 {
-                assert!(w[i] >= MIN_COL_W[i] - 0.001);
-            }
-        }
-        assert_eq!(truncate_name("hello", 10.0).as_ref(), "...");
-        assert_eq!(truncate_name("hello", 0.0).as_ref(), "...");
-        assert_eq!(truncate_name("hello", 13.9).as_ref(), "...");
-    }
-    #[test]
-    fn engine_invariants() {
-        let mut w = default_widths(860.0);
-        fit_column_widths(&mut w, 860.0);
-        check(&w, 860.0);
-        let mut w = default_widths(1920.0);
-        fit_column_widths(&mut w, 1920.0);
-        check(&w, 1920.0);
-        let mut w = default_widths(1000.0);
-        for (i, dx) in [(0, 20.0), (1, 30.0), (3, -25.0), (5, 40.0), (2, -50.0), (1, -25.0)] {
-            apply_drag(&mut w, i, dx);
-            check(&w, 1000.0);
-        }
-        let mut w = default_widths(860.0);
-        fit_column_widths(&mut w, 1200.0);
-        check(&w, 1200.0);
-        let x = compute_col_x(100.0, &w);
-        assert!(x[0] == 100.0);
-        for i in 0..6 {
-            assert!((x[i + 1] - (x[i] + w[i])).abs() < 0.001);
-        }
-        let (before0, before1, before2) = (w[0], w[1], w[2]);
-        let before_rest = [w[3], w[4], w[5], w[6]];
-        apply_drag(&mut w, 1, -40.0);
-        let freed = (before0 - w[0]) + (before1 - w[1]);
-        assert_eq!([w[3], w[4], w[5], w[6]], before_rest);
-        assert!((w[2] - before2 - freed).abs() < 0.01);
-        assert_eq!(truncate_name("abc", 260.0).as_ref(), "abc");
-    }
-    #[test]
-    fn drag_separator_1_left_gives_to_immediate_neighbor() {
-        let mut w = default_widths(1000.0);
-        fit_column_widths(&mut w, 1000.0);
-        let before = w;
-        apply_drag(&mut w, 1, -40.0);
-        let freed = (before[0] - w[0]) + (before[1] - w[1]);
-        assert!((w[2] - before[2] - freed).abs() < 0.01);
-        assert_eq!([w[3], w[4], w[5], w[6]], [before[3], before[4], before[5], before[6]]);
-    }
-    #[test]
-    fn width_clamp_and_narrow_truncate() {
-        assert_width_clamp_and_narrow_truncate();
-    }
-}
+#[path = "table_cols_tests.rs"]
+mod tests;

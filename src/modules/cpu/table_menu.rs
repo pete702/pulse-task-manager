@@ -2,6 +2,7 @@
 use crate::modules::cpu::kill_modal::is_protected_pid;
 use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
 use crate::modules::cpu::table_menu_actions::{spawn_affinity, spawn_eco, spawn_open, spawn_trim};
+use crate::modules::cpu::table_menu_snapshot::snapshot_for;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::platform::hybrid_cores::AffinityMode;
 use crate::platform::qos::is_system_process;
@@ -90,6 +91,7 @@ pub fn arm_context_menu_kill(
     state.selected_pid = Some(item.pid);
     state.selected_start_time = Some(item.start_time);
     state.selected_name = Some(item.name.to_string());
+    state.selected_exe_path = exe_opt(item);
     let targets = resolve_group_targets(item, group_clones, raw);
     state.confirm_kill = Some((item.pid, targets, Instant::now()));
     let m = format!("Confirm Kill for {} (PID {}) in bottom bar (3s)", item.name, item.pid);
@@ -107,9 +109,9 @@ pub fn show_row_menu(
     let h = format!("{}\nPID {}", item.name, item.pid);
     ui.label(egui::RichText::new(h).monospace().size(11.0).color(colors::TEXT_PRIMARY));
     ui.separator();
-    let tg = |s: &CpuTableState| resolve_group_targets(item, s.group_clones, raw);
+    let menu = snapshot_for(ui, item, raw, state.group_clones);
     if ui.button("Trim Working Set (Free RAM)").clicked() {
-        spawn_trim(state, tg(state), item.name.to_string());
+        spawn_trim(state, menu.targets.clone(), item.name.to_string());
         ui.close_menu();
     }
     let (lab, eco_hover) = if item.eco_mixed {
@@ -134,11 +136,11 @@ pub fn show_row_menu(
     let eco_resp = ui.add_enabled(!item.eco_mixed, egui::Button::new(lab));
     if eco_resp.on_hover_text(eco_hover).clicked() {
         let enable = item.eco_qos != Some(true);
-        spawn_eco(state, tg(state), item.name.to_string(), enable);
+        spawn_eco(state, menu.targets.clone(), item.name.to_string(), enable);
         ui.close_menu();
     }
     if ui.button("Open File Location").clicked() {
-        spawn_open(state, tg(state));
+        spawn_open(state, menu.targets.clone());
         ui.close_menu();
     }
     let path_opt = exe_opt(item);
@@ -146,14 +148,8 @@ pub fn show_row_menu(
     let self_pid = std::process::id();
     let blocked =
         crate::platform::suspend::is_suspend_blocklisted(&item.name, path, item.pid, self_pid);
-    let targets = tg(state);
-    let flags: Vec<bool> = targets
-        .iter()
-        .map(|t| {
-            crate::platform::suspend::is_process_suspended(t.pid, t.creation_time.unwrap_or(0))
-        })
-        .collect();
-    let suspended = crate::modules::cpu::table_menu_proc::merged_suspended(&flags);
+    let targets = menu.targets.clone();
+    let suspended = menu.suspended;
     let label = match suspended {
         Some(true) => "Resume Process",
         Some(false) => "Suspend Process",
@@ -192,8 +188,7 @@ pub fn show_row_menu(
             let button = egui::Button::new(egui::RichText::new(label).monospace().size(11.0));
             let response = ui.add_enabled(!blocked, button).on_hover_text(tip);
             if response.clicked() {
-                let targets = resolve_group_targets(item, state.group_clones, raw);
-                spawn_affinity(state, targets, p_mask, e_mask, mode);
+                spawn_affinity(state, menu.targets.clone(), p_mask, e_mask, mode);
                 ui.close_menu();
             }
         }

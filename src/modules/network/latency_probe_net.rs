@@ -21,7 +21,7 @@ pub(crate) fn reset_probe_shutdown() {
     PROBE_SHUTDOWN.store(false, Ordering::Release);
 }
 
-fn probe_shutdown_requested() -> bool {
+pub(crate) fn probe_shutdown_requested() -> bool {
     PROBE_SHUTDOWN.load(Ordering::Acquire)
 }
 

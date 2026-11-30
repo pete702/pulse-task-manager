@@ -97,3 +97,16 @@ fn probe_helpers_basic() {
     assert!(!resolve_probe_targets().is_empty());
     assert!(!is_probe_watchdog_expired());
 }
+
+#[test]
+fn shutdown_flag_survives_a_full_command_queue() {
+    let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    reset_probe_shutdown();
+    let (tx, _rx) = mpsc::sync_channel::<Cmd>(1);
+    tx.try_send(Cmd::Probe(1)).expect("prime the only slot");
+    assert!(tx.try_send(Cmd::Shutdown).is_err(), "the bounded queue is full");
+    request_probe_shutdown();
+    assert!(probe_shutdown_requested(), "the atomic flag still retires the worker");
+    reset_probe_shutdown();
+    assert!(!probe_shutdown_requested());
+}

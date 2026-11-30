@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.20]
+- **gpu**: hybrid laptops report the discrete VRAM, stale PDH shows `STALE`/`--` instead of frozen numbers, fallback counters no longer fake `Paged (est)`, AI tags scan the whole command line, and the consumer table indexes telemetry once per frame.
+- **storage/network**: the sidebar sparkline and the tab chart keep separate caches, so both stop rebuilding every frame; long pauses no longer draw a flat stale line across the cutoff.
+- **cpu**: the row menu snapshots its clone group and suspended state, clone selection follows the executable path, dragging a column keeps the last valid pointer position, and core tooltips are built only on hover.
+- **network**: probe shutdown uses an atomic flag, so a full command queue can no longer leave the worker running.
 ## [0.6.19]
 - **platform/ui**: `ERROR_NO_MORE_ITEMS` no longer marks Autostart partial, second launch restores a minimized window, Mini-HUD keeps the maximized state, `X` closes when the tray icon is missing, no ghost tray icon after Exit, and a repeat EcoQoS enable keeps the saved class.
 - **memory**: spike events survive when nothing grows, and history cutoff anchors no longer bridge pauses.

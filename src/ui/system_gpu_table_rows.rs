@@ -53,26 +53,26 @@ pub(crate) fn build_rows(
     snap: &GpuTelemetrySnapshot,
     ad: &[DxgiGpuAdapter],
 ) -> Vec<GpuRow> {
+    // One process lookup per PID; GPU telemetry is grouped by PID so each row is
+    // touched once and AI tags are only resolved for real GPU consumers.
+    let by_pid: std::collections::HashMap<u32, &RawProcessCpuRow> =
+        ps.iter().map(|p| (p.pid, p)).collect();
     let mut map: std::collections::HashMap<u32, GpuRow> = std::collections::HashMap::new();
-    for p in ps {
-        let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
-            .unwrap_or_default();
-        for t in snap.processes.values().filter(|t| t.pid == p.pid) {
-            let e = map.entry(p.pid).or_insert_with(|| GpuRow {
-                pid: p.pid,
-                name: p.name.to_string(),
-                flag: flag.clone(),
-                ..GpuRow::default()
-            });
-            e.local = add_valid(e.local, t.local_valid, t.local_bytes);
-            e.shared = add_valid(e.shared, t.non_local_valid, t.non_local_bytes);
-            e.paged = add_valid(e.paged, t.paged_valid, t.paged_est_bytes);
-            e.discrete |= discrete_for_luid(t.luid, ad);
-            e.gpu = match (e.gpu, t.gpu_pct) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
-        }
+    for t in snap.processes.values() {
+        let Some(p) = by_pid.get(&t.pid) else { continue };
+        let e = map.entry(t.pid).or_insert_with(|| {
+            let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
+                .unwrap_or_default();
+            GpuRow { pid: p.pid, name: p.name.to_string(), flag, ..GpuRow::default() }
+        });
+        e.local = add_valid(e.local, t.local_valid, t.local_bytes);
+        e.shared = add_valid(e.shared, t.non_local_valid, t.non_local_bytes);
+        e.paged = add_valid(e.paged, t.paged_valid, t.paged_est_bytes);
+        e.discrete |= discrete_for_luid(t.luid, ad);
+        e.gpu = match (e.gpu, t.gpu_pct) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
     }
     map.into_values().collect()
 }
@@ -201,5 +201,27 @@ mod tests {
         let rows = build_rows(&[proc], &snap, &[]);
         assert_eq!(rows.len(), 1, "one row per process");
         assert_eq!(rows[0].local, Some(15));
+    }
+
+    #[test]
+    fn ai_tag_only_for_gpu_consumers_and_missing_process_is_ignored() {
+        let proc = RawProcessCpuRow {
+            pid: 8,
+            name: "python.exe".into(),
+            command_line: Some("python infer.py --model qwen.gguf".into()),
+            ..Default::default()
+        };
+        let mut snap = GpuTelemetrySnapshot::default();
+        snap.processes.insert(
+            (8, 0),
+            ProcessGpuTelemetry { pid: 8, local_valid: true, local_bytes: 4, ..Default::default() },
+        );
+        snap.processes.insert(
+            (9, 0),
+            ProcessGpuTelemetry { pid: 9, local_valid: true, local_bytes: 9, ..Default::default() },
+        );
+        let rows = build_rows(&[proc], &snap, &[]);
+        assert_eq!(rows.len(), 1, "telemetry without a process row is dropped");
+        assert_eq!(rows[0].flag, "[ AI: qwen.gguf ]");
     }
 }

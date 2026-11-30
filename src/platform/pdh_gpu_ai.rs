@@ -7,7 +7,7 @@ pub fn hf_model_repo(cmdline: &str) -> Option<String> {
         let rest = &word[at + 8..];
         let end = rest.find(['\\', '/', '"', '\'']).unwrap_or(rest.len());
         let mut it = rest[..end].split("--");
-        let (org, repo) = (it.next()?, it.next()?);
+        let (Some(org), Some(repo)) = (it.next(), it.next()) else { continue };
         if org.is_empty() || repo.is_empty() {
             continue;
         }
@@ -47,4 +47,22 @@ fn extract_model_token(cmd: &str) -> Option<String> {
                 || t.to_ascii_lowercase().ends_with(".safetensors")
         })
         .map(|t| t.rsplit(['/', '\\']).next().unwrap_or(t).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_hf_token_does_not_abort_the_scan() {
+        let cmd = "python models--broken C:\\cache\\models--meta-llama--Llama-3.1-8B\\snapshots";
+        assert_eq!(hf_model_repo(cmd), Some("meta-llama/Llama-3.1-8B".to_string()));
+        assert_eq!(hf_model_repo("models-- x"), None, "no second segment anywhere");
+    }
+
+    #[test]
+    fn empty_org_or_repo_token_is_skipped() {
+        let cmd = "run models----repo then models--org--repo";
+        assert_eq!(hf_model_repo(cmd), Some("org/repo".to_string()));
+    }
 }

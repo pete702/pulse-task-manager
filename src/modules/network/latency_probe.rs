@@ -1,4 +1,6 @@
 pub(crate) use super::latency_probe_net::*;
+#[path = "latency_probe_worker.rs"]
+mod worker;
 use std::{
     collections::VecDeque,
     sync::{
@@ -147,28 +149,7 @@ pub(crate) fn ensure_worker() -> Option<mpsc::SyncSender<Cmd>> {
     let (tx, rx) = mpsc::sync_channel::<Cmd>(1);
     let tx2 = tx.clone();
     reset_probe_shutdown();
-    let handle = std::thread::spawn(move || {
-        while let Ok(cmd) = rx.recv() {
-            match cmd {
-                Cmd::Probe(gen) => {
-                    if !generation_is_current(gen, probe_generation()) {
-                        continue;
-                    }
-                    let _guard = InFlightGuard;
-                    let rtt = super::latency_probe_net::tcp_rtt_ms();
-                    if generation_is_current(gen, probe_generation()) && probe_enabled() {
-                        record_sample(rtt);
-                    }
-                }
-                Cmd::Flush => crate::modules::network::latency_probe_handle::run_flush(),
-                Cmd::Shutdown => break,
-            }
-            // A flush that found a busy queue runs right after the current probe.
-            if take_pending_flush() {
-                crate::modules::network::latency_probe_handle::run_flush();
-            }
-        }
-    });
+    let handle = worker::spawn(rx);
     *guard = Some((tx2.clone(), Some(handle)));
     Some(tx2)
 }

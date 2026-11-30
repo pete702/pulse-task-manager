@@ -225,6 +225,13 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
         r.total_committed_bytes += v;
         r.committed_valid = true;
     });
+    // Freeze the paged estimate on primary counters: fallback Dedicated/Shared
+    // values are display-only and must never validate a substituted estimate.
+    for row in processes.values_mut() {
+        row.paged_est_bytes =
+            paged_estimate(row.total_committed_bytes, row.local_bytes, row.non_local_bytes);
+        row.paged_valid = row.committed_valid && row.local_valid && row.non_local_valid;
+    }
     let dedicated = pid_amounts(rows.proc_dedicated);
     let shared = pid_amounts(rows.proc_shared);
     for (key, v) in dedicated {
@@ -260,9 +267,6 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
     for ((pid, luid), row) in processes.iter_mut() {
         row.pid = *pid;
         row.luid = (*luid != 0).then_some(*luid);
-        row.paged_est_bytes =
-            paged_estimate(row.total_committed_bytes, row.local_bytes, row.non_local_bytes);
-        row.paged_valid = row.committed_valid && row.local_valid && row.non_local_valid;
     }
     GpuTelemetrySnapshot { adapters, processes, engine_pct_by_luid, epoch, stale: false }
 }

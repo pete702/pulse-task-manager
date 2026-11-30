@@ -6,10 +6,12 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::core::downsampling::lttb_downsample;
-use crate::core::ring_history::{is_newer, window_bounds, HISTORY_CAPACITY};
+use crate::core::ring_history::{contiguous_before, is_newer, window_bounds, HISTORY_CAPACITY};
 
 type SeriesCache = (Option<u32>, u64, usize, Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>);
+type SeriesPair = (Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>);
 type DiskSample = (f64, f32, f32);
+const GAP_SECS: f64 = 4.5;
 
 fn san_f32(v: f32) -> f32 {
     if v.is_finite() {
@@ -34,7 +36,7 @@ pub struct StorageHistory {
     per_disk: HashMap<u32, VecDeque<DiskSample>>,
     per_disk_order: VecDeque<u32>,
     revision: u64,
-    cached: Option<SeriesCache>,
+    cached: [Option<SeriesCache>; 2],
 }
 
 impl StorageHistory {
@@ -64,7 +66,7 @@ impl StorageHistory {
         }
         self.samples.push_back((timestamp, read, write));
         self.revision = self.revision.wrapping_add(1);
-        self.cached = None;
+        self.cached = [None, None];
     }
     pub fn push_disk(&mut self, disk: u32, timestamp: f64, read_mb_s: f32, write_mb_s: f32) {
         if !timestamp.is_finite() || timestamp < 0.0 {
@@ -90,7 +92,7 @@ impl StorageHistory {
         }
         entry.push_back((timestamp, read, write));
         self.revision = self.revision.wrapping_add(1);
-        self.cached = None;
+        self.cached = [None, None];
     }
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
@@ -100,21 +102,36 @@ impl StorageHistory {
     ) -> (Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>) {
         self.series_points_scoped(None, window_secs)
     }
+    /// Two slots keep the sidebar sparkline (60 s) and the tab chart (300/900 s)
+    /// from invalidating each other on every frame.
+    fn cached_hit(&self, disk: Option<u32>, window_secs: usize) -> Option<SeriesPair> {
+        self.cached.iter().flatten().find_map(|(d, rev, win, r, w)| {
+            (*rev == self.revision && *win == window_secs && *d == disk)
+                .then(|| (Arc::clone(r), Arc::clone(w)))
+        })
+    }
+    fn cache_store(&mut self, entry: SeriesCache) {
+        self.cached[1] = self.cached[0].take();
+        self.cached[0] = Some(entry);
+    }
     #[allow(clippy::type_complexity)]
     pub fn series_points_scoped(
         &mut self,
         disk: Option<u32>,
         window_secs: usize,
     ) -> (Arc<Vec<[f64; 2]>>, Arc<Vec<[f64; 2]>>) {
-        if let Some((d, rev, win, r, w)) = self.cached.clone() {
-            if rev == self.revision && win == window_secs && d == disk {
-                return (r, w);
-            }
+        if let Some(hit) = self.cached_hit(disk, window_secs) {
+            return hit;
         }
         let (read, write) = self.build_series_scoped(disk, window_secs);
         let out = (Arc::new(read), Arc::new(write));
-        self.cached =
-            Some((disk, self.revision, window_secs, Arc::clone(&out.0), Arc::clone(&out.1)));
+        self.cache_store((
+            disk,
+            self.revision,
+            window_secs,
+            Arc::clone(&out.0),
+            Arc::clone(&out.1),
+        ));
         out
     }
     #[cfg(test)]
@@ -162,7 +179,11 @@ impl StorageHistory {
             push_gap_anchored(&mut read, x, san_f32(s.1) as f64);
             push_gap_anchored(&mut write, x, san_f32(s.2) as f64);
         }
-        if start_idx > 0 && !read.is_empty() && read[0][0] > -window_min {
+        let bridged = start_idx > 0
+            && !read.is_empty()
+            && read[0][0] > -window_min
+            && contiguous_before(&timestamps, start_idx, GAP_SECS);
+        if bridged {
             let prev = samples[start_idx - 1];
             read.insert(0, [-window_min, san_f32(prev.1) as f64]);
             write.insert(0, [-window_min, san_f32(prev.2) as f64]);
@@ -177,93 +198,5 @@ impl StorageHistory {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn history_push_and_window() {
-        let mut h = StorageHistory::new();
-        assert!(h.is_empty());
-        for i in 0..5u32 {
-            h.push(i as f64, i as f32, (i * 10) as f32);
-        }
-        assert_eq!(h.len(), 5);
-        let (r, w) = h.series_points(60);
-        assert_eq!(r.len(), 5);
-        assert_eq!(w.len(), 5);
-        assert_eq!(r[0][1], 0.0);
-        assert_eq!(r[4][1], 4.0);
-        assert_eq!(r[4][0], 0.0);
-        assert!(r[0][0] < r[4][0]);
-        let (r2, _) = h.series_points(2);
-        assert_eq!(r2.len(), 3);
-        assert_eq!(r2[0][1], 2.0);
-        let (re, _) = StorageHistory::new().series_points(60);
-        assert!(re.is_empty());
-        let (r3, _) = h.series_points(60);
-        assert_eq!(r3.len(), 5);
-        assert_eq!(r3[0][1], 0.0);
-    }
-    #[test]
-    fn history_evicts_oldest_past_capacity() {
-        let mut h = StorageHistory::new();
-        for i in 0..1925u32 {
-            h.push(i as f64, i as f32, 1.0);
-        }
-        assert_eq!(h.len(), 1920);
-        let (r, _) = h.series_points(2000);
-        assert_eq!(r.len(), 920);
-        assert_eq!(r.last().unwrap()[1], 1924.0);
-    }
-    #[test]
-    fn per_disk_series_is_separate() {
-        let mut h = StorageHistory::new();
-        for i in 0..5u32 {
-            h.push(i as f64, 10.0, 5.0);
-            h.push_disk(0, i as f64, i as f32, (i * 2) as f32);
-            h.push_disk(1, i as f64, 100.0, 0.0);
-        }
-        let (r, w) = h.series_points_scoped(Some(0), 60);
-        assert_eq!(r.len(), 5);
-        assert_eq!(r[4][1], 4.0);
-        assert_eq!(w[4][1], 8.0);
-        let (r1, _) = h.series_points_scoped(Some(1), 60);
-        assert_eq!(r1[4][1], 100.0);
-        let (all, _) = h.series_points_scoped(None, 60);
-        assert_eq!(all[4][1], 10.0);
-        let (missing, _) = h.series_points_scoped(Some(7), 60);
-        assert!(missing.is_empty());
-    }
-    #[test]
-    fn gap_anchor_inserts_zero_points() {
-        let mut h = StorageHistory::new();
-        h.push(0.0, 5.0, 1.0);
-        h.push(10.0, 7.0, 2.0);
-        let (r, w) = h.series_points(60);
-        assert_eq!(r.len(), 4);
-        assert_eq!(w.len(), 4);
-        assert_eq!(r[1][1], 0.0);
-        assert_eq!(r[2][1], 0.0);
-        assert_eq!(w[1][1], 0.0);
-        assert_eq!(w[2][1], 0.0);
-    }
-    #[test]
-    fn window_scoped_peak_uses_max_not_sum() {
-        let mut h = StorageHistory::new();
-        for i in 0..10u32 {
-            h.push(i as f64, 300.0, 300.0);
-        }
-        assert_eq!(h.window_peak_scoped(None, 60), 300.0);
-        assert_eq!(h.window_peak_scoped(None, 300), 300.0);
-        assert_eq!(h.window_peak_scoped(None, 900), 300.0);
-        h.push(100.0, 500.0, 100.0);
-        assert_eq!(h.window_peak_scoped(None, 5), 500.0);
-        assert_eq!(h.window_peak_scoped(None, 60), 500.0);
-    }
-    #[test]
-    fn per_disk_cap_evicts_earliest() {
-        let mut h = StorageHistory::new();
-        (0..33u32).for_each(|i| h.push_disk(i, i as f64, 1.0, 1.0));
-        assert!(h.per_disk.len() == 32 && !h.per_disk.contains_key(&0));
-        assert!(h.per_disk.contains_key(&1) && h.per_disk.contains_key(&32));
-    }
-}
+#[path = "history_tests.rs"]
+mod tests;

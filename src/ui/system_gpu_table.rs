@@ -15,6 +15,8 @@ use colors::ACCENT_CYAN;
 use eframe::egui;
 use std::sync::{Mutex, OnceLock};
 
+const MAX_GPU_ROWS: usize = 400;
+
 struct TableUi {
     sort: GpuSortCol,
     asc: bool,
@@ -105,10 +107,22 @@ pub fn render_gpu_table(
     };
     let mut rows = filter_rows(build_rows(processes, snap, adapters), active_only, &search);
     sort_rows(&mut rows, sort, asc);
+    let total_rows = rows.len();
+    rows.truncate(MAX_GPU_ROWS);
     let mut pending_sort: Option<GpuSortCol> = None;
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("PROCESS GPU & VRAM CONSUMERS").size(12.0));
+            if total_rows > rows.len() {
+                ui.label(
+                    egui::RichText::new(format!("top {} of {total_rows}", rows.len()))
+                        .font(egui::FontId::monospace(10.0))
+                        .color(colors::TEXT_SECONDARY),
+                )
+                .on_hover_text(
+                    "Rendering is capped for responsiveness; narrow the search to see more",
+                );
+            }
             if snap.stale {
                 ui.label(
                     egui::RichText::new("PDH STALE")

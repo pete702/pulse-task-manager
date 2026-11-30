@@ -73,6 +73,7 @@ pub fn render_virtualized_table(
     let max_ram =
         rows.iter().map(|r| r.ram_bytes).max().unwrap_or(512 * 1024 * 1024).max(512 * 1024 * 1024)
             as f32;
+    let mut menu_open = false;
     egui::ScrollArea::vertical().max_height(scroll_h).auto_shrink([false, false]).show_rows(
         ui,
         row_h,
@@ -88,6 +89,8 @@ pub fn render_virtualized_table(
                     state.selected_pid = Some(item.pid);
                     state.selected_start_time = Some(item.start_time);
                     state.selected_name = Some(item.name.to_string());
+                    state.selected_exe_path =
+                        (!item.exe_path.is_empty()).then(|| item.exe_path.to_string());
                 }
                 let top = rr.top();
                 let bot = rr.bottom();
@@ -211,6 +214,8 @@ pub fn render_virtualized_table(
                 };
                 txt(ui, c6, &item.disk_io_text, ic);
                 let hov = resp.hovered();
+                // A right-click opens the menu later in this frame, so count it as open.
+                menu_open |= resp.secondary_clicked() || resp.context_menu_opened();
                 let resp = if hov { resp.on_hover_text(hover_text(item, raw_rows)) } else { resp };
                 resp.on_hover_cursor(egui::CursorIcon::Default).context_menu(|ui| {
                     show_row_menu(ui, item, raw_rows, state);
@@ -218,6 +223,9 @@ pub fn render_virtualized_table(
             }
         },
     );
+    if !menu_open {
+        crate::modules::cpu::table_menu_snapshot::clear_menu_snapshot(ui.ctx());
+    }
     if ui.ctx().input(|i| i.key_pressed(egui::Key::C) && i.modifiers.ctrl)
         && !ui.ctx().wants_keyboard_input()
     {

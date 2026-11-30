@@ -39,6 +39,7 @@ pub(crate) fn select_pid(state: &mut CpuTableState, pid: u32, message: String) {
     state.selected_pid = Some(pid);
     state.selected_start_time = None;
     state.selected_name = None;
+    state.selected_exe_path = None;
     state.mark_dirty();
     state.last_action_msg = Some((message, Instant::now()));
 }

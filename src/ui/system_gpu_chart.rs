@@ -75,14 +75,34 @@ pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(u64, u64
     snap.adapters.get(&luid).map(|t| (t.dedicated_used_bytes, t.shared_used_bytes))
 }
 
+/// Adapter that owns the real VRAM budget: the largest dedicated limit on hybrids.
+pub fn vram_adapter(adapters: &[DxgiGpuAdapter]) -> Option<&DxgiGpuAdapter> {
+    adapters.iter().filter(|a| a.dedicated_limit_bytes > 0).max_by_key(|a| a.dedicated_limit_bytes)
+}
+
 /// Dedicated VRAM percentage for the active adapter; `--` when its telemetry is missing.
 pub fn vram_usage_percent(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -> Option<f32> {
-    let a = adapters.first()?;
+    let a = vram_adapter(adapters)?;
     let (used, _) = adapter_usage(snap, a.luid)?;
-    if a.dedicated_limit_bytes == 0 {
-        return None;
-    }
     Some((used as f64 / a.dedicated_limit_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
+}
+
+/// Header labels: stale PDH numbers are never presented as live values.
+fn header_texts(
+    stale: bool,
+    vram: Option<f32>,
+    engine: Option<f32>,
+    has_vram: bool,
+) -> (String, String) {
+    if stale {
+        return ("VRAM --".to_owned(), "GPU Engine --".to_owned());
+    }
+    let v = match vram {
+        Some(v) if has_vram => format!("VRAM {v:.1}%"),
+        _ => "VRAM --".to_owned(),
+    };
+    let g = engine.map_or_else(|| "GPU Engine --".to_owned(), |g| format!("GPU Engine {g:.1}%"));
+    (v, g)
 }
 
 fn sample_key(uptime_secs: u64, snapshot_id: u64) -> (u64, u64) {
@@ -132,7 +152,7 @@ pub fn render_gpu_chart(
     snap: &GpuTelemetrySnapshot,
     uptime_secs: u64,
 ) {
-    let has_vram = adapters.iter().any(|a| a.dedicated_limit_bytes > 0);
+    let has_vram = vram_adapter(adapters).is_some();
     let vram_now = vram_usage_percent(snap, adapters);
     let gpu_now = total_gpu_pct(snap, adapters);
     let rows: Vec<(f64, Option<f32>, Option<f32>)> = {
@@ -166,17 +186,19 @@ pub fn render_gpu_chart(
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let v = match vram_now {
-                    Some(v) if has_vram => format!("VRAM {v:.1}%"),
-                    _ => "VRAM --".to_owned(),
-                };
-                let g = gpu_now
-                    .map_or_else(|| "GPU Engine --".to_owned(), |g| format!("GPU Engine {g:.1}%"));
+                let (v, g) = header_texts(snap.stale, vram_now, gpu_now, has_vram);
+                let suffix = if snap.stale { " | STALE" } else { "" };
+                let color = if snap.stale { colors::ACCENT_AMBER } else { colors::TEXT_SECONDARY };
                 ui.label(
-                    egui::RichText::new(format!("{v} | {g}"))
+                    egui::RichText::new(format!("{v} | {g}{suffix}"))
                         .font(egui::FontId::monospace(10.0))
-                        .color(colors::TEXT_SECONDARY),
-                );
+                        .color(color),
+                )
+                .on_hover_text(if snap.stale {
+                    "PDH collection failed; frozen values are hidden as --"
+                } else {
+                    "Live VRAM and GPU engine utilization"
+                });
             });
         });
         ui.add_space(4.0);
@@ -193,58 +215,5 @@ pub fn render_gpu_chart(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_window_is_one_minute() {
-        assert_eq!(ChartWindow::default(), ChartWindow::OneMin);
-        assert_eq!(WINDOWS[0], ChartWindow::OneMin);
-    }
-
-    #[test]
-    fn sample_key_dedups_repeated_epoch_but_keeps_progressing() {
-        let key = sample_key(10, 7);
-        assert_eq!(key, sample_key(10, 7));
-        assert_ne!(key, sample_key(10, 8));
-        assert_ne!(key, sample_key(11, 7));
-    }
-
-    #[test]
-    fn total_gpu_pct_is_none_without_engine_rows() {
-        assert_eq!(total_gpu_pct(&GpuTelemetrySnapshot::default(), &[]), None);
-    }
-
-    #[test]
-    fn vram_percent_is_none_without_the_active_luid_totals() {
-        use crate::platform::pdh_gpu_counters::AdapterMemoryTotals;
-        let cap = crate::platform::dxgi_gpu::DxgiGpuAdapter {
-            name: "Test GPU".into(),
-            luid: 7,
-            vendor_id: 0x10DE,
-            device_id: 0x2882,
-            adapter_kind: "Discrete VRAM",
-            integrated: false,
-            dedicated_limit_bytes: 1000,
-            shared_limit_bytes: 500,
-            dedicated_budget_bytes: 1000,
-        };
-        let mut snap = GpuTelemetrySnapshot::default();
-        assert_eq!(
-            vram_usage_percent(&snap, std::slice::from_ref(&cap)),
-            None,
-            "missing totals are --"
-        );
-        snap.adapters.insert(
-            7,
-            AdapterMemoryTotals { luid: 7, dedicated_used_bytes: 0, ..Default::default() },
-        );
-        assert_eq!(vram_usage_percent(&snap, &[cap]), Some(0.0), "a real zero still renders 0%");
-    }
-
-    #[test]
-    fn chart_capacity_covers_the_fifteen_minute_window() {
-        let need = ChartWindow::FifteenMin.seconds() as usize;
-        assert!(CAP >= need, "CAP {CAP} must hold every second of the 15m window");
-    }
-}
+#[path = "system_gpu_chart_tests.rs"]
+mod tests;
