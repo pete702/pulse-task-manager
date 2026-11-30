@@ -56,6 +56,11 @@ fn kept_size(max: bool, new: Option<egui::Vec2>, old: Option<egui::Vec2>) -> Opt
     }
 }
 
+/// Only a completed exit (follow-ups finished, main view active again) may clear the flag.
+pub(crate) fn may_clear_max(followup: u8, active: bool) -> bool {
+    followup == 0 && !active
+}
+
 fn restore_commands(ctx: &egui::Context, g: &Geometry) {
     ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
     ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
@@ -107,7 +112,8 @@ pub fn sync_viewport(ctx: &egui::Context, active: bool) {
             restore_commands(ctx, &g);
         }
         g.followup -= 1;
-        if g.followup == 0 {
+        // Entering the HUD must not consume the maximized flag: keep it until the main view returns.
+        if may_clear_max(g.followup, active) {
             g.was_maximized = false;
         }
     }
@@ -186,9 +192,12 @@ impl PulseApp {
             return;
         }
         if cur == self.last_saved {
-            persist::clear_staged_state();
-            self.dirty_state_snapshot = None;
-            self.dirty_since = None;
+            // A revert while a newer write is still in flight must queue A so it lands last.
+            if persist::write_settled() || persist::save_if_due(&cur) {
+                persist::clear_staged_state();
+                self.dirty_state_snapshot = None;
+                self.dirty_since = None;
+            }
             return;
         }
         if self.dirty_state_snapshot.as_ref() != Some(&cur) {
@@ -227,52 +236,5 @@ pub(crate) fn should_apply_pending(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn persist_guard_rejects_hud_and_strip_dimensions() {
-        assert_eq!(MINI_HUD_HEIGHT, 124.0);
-        assert!(!should_persist_window_size(true, 1180.0, 760.0));
-        assert!(!should_persist_window_size(false, MINI_HUD_WIDTH, 124.0));
-        assert!(!should_persist_window_size(false, MINI_HUD_WIDTH, 104.0));
-        assert!(!should_persist_window_size(false, 332.0, 121.0));
-        assert!(should_persist_window_size(false, 1180.0, 760.0));
-        assert!(!should_persist_window_size(false, f32::NAN, 760.0));
-        assert!(!Geometry::default().was_maximized);
-    }
-
-    #[test]
-    fn maximized_entry_keeps_saved_normal_size() {
-        let saved = egui::vec2(1000.0, 640.0);
-        assert_eq!(kept_size(true, Some(egui::vec2(1920.0, 1080.0)), Some(saved)), Some(saved));
-        assert_eq!(
-            kept_size(false, Some(egui::vec2(11.0, 7.0)), Some(saved)),
-            Some(egui::vec2(11.0, 7.0))
-        );
-        assert_eq!(kept_size(false, None, Some(saved)), Some(saved));
-    }
-
-    #[test]
-    fn restored_normal_size_falls_back_when_missing_or_invalid() {
-        assert_eq!(
-            restored_normal_size(Some(egui::vec2(1000.0, 640.0))),
-            egui::vec2(1000.0, 640.0)
-        );
-        assert_eq!(restored_normal_size(None), egui::vec2(DEFAULT_WIDTH, DEFAULT_HEIGHT));
-        assert_eq!(
-            restored_normal_size(Some(egui::vec2(f32::NAN, 10.0))),
-            egui::vec2(DEFAULT_WIDTH, DEFAULT_HEIGHT)
-        );
-    }
-
-    #[test]
-    fn pending_snapshot_requires_newer_id_and_uptime() {
-        assert!(should_apply_pending(10, Some(2), None, None));
-        assert!(should_apply_pending(10, Some(3), Some(9), Some(2)));
-        assert!(!should_apply_pending(8, Some(3), Some(9), Some(2)));
-        assert!(!should_apply_pending(10, Some(2), Some(9), Some(2)));
-        assert!(!should_apply_pending(10, Some(1), Some(9), Some(2)));
-        assert!(!should_apply_pending(10, Some(3), Some(9), None));
-    }
-}
+#[path = "app_persist_tests.rs"]
+mod tests;

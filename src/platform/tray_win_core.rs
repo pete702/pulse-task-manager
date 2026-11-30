@@ -154,11 +154,20 @@ pub(super) fn show_tray_menu(hwnd: isize) {
     }
 }
 
+/// An icon that Exit already removed must never be re-added by a tooltip refresh.
+pub(super) fn may_readd(removed: bool) -> bool {
+    !removed
+}
+
 /// Keeps the icon alive across Explorer restarts and recomputes the failure badge.
 #[allow(unsafe_code)]
 pub fn update_tray_tooltip(text: &str) {
     let hwnd = TRAY_HWND.load(Ordering::SeqCst);
     if hwnd == 0 {
+        return;
+    }
+    // Exit already deleted the icon: never MODIFY/NIM_ADD a ghost back onto the shell.
+    if !may_readd(TRAY_ICON_REMOVED.load(Ordering::SeqCst)) {
         return;
     }
     let nid = full_nid(hwnd, text);
@@ -222,6 +231,10 @@ impl Drop for TrayGuard {
                 let _ = h.join();
             }
         }
+        // The host window is gone: later tooltip updates must not touch a dead HWND.
+        if TRAY_HWND.load(Ordering::SeqCst) == hwnd {
+            TRAY_HWND.store(0, Ordering::SeqCst);
+        }
     }
 }
 
@@ -257,5 +270,11 @@ mod tests {
     fn tray_icon_uses_the_pulse_callback_message() {
         assert_eq!(WM_TRAY, 0x400 + 200);
         assert_eq!(encode_tray_tip("PULSE")[0], b'P' as u16);
+    }
+
+    #[test]
+    fn removed_icon_is_never_re_added() {
+        assert!(!may_readd(true), "Exit already deleted the icon");
+        assert!(may_readd(false), "a live icon may be re-added after an Explorer restart");
     }
 }

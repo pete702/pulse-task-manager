@@ -15,6 +15,7 @@ extern "system" {
     fn ShowWindow(hwnd: isize, ncmdshow: i32) -> i32;
     fn SetForegroundWindow(hwnd: isize) -> i32;
     fn IsWindowVisible(hwnd: isize) -> i32;
+    fn IsIconic(hwnd: isize) -> i32;
     fn GetClassNameW(hwnd: isize, lpclass: *mut u16, nmax: i32) -> i32;
     fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
 }
@@ -56,6 +57,12 @@ pub(crate) fn acquire() -> AcquireOutcome {
     } else {
         AcquireOutcome::AlreadyRunning
     }
+}
+
+/// A minimized window still reports `IsWindowVisible`, so it always needs `SW_RESTORE`.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn needs_restore(woke_tray: bool, visible: bool, iconic: bool) -> bool {
+    !woke_tray || !visible || iconic
 }
 
 #[allow(unsafe_code)]
@@ -137,10 +144,11 @@ fn wake_existing_pulse_window() -> bool {
         }
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE;
         let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+        let iconic = unsafe { IsIconic(hwnd) } != 0;
         let woke_tray = wake_tray_host(&hwnds, pid, current_pid);
         unsafe {
             AllowSetForegroundWindow(pid);
-            if !woke_tray || !visible {
+            if needs_restore(woke_tray, visible, iconic) {
                 ShowWindow(hwnd, SW_RESTORE);
             }
             SetForegroundWindow(hwnd);
@@ -148,4 +156,22 @@ fn wake_existing_pulse_window() -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{needs_restore, WM_APP_PULSE_WAKE};
+
+    #[test]
+    fn minimized_window_always_needs_restore() {
+        assert!(needs_restore(true, true, true), "iconic window must be restored");
+        assert!(needs_restore(false, true, false), "unwoken host must be restored");
+        assert!(needs_restore(true, false, false), "hidden window must be restored");
+        assert!(!needs_restore(true, true, false), "a normal visible window is already fine");
+    }
+
+    #[test]
+    fn wake_message_matches_the_tray_host_contract() {
+        assert_eq!(WM_APP_PULSE_WAKE, 0x0400 + 202);
+    }
 }

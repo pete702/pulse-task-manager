@@ -14,6 +14,22 @@ pub struct MemorySpikeEvent {
     pub culprit_bytes: u64,
 }
 
+/// Spike attribution: real growth first, then a flat working set, then the largest resident
+/// process as context. The spike event itself is never dropped just because nothing grows.
+fn spike_culprit(
+    processes: &[crate::modules::memory::model::RawProcessRow],
+) -> Option<&crate::modules::memory::model::RawProcessRow> {
+    processes
+        .iter()
+        .filter(|r| r.delta_bytes_per_sec > 0)
+        .max_by_key(|r| r.delta_bytes_per_sec)
+        .or_else(|| {
+            // Never claim growth for a process that is freeing RAM: prefer a flat working set.
+            processes.iter().filter(|r| r.delta_bytes_per_sec == 0).max_by_key(|r| r.ram_bytes)
+        })
+        .or_else(|| processes.iter().max_by_key(|r| r.ram_bytes))
+}
+
 /// Detects memory spike events (RAM usage >= 85%).
 pub fn detect_memory_spike(
     processes: &[crate::modules::memory::model::RawProcessRow],
@@ -23,10 +39,7 @@ pub fn detect_memory_spike(
     if current_ram_pct < 85.0 || total_ram == 0 {
         return None;
     }
-    let culprit = processes
-        .iter()
-        .filter(|r| r.delta_bytes_per_sec > 0)
-        .max_by_key(|r| r.delta_bytes_per_sec);
+    let culprit = spike_culprit(processes);
     culprit.map(|row| MemorySpikeEvent {
         timestamp: Arc::from(format_timestamp_now()),
         peak_ram_pct: current_ram_pct,
@@ -77,30 +90,33 @@ mod tests {
     }
 
     #[test]
-    fn no_growth_raises_no_event_instead_of_blaming_a_shrinker() {
+    fn no_growth_blames_the_largest_flat_process_not_a_shrinker() {
         let rows = [
             row(100, "large_static.exe", 2 * 1024 * 1024 * 1024, 0),
             row(200, "small_shrinking.exe", 500 * 1024 * 1024, -1024),
         ];
         let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
-        assert!(event.is_none(), "neither the static nor the shrinking process is a culprit");
+        let event = event.expect("a spike event must survive when nothing is growing");
+        assert_eq!(event.culprit_pid, 100, "the flat process is the honest culprit");
+        assert_eq!(event.peak_ram_pct, 90.0);
     }
 
     #[test]
-    fn all_shrinking_processes_raise_no_event() {
+    fn all_shrinking_processes_still_record_the_spike() {
         let rows = [
             row(100, "large_static.exe", 2 * 1024 * 1024 * 1024, -1),
             row(200, "small_shrinking.exe", 500 * 1024 * 1024, -100 * 1024 * 1024),
         ];
         let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
-        assert!(event.is_none(), "no growth means no culprit");
+        let event = event.expect("the blackbox must not lose an 85%+ RAM spike");
+        assert_eq!(event.culprit_pid, 100, "resident context: the largest process");
+        assert_eq!(event.culprit_bytes, 2 * 1024 * 1024 * 1024);
     }
 
     #[test]
-    fn all_zero_deltas_returns_none() {
-        let rows = [row(100, "large_static.exe", 2 * 1024 * 1024 * 1024, 0)];
-        let event = detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0);
-        assert!(event.is_none());
+    fn no_processes_still_returns_none() {
+        let rows: Vec<RawProcessRow> = Vec::new();
+        assert!(detect_memory_spike(&rows, 16 * 1024 * 1024 * 1024, 90.0).is_none());
     }
 
     #[test]

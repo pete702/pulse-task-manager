@@ -1,5 +1,7 @@
 //! Process actions for the CPU table context menu.
 //! Provides EcoQoS, working-set trim, file location, and verified termination.
+#[cfg(any(target_os = "windows", test))]
+use super::eco_priority::IDLE_CLASS;
 #[cfg(target_os = "windows")]
 use super::eco_priority::{disable_priority_target, eco_key, enable_priority_target};
 #[cfg(target_os = "windows")]
@@ -46,6 +48,12 @@ pub(crate) fn resolve_restore_priority(key: (u32, u64)) -> Result<u32, String> {
     let g = slot.lock().unwrap_or_else(|e| e.into_inner());
     g.0.get(&key).copied().ok_or_else(|| "No saved priority class for this process".to_string())
 }
+/// A repeat enable on an already-idle process must keep the saved normal class.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn should_save_orig_priority(orig: u32) -> bool {
+    orig != IDLE_CLASS
+}
+
 pub(crate) fn target_for(
     pid: u32,
     name: &str,
@@ -117,11 +125,14 @@ pub fn set_process_eco_qos(
         return Err("Windows rejected EcoQoS power throttling state".to_string());
     }
     if enable {
-        // Always remember the exact class (even IDLE), so disable can restore it verbatim.
-        let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
-        let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
-        let (map, order) = &mut *g;
-        crate::util::insert_capped_fifo(map, order, 512, (pid, ct), orig_prio);
+        // Always remember the exact class (even IDLE), so disable can restore it verbatim --
+        // but a repeat enable must never overwrite a saved normal class with IDLE.
+        if should_save_orig_priority(orig_prio) {
+            let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
+            let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+            let (map, order) = &mut *g;
+            crate::util::insert_capped_fifo(map, order, 512, (pid, ct), orig_prio);
+        }
     } else if let Some(slot) = ORIG_PRIORITY.get() {
         let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
         let (map, order) = &mut *g;
@@ -249,24 +260,5 @@ pub fn terminate_process(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn pending_eco_fifo_evicts_earliest_at_cap() {
-        let slot = PENDING_ECO.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
-        let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
-        g.0.clear();
-        g.1.clear();
-        let (map, order) = &mut *g;
-        for i in 0..513u32 {
-            crate::util::insert_capped_fifo(map, order, 512, (i, 1), Some(true));
-        }
-        assert_eq!(g.0.len(), 512);
-        assert!(!g.0.contains_key(&(0, 1)));
-        assert!(g.0.contains_key(&(1, 1)));
-        assert!(g.0.contains_key(&(512, 1)));
-        assert_eq!(g.1.front().copied(), Some((1, 1)));
-        g.0.clear();
-        g.1.clear();
-    }
-}
+#[path = "qos_tests.rs"]
+mod tests;

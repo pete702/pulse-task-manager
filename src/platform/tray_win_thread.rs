@@ -14,6 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, WM_NULL,
 };
 const NIM_ADD: u32 = 0;
+/// Second-launch wake from `instance_win`; the numeric value must stay in sync there.
+const WM_APP_PULSE_WAKE: u32 = 0x0400 + 202;
 fn repaint_tray() {
     if let Some(ctx) = TRAY_CTX.get() {
         ctx.request_repaint();
@@ -138,6 +140,11 @@ pub(super) fn tray_thread() {
             x if x != 0 && x == taskbar_created => {
                 // Explorer restarted: restore the FULL icon (message callback + icon + tip).
                 let _ = try_add_icon(&full_nid(hwnd, "PULSE"));
+                0
+            }
+            x if x == WM_APP_PULSE_WAKE => {
+                // A second launch asked us to come back, including from a minimized state.
+                restore_window_now(MAIN_HWND.load(Ordering::SeqCst), true);
                 0
             }
             WM_COMMAND => {

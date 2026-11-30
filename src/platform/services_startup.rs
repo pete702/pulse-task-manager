@@ -34,10 +34,11 @@ pub(crate) fn classify_enum_step(rc: i32) -> (bool, bool) {
 }
 
 /// A Run-key read is incomplete on any non-zero final status (including
-/// ERROR_MORE_DATA after the retry budget) or when a value had to be skipped.
+/// ERROR_MORE_DATA after the retry budget) except the clean end-of-enumeration
+/// ERROR_NO_MORE_ITEMS (259), or when a value had to be skipped.
 #[cfg(target_os = "windows")]
 pub(crate) fn run_key_partial(rc: i32, skipped: bool) -> bool {
-    rc != 0 || skipped
+    (rc != 0 && rc != ERROR_NO_MORE_ITEMS as i32) || skipped
 }
 
 #[cfg(target_os = "windows")]

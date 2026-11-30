@@ -1,5 +1,9 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.19] - 2026-11-30
+- **ci/release**: live SHA pins for `dtolnay/rust-toolchain` (with `toolchain: stable`) and `softprops/action-gh-release`, so the workflows resolve again.
+- **platform/ui**: `ERROR_NO_MORE_ITEMS` no longer marks Autostart partial, second launch restores a minimized window, Mini-HUD keeps the maximized state, `X` closes when the tray icon is missing, no ghost tray icon after Exit, and a repeat EcoQoS enable keeps the saved class.
+- **memory**: spike events survive when nothing grows, and history cutoff anchors no longer bridge pauses.
 ## [0.6.18] - 2026-11-29
 - **docs/security**: SHA-pinned workflow actions, `contents: read` CI default, env-based release scripting, accurate SECURITY.md probe/scope text, full MIT/Apache/OFL notices, i18n keys wired into production and an ASCII `.rs` guard.
 ## [0.6.17] - 2026-11-29

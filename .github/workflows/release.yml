@@ -20,8 +20,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Install Rust toolchain (stable)
-        uses: dtolnay/rust-toolchain@f79b0fb67304176b162f65f206c595715c137e47 # stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
       - name: Cache cargo registry
         uses: actions/cache@v4
@@ -54,7 +55,7 @@ jobs:
           $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
           "$hash  $out" | Out-File -Encoding ascii "$out.sha256"
       - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@a0dd6bf5a54ca13124002a27d7c0435509952854 # v2.2.2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |
             ${{ env.RELEASE_FILE }}

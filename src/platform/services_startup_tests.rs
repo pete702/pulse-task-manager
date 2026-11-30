@@ -67,10 +67,13 @@ fn enum_step_classifies_bool_failure_before_success() {
 #[test]
 #[cfg(target_os = "windows")]
 fn run_key_partial_flags_incomplete_reads() {
+    use super::{run_key_partial, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS};
     assert!(!run_key_partial(0, false));
+    assert!(!run_key_partial(ERROR_NO_MORE_ITEMS as i32, false)); // clean end-of-enumeration
     assert!(run_key_partial(ERROR_MORE_DATA as i32, false)); // retry budget exhausted
     assert!(run_key_partial(5, false)); // unexpected Win32 error
     assert!(run_key_partial(ERROR_MORE_DATA as i32, true)); // skipped value at cap
+    assert!(run_key_partial(0, true), "a skipped value is always partial");
 }
 
 #[test]

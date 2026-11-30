@@ -208,8 +208,8 @@ impl MemoryHistory {
         let cutoff = now - window_secs;
         if start_idx > 0 && out.len() > 1 && out[0][0] > cutoff {
             let prev_t = timestamps[start_idx - 1];
-            // Never glue a stale pre-window sample onto the cutoff across a real gap.
-            if cutoff - prev_t <= GAP_SECS {
+            // Never bridge a real pause across the window boundary (prev -> first in-window).
+            if timestamps[start_idx] - prev_t <= GAP_SECS {
                 out.insert(0, [cutoff, points[start_idx - 1] as f64]);
             }
         }

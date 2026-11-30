@@ -138,7 +138,9 @@ pub fn update(app: &mut PulseApp, ctx: &egui::Context) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
     let close_requested = ctx.input(|i| i.viewport().close_requested());
-    if close_requested && should_hide_on_close(app.close_to_tray, tray::allow_real_close()) {
+    if close_requested
+        && should_hide_on_close(app.close_to_tray, tray::allow_real_close(), !tray_icon_failed())
+    {
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         hide_window_to_tray(app);
     }
@@ -155,8 +157,13 @@ pub fn update(app: &mut PulseApp, ctx: &egui::Context) {
     }
 }
 
-pub(crate) fn should_hide_on_close(close_to_tray: bool, allow_real_close: bool) -> bool {
-    close_to_tray && !allow_real_close
+/// `X` hides to the tray only when the icon exists; otherwise the window must really close.
+pub(crate) fn should_hide_on_close(
+    close_to_tray: bool,
+    allow_real_close: bool,
+    tray_ok: bool,
+) -> bool {
+    close_to_tray && !allow_real_close && tray_ok
 }
 
 #[cfg(test)]
@@ -194,9 +201,10 @@ mod tests {
 
     #[test]
     fn close_to_tray_hide_rules() {
-        assert!(should_hide_on_close(true, false));
-        assert!(!should_hide_on_close(false, false));
-        assert!(!should_hide_on_close(true, true));
+        assert!(should_hide_on_close(true, false, true));
+        assert!(!should_hide_on_close(false, false, true));
+        assert!(!should_hide_on_close(true, true, true));
+        assert!(!should_hide_on_close(true, false, false), "no icon means a real close");
         assert!(should_clear_tray_hidden(true, true));
         assert!(!should_clear_tray_hidden(true, false));
         assert!(!should_clear_tray_hidden(false, true));

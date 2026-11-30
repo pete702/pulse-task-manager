@@ -137,6 +137,19 @@ mod tests {
     }
 
     #[test]
+    fn pause_across_the_cutoff_is_not_bridged() {
+        let mut h = MemoryHistory::new();
+        // 18.0 is just before the 1m cutoff (20.0), but the next sample is 12 s later:
+        // gluing the stale point to the cutoff would draw a straight line across the pause.
+        h.push(&snap_at(18.0, 40));
+        for i in 30..=80 {
+            h.push(&snap_at(i as f64, 70));
+        }
+        let series = h.ram_series(ChartWindow::OneMin);
+        assert_eq!(series.first().map(|p| p[0]), Some(30.0), "no line across the 12 s gap");
+    }
+
+    #[test]
     fn stale_pre_window_sample_is_not_glued_to_the_cutoff() {
         let mut h = MemoryHistory::new();
         for i in 1..=5 {
