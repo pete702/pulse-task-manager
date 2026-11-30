@@ -8,6 +8,7 @@ use crate::modules::memory::chart_hud::{
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::{ChartWindow, MemorySnapshot};
 use crate::theme::colors;
+use crate::ui::chart::style::{FILL_ALPHA, SERIES_WIDTH};
 use crate::ui::chart_scale::{
     anchored, convert_to_minutes_ago, lock_time_chart_bounds, x_grid_spacer, ONE_SEC_MIN,
     PERCENT_Y_GRID,
@@ -174,8 +175,8 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                             Line::new(ram_points)
                                 .name(Key::RamPercent.t())
                                 .color(colors::ACCENT_CYAN)
-                                .width(2.2_f32)
-                                .fill(0.0_f32),
+                                .width(SERIES_WIDTH)
+                                .fill(FILL_ALPHA),
                         );
                     }
                     if show_commit {
@@ -183,7 +184,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                             Line::new(purple_points)
                                 .name(if has_commit { "Commit %" } else { "Swap %" })
                                 .color(colors::ACCENT_PURPLE)
-                                .width(1.8_f32),
+                                .width(SERIES_WIDTH),
                         );
                     }
                 });

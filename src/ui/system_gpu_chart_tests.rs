@@ -20,7 +20,7 @@ fn adapter(luid: u64, integrated: bool, limit: u64) -> DxgiGpuAdapter {
 #[test]
 fn default_window_is_one_minute() {
     assert_eq!(ChartWindow::default(), ChartWindow::OneMin);
-    assert_eq!(WINDOWS[0], ChartWindow::OneMin);
+    assert_eq!(crate::ui::chart::window::WINDOWS[0], ChartWindow::OneMin);
 }
 
 #[test]
@@ -63,19 +63,6 @@ fn hybrid_laptop_uses_the_discrete_adapter_for_vram() {
     assert_eq!(vram_adapter(&caps).map(|a| a.luid), Some(2));
     assert_eq!(vram_usage_percent(&snap, &caps), Some(50.0), "dGPU VRAM is reported");
     assert!(vram_adapter(&[adapter(3, true, 0)]).is_none(), "an APU has no dedicated budget");
-}
-
-#[test]
-fn stale_pdh_hides_frozen_header_numbers() {
-    assert_eq!(
-        header_texts(true, Some(80.0), Some(40.0), true),
-        ("VRAM --".to_owned(), "GPU Engine --".to_owned())
-    );
-    assert_eq!(
-        header_texts(false, Some(80.0), Some(40.0), true),
-        ("VRAM 80.0%".to_owned(), "GPU Engine 40.0%".to_owned())
-    );
-    assert_eq!(header_texts(false, None, None, true).0, "VRAM --");
 }
 
 #[test]

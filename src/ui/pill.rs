@@ -144,6 +144,17 @@ pub fn state_button(
     state_button_icon(ui, label, kind, enabled, None)
 }
 
+/// Compact icon-only button for narrow headers.
+pub fn state_icon_button(
+    ui: &mut egui::Ui,
+    icon: icons::Icon,
+    kind: ButtonKind,
+    enabled: bool,
+    tooltip: &str,
+) -> egui::Response {
+    state_button_icon(ui, "", kind, enabled, Some(icon)).on_hover_text(tooltip)
+}
+
 /// Same as [`state_button`] with an optional vector icon before the label.
 pub fn state_button_icon(
     ui: &mut egui::Ui,

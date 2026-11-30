@@ -17,8 +17,6 @@ use crate::ui::system_services_view::{
 
 #[path = "system_gpu_chart.rs"]
 pub mod system_gpu_chart;
-#[path = "system_gpu_chart_hud.rs"]
-pub mod system_gpu_chart_hud;
 #[path = "system_gpu_table.rs"]
 pub mod system_gpu_table;
 #[path = "system_gpu_table_rows.rs"]

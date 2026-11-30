@@ -71,7 +71,7 @@ Five direct dependencies, all pinned exactly: `eframe`, `egui`, `egui_plot`, `sy
 ## CLI Flags
 
 ```powershell
-pulse_manager.exe --version   # Prints: PULSE v0.6.21 (pulse_manager)
+pulse_manager.exe --version   # Prints: PULSE v0.6.22 (pulse_manager)
 pulse_manager.exe --help      # Prints usage
 pulse_manager.exe --self-test # Headless CI self-test
 pulse_manager.exe --lang=en   # Force English UI

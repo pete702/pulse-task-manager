@@ -5,6 +5,7 @@ use crate::modules::cpu::chart_axis::selected_window;
 use crate::modules::cpu::chart_hud::*;
 use crate::modules::cpu::history::CpuHistory;
 use crate::theme::colors;
+use crate::ui::chart::style::{FILL_ALPHA, SERIES_WIDTH};
 use crate::ui::chart_scale::{
     anchored, convert_to_minutes_ago, lock_time_chart_bounds, x_grid_spacer, PERCENT_Y_GRID,
 };
@@ -98,8 +99,8 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                         Line::new(total_points)
                             .name("Total CPU %")
                             .color(colors::ACCENT_CYAN)
-                            .width(2.2_f32)
-                            .fill(0.0_f32),
+                            .width(SERIES_WIDTH)
+                            .fill(FILL_ALPHA),
                     );
                 }
                 if show_peak {
@@ -107,7 +108,7 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                         Line::new(peak_points)
                             .name("Peak Thread %")
                             .color(colors::ACCENT_AMBER)
-                            .width(1.8_f32),
+                            .width(SERIES_WIDTH),
                     );
                 }
             });

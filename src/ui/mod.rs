@@ -1,5 +1,6 @@
 //! UI chrome module: top bar, sidebar, status bar.
 
+pub mod chart;
 pub mod chart_kit;
 pub mod chart_scale;
 pub mod chrome;
@@ -18,3 +19,4 @@ pub mod system_services_view;
 pub mod table_kit;
 pub mod telemetry_sparks;
 pub mod three_walls;
+pub mod top_bar;

@@ -3,6 +3,7 @@ use crate::modules::storage::chart_tip::{draw_hover_tip, draw_toggles};
 use crate::modules::storage::collector::IO_SPIKE_THRESHOLD_MB_S;
 use crate::modules::storage::view_helpers::truncate;
 use crate::theme::colors;
+use crate::ui::chart::style::{FILL_ALPHA, SERIES_WIDTH};
 use crate::ui::chart_scale::x_grid_spacer;
 pub(crate) use crate::ui::chart_scale::{clean_4_axis_max, lock_time_chart_bounds};
 use crate::ui::primitives::{cyber_accent, draw_cyber_corner_brackets};
@@ -142,8 +143,8 @@ pub fn render_storage_chart(
                             Line::new(rpts)
                                 .name("Read")
                                 .color(colors::ACCENT_CYAN)
-                                .width(2.2_f32)
-                                .fill(0.0_f32),
+                                .width(SERIES_WIDTH)
+                                .fill(FILL_ALPHA),
                         );
                     }
                     if show_write {
@@ -151,7 +152,7 @@ pub fn render_storage_chart(
                             Line::new(wpts)
                                 .name("Write")
                                 .color(colors::ACCENT_AMBER)
-                                .width(2.2_f32),
+                                .width(SERIES_WIDTH),
                         );
                     }
                 })

@@ -6,13 +6,15 @@ use crate::modules::memory::model::ChartWindow;
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::colors;
-use crate::ui::primitives::pill_button_colored;
-use crate::ui::system_gpu_tab::system_gpu_chart_hud::{draw_gpu_plot, legend_ids, segments};
+use crate::ui::chart::{self, HeaderChip, LegendItem, ScannerSeries};
+use crate::ui::chart_scale::lock_time_chart_bounds;
 use eframe::egui;
 
+#[path = "system_gpu_chart_data.rs"]
+mod data;
+use data::header_texts;
+
 const CAP: usize = 1024;
-const WINDOWS: [ChartWindow; 3] =
-    [ChartWindow::OneMin, ChartWindow::FiveMin, ChartWindow::FifteenMin];
 
 #[derive(Clone, Copy)]
 struct GpuPoint {
@@ -96,24 +98,6 @@ pub fn vram_usage_percent(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapte
     Some((used as f64 / a.dedicated_limit_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
 }
 
-/// Header labels: stale PDH numbers are never presented as live values.
-fn header_texts(
-    stale: bool,
-    vram: Option<f32>,
-    engine: Option<f32>,
-    has_vram: bool,
-) -> (String, String) {
-    if stale {
-        return ("VRAM --".to_owned(), "GPU Engine --".to_owned());
-    }
-    let v = match vram {
-        Some(v) if has_vram => format!("VRAM {v:.1}%"),
-        _ => "VRAM --".to_owned(),
-    };
-    let g = engine.map_or_else(|| "GPU Engine --".to_owned(), |g| format!("GPU Engine {g:.1}%"));
-    (v, g)
-}
-
 fn sample_key(uptime_secs: u64, snapshot_id: u64) -> (u64, u64) {
     (uptime_secs, snapshot_id)
 }
@@ -164,7 +148,7 @@ pub fn render_gpu_chart(
     let has_vram = vram_adapter(adapters).is_some();
     let vram_now = vram_usage_percent(snap, adapters);
     let gpu_now = total_gpu_pct(snap, adapters);
-    let rows: Vec<(f64, Option<f32>, Option<f32>)> = {
+    let rows: Vec<data::GpuRow> = {
         let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
         st.points
             .iter()
@@ -173,53 +157,108 @@ pub fn render_gpu_chart(
     };
     let mut window = selected_window(ui.ctx());
     let span_min = window.seconds() as f64 / 60.0;
-    let engine_segments = segments(&rows, span_min, true);
-    let vram_segments = segments(&rows, span_min, false);
-    let (engine_id, vram_id) = legend_ids();
-    let show_engine: bool =
+    let engine_segments = data::segments(&rows, span_min, true);
+    let vram_segments = data::segments(&rows, span_min, false);
+    let engine_points = data::series_points(&rows, span_min, true);
+    let vram_points = data::series_points(&rows, span_min, false);
+    let engine_id = egui::Id::new("gpu_chart_show_engine");
+    let vram_id = egui::Id::new("gpu_chart_show_vram");
+    let mut show_engine: bool =
         ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(engine_id, || true));
-    let show_vram: bool = ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(vram_id, || true));
-    crate::ui::chart_kit::chart_frame().show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new("GPU & VRAM UTILIZATION HISTORY")
-                    .font(egui::FontId::proportional(13.0))
-                    .color(colors::ACCENT_CYAN),
-            );
-            ui.add_space(6.0);
-            for w in WINDOWS {
-                let col = if w == window { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-                if pill_button_colored(ui, w.label_en(), col).clicked() {
-                    window = w;
-                    ui.ctx().data_mut(|d| d.insert_temp(window_id(), w));
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (v, g) = header_texts(snap.stale, vram_now, gpu_now, has_vram);
-                let suffix = if snap.stale { " | STALE" } else { "" };
-                let color = if snap.stale { colors::ACCENT_AMBER } else { colors::TEXT_SECONDARY };
-                ui.label(
-                    egui::RichText::new(format!("{v} | {g}{suffix}"))
-                        .font(egui::FontId::monospace(10.0))
-                        .color(color),
-                )
-                .on_hover_text(if snap.stale {
-                    "PDH collection failed; frozen values are hidden as --"
-                } else {
-                    "Live VRAM and GPU engine utilization"
-                });
-            });
-        });
+    let mut show_vram: bool =
+        ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(vram_id, || true));
+    let (v, g) = header_texts(snap.stale, vram_now, gpu_now, has_vram);
+    let suffix = if snap.stale { " | STALE" } else { "" };
+    let chip_color = if snap.stale { colors::ACCENT_AMBER } else { colors::TEXT_SECONDARY };
+    let chip = HeaderChip { text: format!("{v} | {g}{suffix}"), color: chip_color };
+    crate::theme::card_frame().show(ui, |ui| {
+        let window_changed =
+            chart::draw_header(ui, "GPU & VRAM UTILIZATION HISTORY", &mut window, &[chip]);
         ui.add_space(4.0);
-        draw_gpu_plot(
-            ui,
-            span_min,
-            window,
-            show_vram,
-            show_engine,
-            &vram_segments,
-            &engine_segments,
-        );
+        let plot_h = (ui.available_height() - 4.0).max(chart::PLOT_MIN_H);
+        let plot_response = ui
+            .scope(|ui| {
+                chart::apply_plot_visuals(ui);
+                egui_plot::Plot::new("gpu_vram_history_plot")
+                    .width(ui.available_width().max(160.0))
+                    .height(plot_h)
+                    .show_axes([false, false])
+                    .show_grid([true, true])
+                    .show_background(true)
+                    .auto_bounds(egui::Vec2b::new(false, false))
+                    .y_grid_spacer(|_| crate::ui::chart_scale::PERCENT_Y_GRID.to_vec())
+                    .x_grid_spacer(move |input| {
+                        crate::ui::chart_scale::x_grid_spacer(span_min, &input)
+                    })
+                    .include_x(-span_min)
+                    .include_x(0.0)
+                    .include_y(0.0)
+                    .include_y(100.0)
+                    .allow_boxed_zoom(false)
+                    .show(ui, |pu| {
+                        lock_time_chart_bounds(
+                            pu,
+                            crate::ui::chart::window::seconds(window),
+                            100.0,
+                        );
+                        if show_vram {
+                            chart::add_series(pu, &vram_segments, colors::ACCENT_CYAN, true);
+                        }
+                        if show_engine {
+                            chart::add_series(pu, &engine_segments, colors::ACCENT_PURPLE, true);
+                        }
+                    })
+            })
+            .inner;
+        let frame = *plot_response.transform.frame();
+        chart::draw_percent_y(ui, frame);
+        chart::draw_time_x(ui, frame, crate::ui::chart::window::seconds(window));
+        let mut legend_items = [
+            LegendItem {
+                id: vram_id,
+                label: "VRAM",
+                color: colors::ACCENT_CYAN,
+                visible: show_vram,
+                value: None,
+            },
+            LegendItem {
+                id: engine_id,
+                label: "GPU Engine",
+                color: colors::ACCENT_PURPLE,
+                visible: show_engine,
+                value: None,
+            },
+        ];
+        if chart::draw_legend(ui, frame, &mut legend_items) {
+            show_vram = legend_items[0].visible;
+            show_engine = legend_items[1].visible;
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(vram_id, show_vram);
+                d.insert_temp(engine_id, show_engine);
+            });
+        }
+        let scanner_series = [
+            ScannerSeries {
+                label: "VRAM",
+                color: colors::ACCENT_CYAN,
+                points: &vram_points,
+                visible: show_vram,
+                unit: "%",
+                decimals: 1,
+            },
+            ScannerSeries {
+                label: "GPU Engine",
+                color: colors::ACCENT_PURPLE,
+                points: &engine_points,
+                visible: show_engine,
+                unit: "%",
+                decimals: 1,
+            },
+        ];
+        chart::draw_scanner(ui, frame, span_min, 100.0, &scanner_series);
+        if window_changed {
+            ui.ctx().data_mut(|d| d.insert_temp(window_id(), window));
+        }
     });
 }
 

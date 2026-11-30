@@ -2,6 +2,7 @@
 
 use crate::modules::network::view::ChartMode;
 use crate::theme::colors;
+use crate::ui::chart::style::{FILL_ALPHA, SERIES_WIDTH};
 use crate::ui::chart_scale::{
     clean_4_axis_max, format_y_tick, lock_time_chart_bounds, x_grid_spacer,
 };
@@ -142,10 +143,12 @@ pub(crate) fn draw_plot(
                     Line::new(first_pts)
                         .name(n1)
                         .color(colors::ACCENT_CYAN)
-                        .width(2.2_f32)
-                        .fill(0.0_f32),
+                        .width(SERIES_WIDTH)
+                        .fill(FILL_ALPHA),
                 );
-                pu.line(Line::new(second_pts).name(n2).color(colors::ACCENT_AMBER).width(2.2_f32));
+                pu.line(
+                    Line::new(second_pts).name(n2).color(colors::ACCENT_AMBER).width(SERIES_WIDTH),
+                );
             })
     });
     let rect = *resp.inner.transform.frame();
