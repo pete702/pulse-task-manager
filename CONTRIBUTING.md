@@ -58,13 +58,31 @@ git commit -s -m "Fix issue: description"
 - **Adaptive Cadence**: 1 Hz system telemetry, 3 s process scan (Processes tab), 5 s (Overview), 0 fps minimized
 - **PID Safety**: All mutating actions verify 3-point identity (basename + creation_time + full_path)
 
+## Releasing
+
+Releases are cut automatically from `main`:
+
+1. Bump the patch version in `Cargo.toml` and add a `CHANGELOG.md` entry.
+2. Push (or merge) to `main`.
+3. CI runs fmt, clippy (Windows + Linux), the unit tests, `docs_guard` and the release build.
+4. When every job passes, `release-meta` checks that `v<version>` does not exist yet and
+   `auto-release` builds and publishes the GitHub Release with
+   `PULSE_v<version>_windows_x64.exe` plus its `.sha256` file.
+
+Tags are created at the pushed commit, and the whole job is idempotent: pushing again without
+bumping the version finds the existing tag and skips. A manually pushed `v*` tag still works
+through `.github/workflows/release.yml`, which builds and publishes independently.
+
+Values that reach PowerShell come from `env:` (`TAG`, `RELEASE_FILE`, `GH_TOKEN`) and are read
+as `$env:NAME`; never interpolate `${{ ... }}` inside a shell string.
+
 ## Testing
 
 - Unit tests in `#[cfg(test)]` modules alongside source (sibling `*_tests.rs` files)
 - Integration tests in `tests/` (`docs_guard`)
 - `docs_guard` enforces the 280-line limit, true ASCII on all `.rs` files, forbidden tokens,
   doc size caps, and README release-link freshness
-- All 542 automated checks (535 unit + 7 docs_guard) must pass on Windows x64 MSVC
+- All 550 automated checks (542 unit + 8 docs_guard) must pass on Windows x64 MSVC
 
 ## Legal
 

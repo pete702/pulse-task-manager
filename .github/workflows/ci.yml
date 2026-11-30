@@ -73,3 +73,74 @@ jobs:
             ${{ runner.os }}-cargo-
       - name: Run Clippy (cross-target)
         run: cargo clippy --all-targets -- -D warnings
+
+  release-meta:
+    needs: [windows, linux-clippy]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'pete702/pulse-task-manager'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      skip: ${{ steps.meta.outputs.skip }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Resolve the workspace version and tag state
+        id: meta
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          tag="v${version}"
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+          } >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags origin "refs/tags/${tag}" | grep -q .; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Tag ${tag} already exists - release skipped."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Tag ${tag} is new - release will be published."
+          fi
+
+  auto-release:
+    needs: [release-meta]
+    if: needs.release-meta.outputs.skip == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      CARGO_TERM_COLOR: always
+      TAG: ${{ needs.release-meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Build and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo build --release --locked
+          $out = "PULSE_${env:TAG}_windows_x64.exe"
+          Copy-Item target/release/pulse_manager.exe $out
+          $hash = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
+          "$hash  $out" | Out-File -Encoding ascii "$out.sha256"
+          gh release create $env:TAG $out "$out.sha256" LICENSE THIRD_PARTY_NOTICES.md --title $env:TAG --target $env:GITHUB_SHA --generate-notes

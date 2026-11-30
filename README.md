@@ -10,6 +10,9 @@ Task Manager lags. Single portable executable, about **6.1 MB** with two embedde
 
 [Download Latest Portable .exe (Windows 10/11 x64)](https://github.com/pete702/pulse-task-manager/releases/latest)
 
+Releases are published automatically: a push to `main` that passes CI is tagged `v<version>` and
+uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
+
 <!-- ![PULSE Preview](docs/preview.png) -->
 
 ## Why PULSE?
@@ -68,7 +71,7 @@ Five direct dependencies, all pinned exactly: `eframe`, `egui`, `egui_plot`, `sy
 ## CLI Flags
 
 ```powershell
-pulse_manager.exe --version   # Prints: PULSE v0.6.18 (pulse_manager)
+pulse_manager.exe --version   # Prints: PULSE v0.6.19 (pulse_manager)
 pulse_manager.exe --help      # Prints usage
 pulse_manager.exe --self-test # Headless CI self-test
 pulse_manager.exe --lang=en   # Force English UI
