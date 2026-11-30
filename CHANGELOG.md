@@ -1,5 +1,7 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.21]
+- **ui**: exact Obsidian Cyan design tokens, an 11-role type scale, vector icons, shared 1px-state buttons, a softer 4% sparkline fill, and one shared 1 Hz spark cache for the sidebar and KPI strips.
 ## [0.6.20]
 - **gpu**: hybrid laptops report the discrete VRAM, stale PDH shows `STALE`/`--` instead of frozen numbers, fallback counters no longer fake `Paged (est)`, AI tags scan the whole command line, and the consumer table indexes telemetry once per frame.
 - **storage/network**: the sidebar sparkline and the tab chart keep separate caches, so both stop rebuilding every frame; long pauses no longer draw a flat stale line across the cutoff.

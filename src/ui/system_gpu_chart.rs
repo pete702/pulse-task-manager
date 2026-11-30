@@ -70,6 +70,15 @@ pub fn recent_gpu_series(limit: usize) -> Vec<Option<f32>> {
     out
 }
 
+/// Last VRAM percentages as an Option tail; mirrors the engine series shape.
+pub fn recent_vram_series(limit: usize) -> Vec<Option<f32>> {
+    let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
+    let mut out: Vec<Option<f32>> =
+        st.points.iter().rev().take(limit).map(|p| p.vram_pct).collect();
+    out.reverse();
+    out
+}
+
 /// Usage bytes for one exact adapter LUID; `None` when PDH has no totals for it.
 pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(u64, u64)> {
     snap.adapters.get(&luid).map(|t| (t.dedicated_used_bytes, t.shared_used_bytes))

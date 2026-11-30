@@ -4,30 +4,17 @@ use crate::core::SystemSnapshot;
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::memory::history::MemoryHistory;
 use crate::theme::colors;
+use crate::ui::icons::{self, Icon};
 use crate::ui::primitives::draw_sparkline;
 use crate::ui::sidebar_badges::{draw_system_badge, draw_tab_badge};
+use crate::ui::telemetry_sparks::{self, SparkKind};
 use eframe::egui;
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 static STORAGE_LATCH: Mutex<(u64, bool)> = Mutex::new((0, false));
 static NETWORK_LATCH: Mutex<(u64, bool)> = Mutex::new((0, false));
-const SPARK_SAMPLES: usize = 60;
 
-pub type SidebarSeries = [Vec<Option<f32>>; 6];
-
-fn tail_opt(points: &VecDeque<f32>) -> Vec<Option<f32>> {
-    let mut out: Vec<Option<f32>> =
-        points.iter().rev().take(SPARK_SAMPLES).map(|&v| Some(v)).collect();
-    out.reverse();
-    out
-}
-
-fn sum_tail(a: &[[f64; 2]], b: &[[f64; 2]]) -> Vec<Option<f32>> {
-    let pairs = a.iter().rev().take(SPARK_SAMPLES).zip(b.iter().rev().take(SPARK_SAMPLES));
-    let out: Vec<Option<f32>> = pairs.rev().map(|(x, y)| Some((x[1] + y[1]) as f32)).collect();
-    out
-}
+pub type SidebarSeries = [Arc<[Option<f32>]>; 6];
 
 /// Percentages use 0..100; rate rows anchor at 0 so a small change cannot zoom.
 fn series_bounds(samples: &[Option<f32>], percent: bool) -> (f32, f32) {
@@ -38,24 +25,24 @@ fn series_bounds(samples: &[Option<f32>], percent: bool) -> (f32, f32) {
     (0.0, peak.max(1.0))
 }
 
-/// Reads read-only tails of the real 1 Hz telemetry histories.
-/// Nothing is pushed here: rendering never mutates telemetry cadence.
+/// Reads the shared 1 Hz spark cache. Nothing is pushed here: rendering never
+/// mutates telemetry cadence.
 pub fn collect_series(
     cpu: &CpuHistory,
     mem: &MemoryHistory,
     storage: &mut crate::modules::storage::history::StorageHistory,
     network: &mut crate::modules::network::history::NetworkHistory,
-    _snap: Option<&SystemSnapshot>,
+    snap: Option<&SystemSnapshot>,
 ) -> SidebarSeries {
-    let (read, write) = storage.series_points_scoped(None, 60);
-    let (rx, tx) = network.traffic_series_scoped(None, 60);
+    let snapshot_id = snap.and_then(|s| s.memory.as_ref()).map_or(0, |m| m.snapshot_id);
+    telemetry_sparks::refresh(snapshot_id, cpu, mem, storage, network);
     [
-        Vec::new(),
-        tail_opt(&mem.ram_points),
-        tail_opt(&cpu.total_points),
-        sum_tail(&read, &write),
-        sum_tail(&rx, &tx),
-        crate::ui::system_gpu_tab::system_gpu_chart::recent_gpu_series(SPARK_SAMPLES),
+        Arc::from([]),
+        telemetry_sparks::get(SparkKind::MemoryRam),
+        telemetry_sparks::get(SparkKind::CpuTotal),
+        telemetry_sparks::get(SparkKind::StorageRw),
+        telemetry_sparks::get(SparkKind::NetworkRw),
+        telemetry_sparks::get(SparkKind::GpuEngine),
     ]
 }
 
@@ -63,6 +50,17 @@ fn next_tab(tab: ActiveTab) -> ActiveTab {
     let tabs = ActiveTab::all_ordered();
     let idx = tabs.iter().position(|t| *t == tab).unwrap_or(0);
     tabs[(idx + 1) % tabs.len()]
+}
+
+fn tab_icon(tab: ActiveTab) -> Icon {
+    match tab {
+        ActiveTab::Processes => Icon::List,
+        ActiveTab::Memory => Icon::Memory,
+        ActiveTab::Cpu => Icon::Cpu,
+        ActiveTab::Storage => Icon::Disk,
+        ActiveTab::Network => Icon::Network,
+        ActiveTab::System => Icon::Gpu,
+    }
 }
 
 fn prev_tab(tab: ActiveTab) -> ActiveTab {
@@ -162,8 +160,13 @@ pub fn render_sidebar(
                 egui::pos2(rect.left(), rect.top() + 26.0),
                 rect.right_bottom(),
             );
+            let icon_rect = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 18.0, row1.center().y),
+                egui::vec2(13.0, 13.0),
+            );
+            icons::paint(painter, icon_rect, tab_icon(tab), text_col, 1.25);
             painter.text(
-                egui::pos2(rect.left() + 12.0, row1.center().y),
+                egui::pos2(rect.left() + 30.0, row1.center().y),
                 egui::Align2::LEFT_CENTER,
                 format!("{:02} {}", idx, tab.short_label()),
                 egui::FontId::proportional(13.0),
@@ -193,7 +196,7 @@ pub fn render_sidebar(
             );
             let spark_color = if is_active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
             if tab != ActiveTab::Processes {
-                let samples: &[Option<f32>] = series.get(idx).map_or(&[][..], |v| v.as_slice());
+                let samples: &[Option<f32>] = series.get(idx).map_or(&[][..], |v| &v[..]);
                 let percent = matches!(tab, ActiveTab::Memory | ActiveTab::Cpu | ActiveTab::System);
                 let (min, max) = series_bounds(samples, percent);
                 draw_sparkline(ui, spark, samples, spark_color, min, max);
@@ -246,24 +249,6 @@ pub fn render_sidebar(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn tail_helpers_are_bounded_and_ordered() {
-        assert_eq!(SPARK_SAMPLES, 60);
-        let mut d = VecDeque::new();
-        for i in 0..80 {
-            d.push_back(i as f32);
-        }
-        let tail = tail_opt(&d);
-        assert_eq!(tail.len(), SPARK_SAMPLES);
-        assert_eq!(tail[0], Some(20.0));
-        assert_eq!(tail[SPARK_SAMPLES - 1], Some(79.0));
-        assert!(tail.windows(2).all(|w| w[0] < w[1]));
-        let xy: Vec<[f64; 2]> = (0..80).map(|i| [0.0, i as f64]).collect();
-        let summed = sum_tail(&xy, &xy);
-        assert_eq!(summed.len(), SPARK_SAMPLES);
-        assert_eq!(summed[0], Some(40.0));
-    }
 
     #[test]
     fn spark_bounds_anchor_at_zero_and_preserve_gaps() {

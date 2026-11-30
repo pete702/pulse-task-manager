@@ -10,6 +10,8 @@ use crate::modules::network::latency_probe::{
 };
 use crate::modules::network::model::{ConnectionGrade, NetworkSnapshot};
 use crate::theme::{card_frame, colors};
+use crate::ui::icons::Icon;
+use crate::ui::pill::{state_button_icon, ButtonKind};
 
 const GIB: f64 = 1_073_741_824.0;
 
@@ -179,7 +181,15 @@ fn render_banner(ui: &mut egui::Ui, snap: &NetworkSnapshot) {
                     DnsFlushState::Failed => "DNS Flush Failed",
                     DnsFlushState::Idle => "Flush DNS Cache",
                 };
-                if ui.button(egui::RichText::new(flush_label).monospace().size(11.0)).clicked() {
+                if state_button_icon(
+                    ui,
+                    flush_label,
+                    ButtonKind::Secondary,
+                    true,
+                    Some(Icon::Refresh),
+                )
+                .clicked()
+                {
                     trigger_dns_flush();
                 }
                 let probe_label = if probe_enabled() { "ON" } else { "OFF" };

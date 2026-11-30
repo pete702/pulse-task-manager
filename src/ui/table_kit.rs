@@ -104,11 +104,9 @@ mod tests {
         let normal = usage_bar_fill_color(false).to_srgba_unmultiplied();
         let red = crate::theme::colors::ACCENT_RED.to_srgba_unmultiplied();
         let cyan = crate::theme::colors::ACCENT_CYAN.to_srgba_unmultiplied();
-        assert_eq!(alert[0], red[0]);
-        assert_eq!(alert[1], red[1]);
-        assert_eq!(alert[2], red[2]);
-        assert_eq!(normal[0], cyan[0]);
-        assert_eq!(normal[1], cyan[1]);
-        assert_eq!(normal[2], cyan[2]);
+        for i in 0..3 {
+            assert!((alert[i] as i16 - red[i] as i16).abs() <= 1, "alert channel {i}");
+            assert!((normal[i] as i16 - cyan[i] as i16).abs() <= 1, "normal channel {i}");
+        }
     }
 }

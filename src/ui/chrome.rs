@@ -5,7 +5,9 @@ use crate::core::SystemSnapshot;
 use crate::i18n::{os_locale_short, Key};
 use crate::platform::hotkey;
 use crate::theme::colors;
-use crate::ui::primitives::{pill_badge, pill_button, pill_button_colored, pill_toggle};
+use crate::ui::icons::Icon;
+use crate::ui::pill::{state_button_icon, ButtonKind};
+use crate::ui::primitives::{pill_badge, pill_button_colored, pill_toggle};
 pub use crate::ui::status_bar::render_status_bar;
 use crate::util::format_uptime;
 use eframe::egui;
@@ -136,18 +138,25 @@ pub fn render_top_panel(
                 |ui| render_health_pill(ui, latest_snapshot),
             );
         }
-        if pill_button(ui, "Exit").clicked() {
+        if state_button_icon(ui, "Exit", ButtonKind::Ghost, true, Some(Icon::Exit)).clicked() {
             crate::platform::tray::set_allow_real_close(true);
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let mut hud_on = hotkey::is_mini_hud_active();
-        if pill_toggle(ui, "Mini-HUD", &mut hud_on).clicked() {
+        let hud_kind = if hud_on { ButtonKind::Primary } else { ButtonKind::Secondary };
+        if state_button_icon(ui, "Mini-HUD", hud_kind, true, Some(Icon::MiniHud)).clicked() {
+            hud_on = !hud_on;
             hotkey::set_mini_hud_active(hud_on);
             ui.ctx().request_repaint();
         }
         let mut hk_on = hotkey::is_global_hotkey_enabled();
         let hk_label = format!("HK: {}", hotkey::hotkey_status_label());
-        if pill_toggle(ui, &hk_label, &mut hk_on).on_hover_text(hotkey::HOTKEY_TOOLTIP).clicked() {
+        let hk_kind = if hk_on { ButtonKind::Primary } else { ButtonKind::Secondary };
+        if state_button_icon(ui, &hk_label, hk_kind, true, Some(Icon::Keyboard))
+            .on_hover_text(hotkey::HOTKEY_TOOLTIP)
+            .clicked()
+        {
+            hk_on = !hk_on;
             hotkey::set_global_hotkey_enabled(hk_on);
             if hotkey::request_rebind() {
                 crate::core::persist::save_hotkey_enabled(hk_on);
@@ -157,10 +166,13 @@ pub fn render_top_panel(
             }
             ui.ctx().request_repaint();
         }
-        if pill_button(ui, "Tray").clicked() {
+        if state_button_icon(ui, "Tray", ButtonKind::Secondary, true, Some(Icon::Tray)).clicked() {
             cmds.push(AppCommand::HideToTray);
         }
-        if pill_button(ui, "Ctrl+K").on_hover_text("Open Command Palette (Ctrl+K)").clicked() {
+        if state_button_icon(ui, "Ctrl+K", ButtonKind::Secondary, true, Some(Icon::Palette))
+            .on_hover_text("Open Command Palette (Ctrl+K)")
+            .clicked()
+        {
             crate::ui::command_palette::toggle();
         }
         let _ = pill_toggle(ui, "Tray on X", close_to_tray);

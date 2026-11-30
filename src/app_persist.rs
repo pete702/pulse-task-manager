@@ -9,8 +9,8 @@ use crate::core::persist;
 
 pub use crate::core::persist::MIN_WINDOW_WIDTH;
 
-pub const MINI_HUD_WIDTH: f32 = 330.0;
-pub const MINI_HUD_HEIGHT: f32 = 124.0;
+pub const MINI_HUD_WIDTH: f32 = crate::theme::layout::MINI_HUD_W;
+pub const MINI_HUD_HEIGHT: f32 = crate::theme::layout::MINI_HUD_H;
 const SIZE_TOLERANCE: f32 = 4.0;
 const LEGACY_HUD_HEIGHT: f32 = 104.0;
 const DEFAULT_WIDTH: f32 = 1180.0;

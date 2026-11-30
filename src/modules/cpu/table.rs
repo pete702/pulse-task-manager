@@ -7,6 +7,7 @@ use crate::modules::cpu::table_tree::CpuViewMode;
 use crate::platform::handle::is_app_elevated;
 use crate::platform::qos::trim_process_working_set;
 use crate::theme::{card_frame, colors};
+use crate::ui::icons::{self, Icon};
 use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
 static PURGE_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -58,7 +59,8 @@ fn badge(ui: &mut egui::Ui) {
     ui.label(egui::RichText::new(text).monospace().size(11.0).color(color));
 }
 fn filter_field(ui: &mut egui::Ui, state: &mut CpuTableState, fw: f32) {
-    ui.label(egui::RichText::new("Filter:").monospace().size(11.0).color(colors::TEXT_SECONDARY));
+    let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 18.0), egui::Sense::hover());
+    icons::paint(ui.painter(), icon_rect, Icon::Search, colors::TEXT_MUTED, 1.25);
     let filter = ui.add(
         egui::TextEdit::singleline(&mut state.search_query)
             .id(egui::Id::new("cpu_search_filter"))

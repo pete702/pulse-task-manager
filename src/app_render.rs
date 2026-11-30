@@ -13,6 +13,7 @@ use crate::modules::cpu::page::{self as cpu_page, CpuSubView};
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::page::{self as mem_page};
+use crate::theme::layout;
 use crate::ui::{chrome, sidebar};
 
 fn s_cpu_scan_id(snap: &SystemSnapshot) -> u64 {
@@ -119,7 +120,20 @@ pub fn render_top_panel(
         }
         ui.add_space(2.0);
         let label = if telemetry_paused { "Resume" } else { "Pause" };
-        if ui.button(label).clicked() {
+        let pause_icon = if telemetry_paused {
+            crate::ui::icons::Icon::Play
+        } else {
+            crate::ui::icons::Icon::Pause
+        };
+        if crate::ui::pill::state_button_icon(
+            ui,
+            label,
+            crate::ui::pill::ButtonKind::Secondary,
+            true,
+            Some(pause_icon),
+        )
+        .clicked()
+        {
             cmds.push(AppCommand::TogglePause);
         }
         ui.add_space(6.0);
@@ -193,7 +207,7 @@ pub fn render_chrome(
         cmds,
         palette_processes,
     );
-    egui::TopBottomPanel::top("top_header").exact_height(40.0).show(ctx, |ui| {
+    egui::TopBottomPanel::top("top_header").exact_height(layout::TOP_BAR_H).show(ctx, |ui| {
         render_top_panel(
             ui,
             snapshot,
@@ -206,11 +220,11 @@ pub fn render_chrome(
     });
     if *sidebar_hidden {
         egui::TopBottomPanel::top("compact_tabs")
-            .exact_height(28.0)
+            .exact_height(layout::STATUS_BAR_H)
             .show(ctx, |ui| chrome::render_compact_tabs(ui, active_tab, cmds));
     }
     egui::TopBottomPanel::bottom("bottom_status_bar")
-        .exact_height(28.0)
+        .exact_height(layout::STATUS_BAR_H)
         .frame(crate::theme::status_bar_frame())
         .show(ctx, |ui| {
             chrome::render_status_bar(
@@ -231,13 +245,13 @@ pub fn render_chrome(
         );
         egui::SidePanel::left("left_sidebar")
             .resizable(false)
-            .exact_width(216.0)
+            .exact_width(layout::sidebar_width(ctx.screen_rect().width()))
             .show(ctx, |ui| render_sidebar(ui, active_tab, snapshot, cmds, &series));
     }
     egui::CentralPanel::default()
         .frame(egui::Frame::none().inner_margin(egui::Margin {
-            left: 10.0,
-            right: 10.0,
+            left: layout::PAGE_MARGIN,
+            right: layout::PAGE_MARGIN,
             top: 6.0,
             bottom: 6.0,
         }))

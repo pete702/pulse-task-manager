@@ -130,7 +130,10 @@ pub fn render_mini_hud(
                 ui.label(egui::RichText::new("PULSE").monospace().size(13.0).strong());
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_button(ui, "X").on_hover_text("Exit PULSE").clicked() {
+                if crate::ui::pill::state_button(ui, "X", crate::ui::pill::ButtonKind::Danger, true)
+                    .on_hover_text("Exit PULSE")
+                    .clicked()
+                {
                     crate::platform::tray::set_allow_real_close(true);
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -175,7 +178,9 @@ pub fn render_mini_hud(
         }));
 
         ui.horizontal(|ui| {
-            let card_w = (ui.available_width() - 12.0) / 3.0;
+            let gap = crate::theme::layout::MINI_HUD_CARD_GAP;
+            ui.spacing_mut().item_spacing.x = gap;
+            let card_w = crate::theme::layout::mini_hud_card_width(ui.available_width(), gap);
             draw_metric_card(
                 ui,
                 card_w,

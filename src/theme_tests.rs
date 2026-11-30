@@ -46,7 +46,7 @@ fn test_card_frame_properties() {
     assert_eq!(frame.fill, colors::BG_CARD);
     assert_eq!(frame.stroke.width, colors::BORDER_WIDTH);
     assert_eq!(frame.stroke.color, colors::BORDER);
-    assert_eq!(frame.rounding, egui::Rounding::same(colors::RADIUS));
+    assert_eq!(frame.rounding, egui::Rounding::same(crate::theme::layout::RADIUS_MD));
     assert_eq!(frame.inner_margin.left, 12.0);
     assert_eq!(frame.inner_margin.right, 12.0);
     assert_eq!(frame.inner_margin.top, 12.0);
@@ -91,8 +91,41 @@ fn test_interaction_fill_colors_are_distinct() {
     assert_ne!(colors::HOVER, colors::ACTIVE);
     assert_ne!(colors::ELEVATED, colors::ACTIVE);
     assert_ne!(colors::BG_CARD, colors::ELEVATED);
-    assert_eq!(colors::ACCENT_CYAN, egui::Color32::from_rgb(0x21, 0xD2, 0xEE));
-    assert_eq!(colors::ACCENT_RED, egui::Color32::from_rgb(0xEE, 0x43, 0x43));
+    assert_eq!(colors::ACCENT_CYAN, egui::Color32::from_rgb(0x22, 0xD3, 0xEE));
+    assert_eq!(colors::ACCENT_RED, egui::Color32::from_rgb(0xEF, 0x44, 0x44));
+}
+
+#[test]
+fn canonical_tokens_match_design_md() {
+    use crate::theme::tokens::colors as c;
+    assert_eq!(c::BG_WINDOW, egui::Color32::from_rgb(0x09, 0x0D, 0x12));
+    assert_eq!(c::BG_CARD, egui::Color32::from_rgb(0x0F, 0x15, 0x1D));
+    assert_eq!(c::BORDER, egui::Color32::from_rgb(0x1E, 0x29, 0x3B));
+    assert_eq!(c::ELEVATED, egui::Color32::from_rgb(0x15, 0x1D, 0x28));
+    assert_eq!(c::ACCENT_PURPLE, egui::Color32::from_rgb(0xA8, 0x55, 0xF7));
+}
+
+#[test]
+fn typography_scale_matches_design_md() {
+    use crate::theme::typography::TextRole;
+    assert_eq!(TextRole::HeadlineLg.size(), 24.0);
+    assert_eq!(TextRole::HeadlineMd.line_height(), 24.0);
+    assert_eq!(TextRole::BodyMd.size(), 13.0);
+    assert_eq!(TextRole::TelemetryDisplay.size(), 20.0);
+    assert_eq!(TextRole::TelemetryUnit.size(), 11.0);
+    assert_eq!(TextRole::LabelSm.size(), 10.0);
+    assert_eq!(TextRole::HeadlineSm.weight(), 600);
+    assert_eq!(TextRole::TelemetryValue.weight(), 500);
+}
+
+#[test]
+fn layout_breakpoints_are_stable() {
+    use crate::theme::layout::{breakpoint, sidebar_width, Breakpoint};
+    assert_eq!(breakpoint(1600.0), Breakpoint::Wide);
+    assert_eq!(breakpoint(1280.0), Breakpoint::Medium);
+    assert_eq!(breakpoint(860.0), Breakpoint::Compact);
+    assert_eq!(sidebar_width(1600.0), 256.0);
+    assert_eq!(sidebar_width(860.0), 216.0);
 }
 
 #[test]
