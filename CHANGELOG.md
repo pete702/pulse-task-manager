@@ -1,5 +1,8 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.26]
+- **processes**: nine adaptive columns (PID, name, status, clones, CPU, RAM, 10s delta, disk I/O, EcoQoS); `STATUS` shows compact `HOG`/`LEAK`/`SUSP` chips, `ECO` shows only active throttling, and optional columns fold away on narrow windows instead of clipping.
+- **processes**: clean pill labels without bracket decoration, a compact hover tooltip instead of a full command-line sheet, and saved column widths migrate from the old seven-column layout.
 ## [0.6.25]
 - **shell**: 40px top bar with icon actions on narrow windows and full labels on wide ones, a right inset so the health pill never touches the edge, and a width-aware tray toggle.
 - **sidebar**: 68px cards with icon, badge, sparkline and a context line; English tab names (`Processor`), no `[01]` prefixes, and a scrollable column on short windows.

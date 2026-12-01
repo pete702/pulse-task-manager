@@ -23,15 +23,43 @@ pub(crate) fn row_meta<'a>(
     }
 }
 
-/// Builds the multi-line tooltip shown when hovering a process row.
+/// Builds the compact tooltip shown when hovering a process row.
+/// The full command line stays available through Ctrl+C and the row menu.
 pub(crate) fn hover_text(item: &ProcessCpuItem, raw_rows: &[RawProcessCpuRow]) -> String {
-    let (path, meta) = row_meta(item, raw_rows);
+    let (path, _) = row_meta(item, raw_rows);
     let known = if path.is_empty() { None } else { Some(path) }
         .or_else(|| (!item.exe_path.is_empty()).then(|| item.exe_path.as_ref()));
     let exe = crate::modules::cpu::exe_cache::resolve_exe_cached(item.pid, item.start_time, known);
-    let cmd = if meta.command_line.is_empty() { "-" } else { meta.command_line.as_ref() };
-    let usr = if meta.user.is_empty() { "-" } else { meta.user.as_ref() };
-    format!("{}\n{}\nCommandLine: {}\nUser: {}", item.name, exe, cmd, usr)
+    let exe = truncate_middle(&exe, 96);
+    let disk = item.disk_read_mb_s + item.disk_write_mb_s;
+    let mut out = format!(
+        "{} (PID {})\n{}\nCPU {} | RAM {} | DISK {:.1} MB/s\nRight-click for actions | Ctrl+C copies full details",
+        item.name, item.pid, exe, item.cpu_text, item.ram_text, disk
+    );
+    if let Some(rate) = crate::modules::memory::leak_detector::get_process_leak_mb_per_min(
+        item.pid,
+        item.start_time,
+    ) {
+        out.push_str(&format!("\nLEAK: +{rate} MB/min"));
+    }
+    if item.clone_count > 1 {
+        out.push_str(&format!(
+            "\nGroup: {}",
+            crate::modules::cpu::table_groups::group_member_count_label(item.clone_count)
+        ));
+    }
+    out
+}
+
+/// Keeps the head and tail of a long path so the file name stays readable.
+fn truncate_middle(text: &str, max: usize) -> String {
+    if text.chars().count() <= max || max < 12 {
+        return text.to_owned();
+    }
+    let keep = max - 3;
+    let tail: String = text.chars().skip(text.chars().count() - keep / 2).collect();
+    let head: String = text.chars().take(keep - keep / 2).collect();
+    format!("{head}...{tail}")
 }
 
 /// Builds the extended Ctrl+C summary for a process row.
@@ -45,4 +73,21 @@ pub(crate) fn copy_summary(item: &ProcessCpuItem, raw_rows: &[RawProcessCpuRow])
         path,
         &meta.command_line,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_middle;
+
+    #[test]
+    fn middle_truncation_keeps_both_ends() {
+        let long = r"C:\Program Files\Vendor\Product\bin\very_long_executable_name.exe";
+        let out = truncate_middle(long, 40);
+        assert!(out.chars().count() <= 40);
+        assert!(out.starts_with(r"C:\Program"));
+        assert!(out.ends_with(".exe"));
+        assert!(out.contains("..."));
+        assert_eq!(truncate_middle("short.exe", 40), "short.exe");
+        assert_eq!(truncate_middle(long, 4), long);
+    }
 }

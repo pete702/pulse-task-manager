@@ -1,7 +1,10 @@
 //! Unified process table body with sortable headers, bars, and row actions.
 use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
 use crate::modules::cpu::table_body_hover::{copy_summary, hover_text};
-use crate::modules::cpu::table_cols::{col_widths, compute_col_x, draw_separators, truncate_name};
+use crate::modules::cpu::table_cols::{
+    col_widths, compute_col_x, draw_separators, truncate_name, visible_cols, ColWidths, COL_CLONES,
+    COL_CPU, COL_DELTA, COL_DISK, COL_ECO, COL_NAME, COL_PID, COL_RAM, COL_STATUS,
+};
 use crate::modules::cpu::table_menu::{render_sort_button, show_row_menu};
 use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
 use crate::modules::cpu::table_tree::{tree_indent, CpuViewMode};
@@ -11,22 +14,32 @@ use eframe::egui;
 
 const DELTA_ALERT_BYTES: i64 = 50 * 1024 * 1024;
 const EMERALD: egui::Color32 = egui::Color32::from_rgb(0x00, 0xE0, 0x80);
-const HDR: [(&str, CpuSortCol); 7] = [
-    ("PID", CpuSortCol::Pid),
-    ("PROCESS NAME", CpuSortCol::Name),
-    ("CLONES", CpuSortCol::CloneCount),
-    ("CPU %", CpuSortCol::CpuPct),
-    ("MEMORY (RAM)", CpuSortCol::RamBytes),
-    ("10s DELTA", CpuSortCol::Delta),
-    ("DISK I/O", CpuSortCol::DiskIo),
+
+#[derive(Clone, Copy)]
+struct Hdr {
+    label: &'static str,
+    sort: Option<CpuSortCol>,
+}
+
+const HDR: [Hdr; 9] = [
+    Hdr { label: "PID", sort: Some(CpuSortCol::Pid) },
+    Hdr { label: "PROCESS NAME", sort: Some(CpuSortCol::Name) },
+    Hdr { label: "STATUS", sort: None },
+    Hdr { label: "CLONES", sort: Some(CpuSortCol::CloneCount) },
+    Hdr { label: "CPU %", sort: Some(CpuSortCol::CpuPct) },
+    Hdr { label: "MEMORY (RAM)", sort: Some(CpuSortCol::RamBytes) },
+    Hdr { label: "10s DELTA", sort: Some(CpuSortCol::Delta) },
+    Hdr { label: "DISK I/O", sort: Some(CpuSortCol::DiskIo) },
+    Hdr { label: "ECO", sort: Some(CpuSortCol::Eco) },
 ];
 
-fn cell_r(col_x: &[f32; 7], col_w: &[f32; 7], i: usize, top: f32, bot: f32) -> egui::Rect {
+fn cell_r(col_x: &ColWidths, col_w: &ColWidths, i: usize, top: f32, bot: f32) -> egui::Rect {
     egui::Rect::from_min_max(
         egui::pos2(col_x[i] + 6.0, top),
         egui::pos2(col_x[i] + col_w[i] - 6.0, bot),
     )
 }
+
 fn txt(ui: &egui::Ui, r: egui::Rect, s: &str, c: egui::Color32) {
     ui.painter().with_clip_rect(r).text(
         r.left_center(),
@@ -35,6 +48,48 @@ fn txt(ui: &egui::Ui, r: egui::Rect, s: &str, c: egui::Color32) {
         egui::FontId::monospace(11.0),
         c,
     );
+}
+
+/// Small rounded chip used by the STATUS column; returns the next free x.
+fn chip(ui: &egui::Ui, x: f32, row: egui::Rect, text: &str, color: egui::Color32) -> f32 {
+    let w = text.chars().count() as f32 * 6.0 + 8.0;
+    if x + w > row.right() {
+        return x;
+    }
+    let r = egui::Rect::from_min_max(
+        egui::pos2(x, row.center().y - 7.0),
+        egui::pos2(x + w, row.center().y + 7.0),
+    );
+    let painter = ui.painter();
+    painter.rect_filled(r, egui::Rounding::same(3.0_f32), color.gamma_multiply(0.16));
+    painter.text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::monospace(9.0),
+        color,
+    );
+    x + w + 3.0
+}
+
+/// HOG / LEAK / SUSP badges, at most three per row.
+fn draw_status_badges(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    item: &ProcessCpuItem,
+    suspended: bool,
+    leak_mb_per_min: Option<u32>,
+) {
+    let mut x = rect.left();
+    if item.is_cpu_hog {
+        x = chip(ui, x, rect, "HOG", colors::ACCENT_RED);
+    }
+    if leak_mb_per_min.is_some() {
+        x = chip(ui, x, rect, "LEAK", colors::ACCENT_RED);
+    }
+    if suspended {
+        chip(ui, x, rect, "SUSP", colors::ACCENT_AMBER);
+    }
 }
 
 /// Renders the full-width virtualized process table.
@@ -51,19 +106,40 @@ pub fn render_virtualized_table(
     let max_body = (ui.available_height() - 48.0).max(60.0);
     let scroll_h = height.min(max_body);
     let raw_avail = ui.available_width();
+    let vis = visible_cols(raw_avail);
     let mut widths = col_widths(ui, raw_avail);
     let fitted_w: f32 = widths.iter().sum();
     let (header_rect, _) = ui.allocate_exact_size(egui::vec2(fitted_w, 24.0), egui::Sense::hover());
     let col_x = compute_col_x(header_rect.left(), &widths);
-    for (i, (label, sc)) in HDR.iter().enumerate() {
+    for (i, hdr) in HDR.iter().enumerate() {
+        if !vis[i] {
+            continue;
+        }
         let hr = cell_r(&col_x, &widths, i, header_rect.top(), header_rect.bottom());
         let mut hui = ui.child_ui(hr, egui::Layout::left_to_right(egui::Align::Center));
-        let resp = render_sort_button(&mut hui, label, state.sort_col == *sc, state.sort_asc);
-        if resp.clicked() {
-            state.set_sort(*sc);
-        }
-        if *sc == CpuSortCol::Delta {
-            resp.on_hover_text(delta_tooltip_text());
+        match hdr.sort {
+            Some(sc) => {
+                let resp =
+                    render_sort_button(&mut hui, hdr.label, state.sort_col == sc, state.sort_asc);
+                if resp.clicked() {
+                    state.set_sort(sc);
+                }
+                if sc == CpuSortCol::Delta {
+                    resp.on_hover_text(delta_tooltip_text());
+                } else if sc == CpuSortCol::Eco {
+                    resp.on_hover_text("EcoQoS: power-throttled background work");
+                }
+            }
+            None => {
+                hui.add(
+                    egui::Label::new(
+                        egui::RichText::new(hdr.label)
+                            .font(egui::FontId::monospace(10.0))
+                            .color(colors::TEXT_SECONDARY),
+                    )
+                    .selectable(false),
+                );
+            }
         }
     }
     let tbl_r = egui::Rect::from_min_max(
@@ -94,23 +170,21 @@ pub fn render_virtualized_table(
                 }
                 let top = rr.top();
                 let bot = rr.bottom();
-                let c0 = cell_r(&col_x, &widths, 0, top, bot);
-                let cc = if selected { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-                txt(ui, c0, &item.pid_text, cc);
-                let c1 = cell_r(&col_x, &widths, 1, top, bot);
-                let mut nm = if state.view_mode == CpuViewMode::Tree && item.tree_depth > 0 {
-                    format!("{}{}", tree_indent(item.tree_depth), item.name)
-                } else {
-                    item.name.to_string()
-                };
                 let suspended = crate::platform::suspend::is_process_suspended(
                     item.pid,
                     item.creation_time.unwrap_or(0),
                 );
-                if suspended {
-                    nm = format!("[SUSPENDED] {nm}");
-                }
-                let shown = truncate_name(&nm, widths[1]);
+                let c0 = cell_r(&col_x, &widths, COL_PID, top, bot);
+                let cc = if selected { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
+                txt(ui, c0, &item.pid_text, cc);
+
+                let c1 = cell_r(&col_x, &widths, COL_NAME, top, bot);
+                let nm = if state.view_mode == CpuViewMode::Tree && item.tree_depth > 0 {
+                    format!("{}{}", tree_indent(item.tree_depth), item.name)
+                } else {
+                    item.name.to_string()
+                };
+                let shown = truncate_name(&nm, widths[COL_NAME]);
                 let nc = if suspended {
                     colors::ACCENT_AMBER
                 } else if selected {
@@ -119,35 +193,27 @@ pub fn render_virtualized_table(
                     colors::TEXT_PRIMARY
                 };
                 txt(ui, c1, &shown, nc);
-                if item.is_cpu_hog {
-                    let hog = egui::Rect::from_min_max(
-                        egui::pos2(c1.right() - 34.0, top),
-                        egui::pos2(c1.right(), bot),
+
+                if vis[COL_STATUS] {
+                    let c_status = cell_r(&col_x, &widths, COL_STATUS, top, bot);
+                    let leak = crate::modules::memory::leak_detector::get_process_leak_mb_per_min(
+                        item.pid,
+                        item.start_time,
                     );
-                    ui.painter().with_clip_rect(hog).text(
-                        hog.right_center(),
-                        egui::Align2::RIGHT_CENTER,
-                        "[HOG]",
-                        egui::FontId::monospace(10.0),
-                        colors::ACCENT_RED,
-                    );
+                    draw_status_badges(ui, c_status, item, suspended, leak);
                 }
-                let c2 = cell_r(&col_x, &widths, 2, top, bot);
-                let ccc =
-                    if item.clone_count > 1 { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-                let clone_label = if item.clone_count > 1 {
-                    format!(
-                        "{} {}",
-                        item.clone_text,
-                        crate::modules::cpu::table_groups::group_member_count_label(
-                            item.clone_count
-                        )
-                    )
-                } else {
-                    item.clone_text.to_string()
-                };
-                txt(ui, c2, &clone_label, ccc);
-                let c3 = cell_r(&col_x, &widths, 3, top, bot);
+
+                if vis[COL_CLONES] {
+                    let c2 = cell_r(&col_x, &widths, COL_CLONES, top, bot);
+                    let ccc = if item.clone_count > 1 {
+                        colors::ACCENT_CYAN
+                    } else {
+                        colors::TEXT_SECONDARY
+                    };
+                    txt(ui, c2, &item.clone_text, ccc);
+                }
+
+                let c3 = cell_r(&col_x, &widths, COL_CPU, top, bot);
                 if item.cpu_pct >= 0.5 {
                     table_kit::draw_cell_usage_bar(ui, c3, item.cpu_pct / 100.0, item.is_cpu_hog);
                 }
@@ -161,58 +227,60 @@ pub fn render_virtualized_table(
                     egui::Color32::from_rgb(92, 104, 122)
                 };
                 txt(ui, c3, &item.cpu_text, cpu_c);
-                let bw = (widths[4] - 14.0).max(20.0);
+
+                let bw = (widths[COL_RAM] - 14.0).max(20.0);
                 let ram_bar = egui::Rect::from_min_max(
-                    egui::pos2(col_x[4] + 6.0, top),
-                    egui::pos2(col_x[4] + 6.0 + bw, bot),
+                    egui::pos2(col_x[COL_RAM] + 6.0, top),
+                    egui::pos2(col_x[COL_RAM] + 6.0 + bw, bot),
                 );
                 let ratio = (item.ram_bytes as f32 / max_ram).clamp(0.0, 1.0);
                 if ratio * 100.0 >= 0.5 {
                     table_kit::draw_cell_usage_bar(ui, ram_bar, ratio, false);
                 }
-                let c4 = cell_r(&col_x, &widths, 4, top, bot);
+                let c4 = cell_r(&col_x, &widths, COL_RAM, top, bot);
                 txt(ui, c4, &item.ram_text, colors::TEXT_PRIMARY);
-                if let Some(rate) =
-                    crate::modules::memory::leak_detector::get_process_leak_mb_per_min(
-                        item.pid,
-                        item.start_time,
-                    )
-                {
-                    let badge = crate::modules::memory::leak_detector::format_leak_badge(rate);
-                    let lr = egui::Rect::from_min_max(
-                        egui::pos2(c4.right() - 92.0, top),
-                        egui::pos2(c4.right(), bot),
-                    );
-                    ui.painter().with_clip_rect(lr).text(
-                        lr.right_center(),
-                        egui::Align2::RIGHT_CENTER,
-                        &badge,
-                        egui::FontId::monospace(9.0),
-                        colors::ACCENT_RED,
-                    );
+
+                if vis[COL_DELTA] {
+                    let c5 = cell_r(&col_x, &widths, COL_DELTA, top, bot);
+                    let stable = item.ram_delta_10s.abs() < 512 * 1024;
+                    let dc = if stable {
+                        colors::TEXT_SECONDARY
+                    } else if item.ram_delta_10s < 0 {
+                        EMERALD
+                    } else if item.ram_delta_10s >= DELTA_ALERT_BYTES {
+                        colors::ACCENT_RED
+                    } else {
+                        colors::ACCENT_AMBER
+                    };
+                    txt(ui, c5, &item.delta_text, dc);
                 }
-                let c5 = cell_r(&col_x, &widths, 5, top, bot);
-                let stable = item.ram_delta_10s.abs() < 512 * 1024;
-                let dc = if stable {
-                    colors::TEXT_SECONDARY
-                } else if item.ram_delta_10s < 0 {
-                    EMERALD
-                } else if item.ram_delta_10s >= DELTA_ALERT_BYTES {
-                    colors::ACCENT_RED
-                } else {
-                    colors::ACCENT_AMBER
-                };
-                txt(ui, c5, &item.delta_text, dc);
-                let c6 = cell_r(&col_x, &widths, 6, top, bot);
-                let total_io = item.disk_read_mb_s + item.disk_write_mb_s;
-                let ic = if total_io >= 20.0 {
-                    colors::ACCENT_AMBER
-                } else if total_io >= 0.1 {
-                    colors::ACCENT_CYAN
-                } else {
-                    egui::Color32::from_rgb(92, 104, 122)
-                };
-                txt(ui, c6, &item.disk_io_text, ic);
+
+                if vis[COL_DISK] {
+                    let c6 = cell_r(&col_x, &widths, COL_DISK, top, bot);
+                    let total_io = item.disk_read_mb_s + item.disk_write_mb_s;
+                    let ic = if total_io >= 20.0 {
+                        colors::ACCENT_AMBER
+                    } else if total_io >= 0.1 {
+                        colors::ACCENT_CYAN
+                    } else {
+                        egui::Color32::from_rgb(92, 104, 122)
+                    };
+                    txt(ui, c6, &item.disk_io_text, ic);
+                }
+
+                if vis[COL_ECO] {
+                    let c7 = cell_r(&col_x, &widths, COL_ECO, top, bot);
+                    let (label, color) = if item.eco_mixed {
+                        ("MIX", colors::ACCENT_AMBER)
+                    } else {
+                        match item.eco_qos {
+                            Some(true) => ("ECO", colors::EMERALD),
+                            Some(false) | None => ("--", colors::TEXT_MUTED),
+                        }
+                    };
+                    txt(ui, c7, label, color);
+                }
+
                 let hov = resp.hovered();
                 // A right-click opens the menu later in this frame, so count it as open.
                 menu_open |= resp.secondary_clicked() || resp.context_menu_opened();

@@ -51,11 +51,8 @@ pub fn render_cpu_table(
 }
 fn badge(ui: &mut egui::Ui) {
     let elevated = is_app_elevated();
-    let (text, color) = if elevated {
-        ("[ ADMIN ]", colors::ACCENT_CYAN)
-    } else {
-        ("[ USER ]", colors::TEXT_SECONDARY)
-    };
+    let (text, color) =
+        if elevated { ("ADMIN", colors::ACCENT_CYAN) } else { ("USER", colors::TEXT_SECONDARY) };
     ui.label(egui::RichText::new(text).monospace().size(11.0).color(color));
 }
 fn filter_field(ui: &mut egui::Ui, state: &mut CpuTableState, fw: f32) {
@@ -79,7 +76,7 @@ fn clear_btn(ui: &mut egui::Ui, state: &mut CpuTableState) {
     if ui
         .add_enabled(
             !state.search_query.is_empty(),
-            egui::Button::new(egui::RichText::new("[X]").monospace().size(11.0)),
+            egui::Button::new(egui::RichText::new("Clear").monospace().size(11.0)),
         )
         .clicked()
     {
@@ -87,11 +84,9 @@ fn clear_btn(ui: &mut egui::Ui, state: &mut CpuTableState) {
     }
 }
 fn group_density(ui: &mut egui::Ui, state: &mut CpuTableState) {
-    for (mode, label) in [
-        (CpuViewMode::Flat, "[ Flat ]"),
-        (CpuViewMode::Clones, "[ Clones ]"),
-        (CpuViewMode::Tree, "[ Tree ]"),
-    ] {
+    for (mode, label) in
+        [(CpuViewMode::Flat, "Flat"), (CpuViewMode::Clones, "Clones"), (CpuViewMode::Tree, "Tree")]
+    {
         let active = state.view_mode == mode;
         let color = if active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
         if action_button(ui, true, label, color).clicked() {
@@ -99,7 +94,7 @@ fn group_density(ui: &mut egui::Ui, state: &mut CpuTableState) {
         }
     }
     super::table_tools::render_pick_button(ui);
-    let label = if state.comfort_density { "[ Comfort ]" } else { "[ Compact ]" };
+    let label = if state.comfort_density { "Comfort" } else { "Compact" };
     if action_button(ui, true, label, colors::TEXT_SECONDARY).clicked() {
         state.comfort_density = !state.comfort_density;
     }
@@ -145,11 +140,11 @@ fn right_controls(
     state: &mut CpuTableState,
 ) {
     let purge_ok = !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
-    if action_button(ui, purge_ok, "[ Purge All RAM ]", colors::ACCENT_CYAN).clicked() {
+    if action_button(ui, purge_ok, "Purge RAM", colors::ACCENT_CYAN).clicked() {
         do_purge(raw_rows, state);
     }
     ui.add_space(8.0);
-    let pause_label = if state.paused { "Resume List" } else { "Freeze List" };
+    let pause_label = if state.paused { "Resume" } else { "Freeze" };
     if ui
         .button(pause_label)
         .on_hover_text(
@@ -160,11 +155,14 @@ fn right_controls(
         state.toggle_pause();
     }
     ui.add_space(8.0);
-    ui.label(
-        egui::RichText::new(format!("{} / {} rows", shown, total))
-            .monospace()
-            .size(11.0)
-            .color(colors::TEXT_SECONDARY),
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(format!("{} / {} rows", shown, total))
+                .monospace()
+                .size(11.0)
+                .color(colors::TEXT_SECONDARY),
+        )
+        .wrap(false),
     );
 }
 fn render_toolbar(
@@ -204,13 +202,13 @@ fn render_toolbar(
                 |ui| {
                     let purge_ok =
                         !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
-                    if action_button(ui, purge_ok, "[ Purge All RAM ]", colors::ACCENT_CYAN)
+                    if action_button(ui, purge_ok, "Purge RAM", colors::ACCENT_CYAN)
                         .clicked()
                     {
                         do_purge(raw_rows, state);
                     }
                     ui.add_space(8.0);
-                    let pause_label = if state.paused { "Resume List" } else { "Freeze List" };
+                    let pause_label = if state.paused { "Resume" } else { "Freeze" };
                     if ui
                         .button(pause_label)
                         .on_hover_text(
@@ -221,11 +219,14 @@ fn render_toolbar(
                         state.toggle_pause();
                     }
                     ui.add_space(8.0);
-                    ui.label(
-                        egui::RichText::new(format!("{} / {} rows", shown, total))
-                            .monospace()
-                            .size(11.0)
-                            .color(colors::TEXT_SECONDARY),
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{} / {} rows", shown, total))
+                                .monospace()
+                                .size(11.0)
+                                .color(colors::TEXT_SECONDARY),
+                        )
+                        .wrap(false),
                     );
                 },
             );

@@ -31,10 +31,10 @@ impl ProcessQuickFilter {
     }
     pub fn label(self) -> &'static str {
         match self {
-            ProcessQuickFilter::All => "[ All ]",
-            ProcessQuickFilter::ActiveLoad => "[ Active CPU/Disk ]",
-            ProcessQuickFilter::HighRam => "[ RAM > 200 MB ]",
-            ProcessQuickFilter::EcoQos => "[ EcoQoS ]",
+            ProcessQuickFilter::All => "All",
+            ProcessQuickFilter::ActiveLoad => "Active CPU/Disk",
+            ProcessQuickFilter::HighRam => "RAM > 200 MB",
+            ProcessQuickFilter::EcoQos => "EcoQoS",
         }
     }
     pub fn matches(self, cpu: f32, ram: u64, io: f32, eco: Option<bool>) -> bool {

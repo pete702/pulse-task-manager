@@ -181,9 +181,9 @@ pub fn show_row_menu(
     if let Some((p_mask, e_mask)) = hybrid_masks {
         let blocked = crate::platform::protected::is_process_protected(item.pid, path);
         for (label, tip, mode) in [
-            ("[ P-Cores ]", "Pin process to Performance cores", AffinityMode::PCores),
-            ("[ E-Cores ]", "Pin process to Efficiency cores", AffinityMode::ECores),
-            ("[ All Cores ]", "Reset process affinity to all CPU cores", AffinityMode::AllCores),
+            ("P-Cores", "Pin process to Performance cores", AffinityMode::PCores),
+            ("E-Cores", "Pin process to Efficiency cores", AffinityMode::ECores),
+            ("All Cores", "Reset process affinity to all CPU cores", AffinityMode::AllCores),
         ] {
             let button = egui::Button::new(egui::RichText::new(label).monospace().size(11.0));
             let response = ui.add_enabled(!blocked, button).on_hover_text(tip);

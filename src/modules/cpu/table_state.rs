@@ -15,6 +15,7 @@ pub enum CpuSortCol {
     CloneCount,
     Delta,
     DiskIo,
+    Eco,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CpuTableCacheKey(u64, String, CpuSortCol, bool, u8, u8);

@@ -85,7 +85,7 @@ fn parse_nan_inf_win_fallback() {
 #[test]
 fn roundtrip_cpu_col_widths() {
     let s = PersistedState {
-        cpu_col_widths: Some([56.0, 210.0, 64.0, 78.0, 140.0, 96.0, 88.0]),
+        cpu_col_widths: Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
         ..Default::default()
     };
     assert_eq!(parse(&serialize(&s)).cpu_col_widths, s.cpu_col_widths);
@@ -93,7 +93,7 @@ fn roundtrip_cpu_col_widths() {
 #[test]
 fn version1_roundtrip_and_v0_compat() {
     let s = PersistedState {
-        cpu_col_widths: Some([56.0, 210.0, 64.0, 78.0, 140.0, 96.0, 88.0]),
+        cpu_col_widths: Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
         ..Default::default()
     };
     let text = serialize(&s);
@@ -116,7 +116,12 @@ fn parse_col_widths_accepts_valid() {
     let mut iss = 0u32;
     assert_eq!(
         parse_col_widths("56,210,64,78,140,96,88", &mut iss),
-        Some([56.0, 210.0, 64.0, 78.0, 140.0, 96.0, 88.0])
+        Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
+        "seven old columns migrate into the new order"
+    );
+    assert_eq!(
+        parse_col_widths("56,210,92,64,78,140,96,88,50", &mut iss),
+        Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0])
     );
     assert_eq!(iss, 0);
 }
@@ -127,7 +132,7 @@ fn parse_col_widths_rejects_invalid() {
     assert!(parse_col_widths("56,inf,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("56,1600.1,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("1500,1500,1500,1500,10,10,10", &mut iss).is_none());
-    assert!(parse_col_widths("56,210,64,78,140,96", &mut iss).is_none());
+    assert!(parse_col_widths("56,210,92,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("23.9,210,64,78,140,96,88", &mut iss).is_none());
     assert!(iss > 0);
 }

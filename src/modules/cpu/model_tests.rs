@@ -49,7 +49,7 @@ fn test_process_cpu_item_formatting() {
     assert_eq!(item.ram_text.as_ref(), "200.00 MiB");
     item.clone_count = 5;
     item.update_formatted();
-    assert_eq!(item.clone_text.as_ref(), "[5]x");
+    assert_eq!(item.clone_text.as_ref(), "5x");
 }
 #[test]
 fn item_clamps_nonfinite_cpu() {

@@ -77,6 +77,11 @@ pub fn sort_slice(items: &mut [ProcessCpuItem], col: CpuSortCol, asc: bool) {
             CpuSortCol::Delta => a.ram_delta_10s.cmp(&b.ram_delta_10s),
             CpuSortCol::CpuPct => cmp_cpu_pct(a.cpu_pct, b.cpu_pct),
             CpuSortCol::DiskIo => table_rows::cmp_disk_io(a, b),
+            CpuSortCol::Eco => a
+                .eco_qos
+                .unwrap_or(false)
+                .cmp(&b.eco_qos.unwrap_or(false))
+                .then_with(|| a.eco_mixed.cmp(&b.eco_mixed)),
         };
         let directed = if asc { ord } else { ord.reverse() };
         if directed != std::cmp::Ordering::Equal {

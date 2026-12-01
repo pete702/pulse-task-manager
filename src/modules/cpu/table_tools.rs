@@ -11,7 +11,7 @@ use std::time::Instant;
 /// Draws the pick-window toggle in the process table toolbar.
 pub fn render_pick_button(ui: &mut egui::Ui) {
     let armed = crate::platform::pick_window::is_pick_window_armed();
-    let label = if armed { "[ Picking... Esc ]" } else { "[ Pick Window ]" };
+    let label = if armed { "Picking... Esc" } else { "Pick Window" };
     let color = if armed { colors::ACCENT_AMBER } else { colors::ACCENT_CYAN };
     if crate::modules::cpu::table_menu::action_button(ui, true, label, color).clicked() {
         if armed {

@@ -39,12 +39,12 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 
 ## Tabs
 
-- `[00] Processes` -- unified process table, search, clone grouping, EcoQoS, trim, suspend/resume, end task
-- `[01] Memory (RAM)` -- composition bar, commit charge, kernel pools, history chart
-- `[02] Processor (CPU)` -- per-core grid, bottleneck alert, process CPU table
-- `[03] Storage` -- physical disks, I/O rates, freeze spike blackbox
-- `[04] Network` -- adapter throughput, ping/jitter radar, connection grade, optional TCP probe toggle
-- `[05] System & GPU` -- adapter VRAM telemetry, per-process GPU engine/VRAM table, stale-data badges
+- `Processes` -- nine adaptive columns (status and EcoQoS badges), search, clone grouping, trim, suspend/resume, end task
+- `Memory (RAM)` -- composition bar, commit charge, kernel pools, history chart
+- `Processor (CPU)` -- per-core grid, bottleneck alert, process CPU table
+- `Storage` -- physical disks, I/O rates, freeze spike blackbox
+- `Network` -- adapter throughput, ping/jitter radar, connection grade, optional TCP probe toggle
+- `System & GPU` -- adapter VRAM telemetry, per-process GPU engine/VRAM table, stale-data badges
 
 ## Hotkeys
 
@@ -71,7 +71,7 @@ Five direct dependencies, all pinned exactly: `eframe`, `egui`, `egui_plot`, `sy
 ## CLI Flags
 
 ```powershell
-pulse_manager.exe --version   # Prints: PULSE v0.6.25 (pulse_manager)
+pulse_manager.exe --version   # Prints: PULSE v0.6.26 (pulse_manager)
 pulse_manager.exe --help      # Prints usage
 pulse_manager.exe --self-test # Headless CI self-test
 pulse_manager.exe --lang=en   # Force English UI

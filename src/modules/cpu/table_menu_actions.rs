@@ -194,15 +194,15 @@ pub(crate) fn render_bottom_action_bar(
             }
         }
         if let Some(item) = selected {
-            if action_button(ui, can_act, "[ Trim RAM ]", colors::ACCENT_CYAN).clicked() {
+            if action_button(ui, can_act, "Trim RAM", colors::ACCENT_CYAN).clicked() {
                 let t = resolve_group_targets(item, state.group_clones, raw);
                 spawn_trim(state, t, item.name.to_string());
             }
-            if action_button(ui, can_act, "[ EcoQoS ]", crate::theme::OPTIMAL_EMERALD).clicked() {
+            if action_button(ui, can_act, "EcoQoS", crate::theme::OPTIMAL_EMERALD).clicked() {
                 let t = resolve_group_targets(item, state.group_clones, raw);
                 spawn_eco(state, t, item.name.to_string(), item.eco_qos != Some(true));
             }
-            if action_button(ui, can_act, "[ Open Location ]", colors::TEXT_PRIMARY).clicked() {
+            if action_button(ui, can_act, "Open Location", colors::TEXT_PRIMARY).clicked() {
                 let t = resolve_group_targets(item, state.group_clones, raw);
                 spawn_open(state, t);
             }
@@ -221,7 +221,7 @@ pub(crate) fn render_bottom_action_bar(
                 item.pid,
                 item.creation_time.unwrap_or(0),
             );
-            let label = if suspended { "[ Resume ]" } else { "[ Suspend ]" };
+            let label = if suspended { "Resume" } else { "Suspend" };
             if action_button(ui, can_act && !blocked, label, colors::ACCENT_AMBER).clicked() {
                 let t = resolve_group_targets(item, state.group_clones, raw);
                 if suspended {
@@ -232,13 +232,11 @@ pub(crate) fn render_bottom_action_bar(
             }
             if let Some((armed, _, _)) = state.confirm_kill {
                 if armed == item.pid {
-                    if action_button(ui, true, "[ Cancel ]", colors::TEXT_SECONDARY).clicked() {
+                    if action_button(ui, true, "Cancel", colors::TEXT_SECONDARY).clicked() {
                         state.confirm_kill = None;
                         state.last_action_msg = Some(("Kill cancelled".to_owned(), Instant::now()));
                     }
-                    if action_button(ui, true, "[ Confirm Kill (3s) ]", colors::ACCENT_RED)
-                        .clicked()
-                    {
+                    if action_button(ui, true, "Confirm Kill (3s)", colors::ACCENT_RED).clicked() {
                         let frozen =
                             state.confirm_kill.take().map(|(_, t, _)| t).unwrap_or_default();
                         spawn_kill(state, frozen, item.name.to_string());
@@ -246,7 +244,7 @@ pub(crate) fn render_bottom_action_bar(
                 } else {
                     state.confirm_kill = None;
                 }
-            } else if action_button(ui, can_act, "[ End Task ]", colors::ACCENT_RED).clicked() {
+            } else if action_button(ui, can_act, "End Task", colors::ACCENT_RED).clicked() {
                 let gc = state.group_clones;
                 crate::modules::cpu::table_menu::arm_context_menu_kill(state, item, gc, raw);
                 let m =

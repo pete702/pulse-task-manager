@@ -40,8 +40,8 @@ pub fn serialize(s: &crate::core::persist::PersistedState) -> String {
     );
     if let Some(w) = s.cpu_col_widths {
         out.push_str(&format!(
-            "cpu_col_widths={:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1}\n",
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6]
+            "cpu_col_widths={:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1}\n",
+            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
         ));
     }
     out.push_str(&format!("global_hotkey_enabled={}\n", b(s.global_hotkey_enabled)));
@@ -110,16 +110,22 @@ fn clamp_window(v: &str, def: u32, i: &mut u32) -> u32 {
     }
     c
 }
-pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 7]> {
-    let p: Vec<f32> = v.split(',').map(|x| x.trim().parse::<f32>().unwrap_or(f32::NAN)).collect();
-    if p.len() != 7
+pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
+    let mut p: Vec<f32> =
+        v.split(',').map(|x| x.trim().parse::<f32>().unwrap_or(f32::NAN)).collect();
+    // 0.6.24 and older stored seven columns; migrate them into the new order.
+    if p.len() == 7 {
+        p.insert(2, 92.0);
+        p.push(50.0);
+    }
+    if p.len() != 9
         || !p.iter().all(|x| x.is_finite() && *x >= 24.0 && *x <= 1600.0)
         || p.iter().sum::<f32>() > 6000.0
     {
         *i += 1;
         return None;
     }
-    Some([p[0], p[1], p[2], p[3], p[4], p[5], p[6]])
+    Some([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]])
 }
 fn parse_f32(v: &str, def: f32, lo: f32, hi: f32, i: &mut u32) -> f32 {
     let raw = v.parse::<f32>().ok().filter(|x| x.is_finite());
@@ -141,11 +147,11 @@ fn parse_bool(v: &str, default: bool, i: &mut u32) -> bool {
     }
 }
 fn sort_col_str(col: CpuSortCol) -> &'static str {
-    ["cpu", "name", "pid", "ram", "clones", "delta", "disk_io"][col as usize]
+    ["cpu", "name", "pid", "ram", "clones", "delta", "disk_io", "eco"][col as usize]
 }
 fn sort_col_from_str(v: &str) -> CpuSortCol {
     use CpuSortCol::*;
-    [CpuPct, Name, Pid, RamBytes, CloneCount, Delta, DiskIo]
+    [CpuPct, Name, Pid, RamBytes, CloneCount, Delta, DiskIo, Eco]
         .into_iter()
         .find(|&c| sort_col_str(c) == v.trim().to_ascii_lowercase())
         .unwrap_or(CpuPct)

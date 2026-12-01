@@ -123,7 +123,7 @@ pub struct PersistedState {
     pub sidebar_hidden: bool,
     pub win_w: f32,
     pub win_h: f32,
-    pub cpu_col_widths: Option<[f32; 7]>,
+    pub cpu_col_widths: Option<[f32; 9]>,
 }
 impl Default for PersistedState {
     fn default() -> Self {

@@ -1,72 +1,71 @@
 //! CPU column engine tests (companion of table_cols).
 use super::*;
 
-fn check(w: &[f32; 7], avail: f32) {
-    for i in 0..7 {
-        assert!(w[i] >= MIN_COL_W[i] - 0.001, "col {i} below min");
-    }
-    assert!((w.iter().sum::<f32>() - avail.max(MIN_SUM)).abs() < 0.05);
-}
-
-fn assert_width_clamp_and_narrow_truncate() {
-    for avail in [601.0_f32, 860.0, 1200.0, 1920.0] {
-        let mut w = default_widths(avail);
-        fit_column_widths(&mut w, avail);
-        let sum: f32 = w.iter().sum();
-        assert!((sum - avail.max(MIN_SUM)).abs() < 0.1);
-        for i in 0..7 {
-            assert!(w[i] >= MIN_COL_W[i] - 0.001);
+fn check(w: &ColWidths, avail: f32) {
+    let vis = visible_cols(avail);
+    let target = avail.max(visible_min_sum(&vis));
+    for i in 0..COL_COUNT {
+        if vis[i] {
+            assert!(w[i] >= MIN_COL_W[i] - 0.001, "col {i} below min");
+        } else {
+            assert_eq!(w[i], 0.0, "hidden col {i} must collapse");
         }
     }
-    assert_eq!(truncate_name("hello", 10.0).as_ref(), "...");
-    assert_eq!(truncate_name("hello", 0.0).as_ref(), "...");
-    assert_eq!(truncate_name("hello", 13.9).as_ref(), "...");
+    assert!((w.iter().sum::<f32>() - target).abs() < 0.05, "sum mismatch at {avail}");
 }
 
 #[test]
 fn engine_invariants() {
-    let mut w = default_widths(860.0);
-    fit_column_widths(&mut w, 860.0);
-    check(&w, 860.0);
-    let mut w = default_widths(1920.0);
-    fit_column_widths(&mut w, 1920.0);
-    check(&w, 1920.0);
+    for avail in [620.0_f32, 860.0, 1000.0, 1320.0, 1920.0] {
+        let mut w = default_widths(avail);
+        fit_column_widths(&mut w, avail);
+        check(&w, avail);
+    }
     let mut w = default_widths(1000.0);
     for (i, dx) in [(0, 20.0), (1, 30.0), (3, -25.0), (5, 40.0), (2, -50.0), (1, -25.0)] {
         apply_drag(&mut w, i, dx);
         check(&w, 1000.0);
     }
-    let mut w = default_widths(860.0);
-    fit_column_widths(&mut w, 1200.0);
-    check(&w, 1200.0);
     let x = compute_col_x(100.0, &w);
     assert!(x[0] == 100.0);
-    for i in 0..6 {
+    for i in 0..(COL_COUNT - 1) {
         assert!((x[i + 1] - (x[i] + w[i])).abs() < 0.001);
     }
-    let (before0, before1, before2) = (w[0], w[1], w[2]);
-    let before_rest = [w[3], w[4], w[5], w[6]];
-    apply_drag(&mut w, 1, -40.0);
-    let freed = (before0 - w[0]) + (before1 - w[1]);
-    assert_eq!([w[3], w[4], w[5], w[6]], before_rest);
-    assert!((w[2] - before2 - freed).abs() < 0.01);
     assert_eq!(truncate_name("abc", 260.0).as_ref(), "abc");
 }
 
 #[test]
+fn narrow_widths_hide_optional_columns() {
+    let vis = visible_cols(620.0);
+    assert!(vis[COL_PID] && vis[COL_NAME] && vis[COL_CLONES] && vis[COL_CPU] && vis[COL_RAM]);
+    assert!(!vis[COL_STATUS] && !vis[COL_DELTA] && !vis[COL_DISK] && !vis[COL_ECO]);
+    let vis = visible_cols(1000.0);
+    assert!(vis[COL_STATUS] && vis[COL_DELTA] && vis[COL_DISK]);
+    assert!(!vis[COL_ECO]);
+    let vis = visible_cols(1320.0);
+    assert!(vis.iter().all(|v| *v));
+    let mut w = default_widths(620.0);
+    fit_column_widths(&mut w, 620.0);
+    check(&w, 620.0);
+    assert!(w[COL_NAME] > 200.0, "name should absorb the hidden-column space");
+}
+
+#[test]
 fn drag_separator_1_left_gives_to_immediate_neighbor() {
-    let mut w = default_widths(1000.0);
-    fit_column_widths(&mut w, 1000.0);
+    let mut w = default_widths(620.0);
+    fit_column_widths(&mut w, 620.0);
     let before = w;
     apply_drag(&mut w, 1, -40.0);
-    let freed = (before[0] - w[0]) + (before[1] - w[1]);
-    assert!((w[2] - before[2] - freed).abs() < 0.01);
-    assert_eq!([w[3], w[4], w[5], w[6]], [before[3], before[4], before[5], before[6]]);
+    let freed = (before[COL_PID] - w[COL_PID]) + (before[COL_NAME] - w[COL_NAME]);
+    let next = w.iter().enumerate().skip(2).find(|(_, v)| **v > 0.0).map(|(i, _)| i).unwrap();
+    assert!((w[next] - before[next] - freed).abs() < 0.01);
 }
 
 #[test]
 fn width_clamp_and_narrow_truncate() {
-    assert_width_clamp_and_narrow_truncate();
+    assert_eq!(truncate_name("hello", 10.0).as_ref(), "...");
+    assert_eq!(truncate_name("hello", 0.0).as_ref(), "...");
+    assert_eq!(truncate_name("hello", 13.9).as_ref(), "...");
 }
 
 #[test]

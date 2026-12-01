@@ -193,7 +193,7 @@ impl ProcessCpuItem {
         // clone_text: only if process_count changed
         if count_changed {
             self.clone_text = if self.clone_count > 1 {
-                Arc::from(format!("[{}]x", self.clone_count))
+                Arc::from(format!("{}x", self.clone_count))
             } else {
                 Arc::from("1x")
             };
