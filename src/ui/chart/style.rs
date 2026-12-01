@@ -6,8 +6,6 @@ use crate::theme::tokens::{colors, with_alpha};
 
 /// One unified series stroke width.
 pub const SERIES_WIDTH: f32 = 1.5;
-/// Micro area fill allowed by DESIGN.md (4%).
-pub const FILL_ALPHA: f32 = 0.04;
 /// Marker radius for a one-sample segment.
 pub const MARKER_RADIUS: f32 = 3.0;
 /// Maximum hover distance from the plotted sample, in screen pixels.

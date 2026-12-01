@@ -1,10 +1,9 @@
-//! Shared series rendering: 1.5px lines, 4% fill and single-point markers.
+//! Shared series rendering: 1.5px lines, 5% fill and single-point markers.
 
 use eframe::egui::Color32;
-use egui_plot::{Line, PlotPoints, PlotUi, Points, Polygon};
+use egui_plot::{Line, PlotPoints, PlotUi, Points};
 
-use crate::theme::tokens::with_alpha;
-use crate::ui::chart::style::{FILL_ALPHA, MARKER_RADIUS, SERIES_WIDTH};
+use crate::ui::chart::style::{MARKER_RADIUS, SERIES_WIDTH};
 
 /// How a segment should be drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,18 +44,13 @@ pub fn add_series(
                 );
             }
             SegmentKind::Line => {
+                let mut line =
+                    Line::new(PlotPoints::new(seg.clone())).color(color).width(SERIES_WIDTH);
+                // `fill` is a y baseline, not an alpha: 0.0 follows the curve down to zero.
                 if fill && should_fill(seg, span_min) {
-                    let first_x = seg[0][0];
-                    let last_x = seg[seg.len() - 1][0];
-                    let mut poly = seg.clone();
-                    poly.push([last_x, 0.0]);
-                    poly.push([first_x, 0.0]);
-                    pu.polygon(
-                        Polygon::new(PlotPoints::new(poly))
-                            .fill_color(with_alpha(color, (FILL_ALPHA * 255.0) as u8)),
-                    );
+                    line = line.fill(0.0_f32);
                 }
-                pu.line(Line::new(PlotPoints::new(seg.clone())).color(color).width(SERIES_WIDTH));
+                pu.line(line);
             }
         }
     }
