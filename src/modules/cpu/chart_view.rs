@@ -42,7 +42,8 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
         let mut show_peak: bool =
             ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(peak_id, || true));
 
-        let plot_height = (ui.available_height() - 6.0).clamp(240.0, 360.0);
+        let screen_h = ui.ctx().screen_rect().height();
+        let plot_height = crate::theme::layout::chart_plot_h(ui.available_height(), screen_h);
         let plot_width = ui.available_width().max(120.0);
         let plot_response = ui
             .scope(|ui| {

@@ -4,6 +4,7 @@ pub mod chart;
 pub mod chart_scale;
 pub mod chrome;
 pub mod command_palette;
+pub mod grid;
 pub mod icons;
 pub mod mini_hud;
 pub mod pill;

@@ -9,7 +9,6 @@ use crate::modules::cpu::table::render_cpu_table;
 use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
 use crate::modules::cpu::top_cards::render_cpu_cards_row;
 use crate::theme::{card_frame, colors, load_color};
-use crate::ui::pill::{state_button, ButtonKind};
 use crate::ui::primitives::pill_button;
 use eframe::egui;
 
@@ -123,13 +122,10 @@ fn render_overview(ui: &mut egui::Ui, cpu: &CpuSnapshot, history: &mut CpuHistor
 
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
-            for (is_grid, label) in [(false, "Live History Chart"), (true, "Per-Core Grid")] {
-                let active = history.show_core_grid() == is_grid;
-                let kind = if active { ButtonKind::Primary } else { ButtonKind::Secondary };
-                if state_button(ui, label, kind, true).clicked() {
-                    history.set_show_core_grid(is_grid);
-                }
-                ui.add_space(4.0);
+            let grid_on = history.show_core_grid();
+            let items = [("Live History Chart", !grid_on), ("Per-Core Grid", grid_on)];
+            if let Some(idx) = crate::ui::grid::segmented(ui, &items) {
+                history.set_show_core_grid(idx == 1);
             }
         });
         ui.add_space(6.0);

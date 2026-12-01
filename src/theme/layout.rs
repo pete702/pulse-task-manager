@@ -49,6 +49,44 @@ pub const fn sidebar_width(width: f32) -> f32 {
     }
 }
 
+/// Vertical band for short laptop screens and tall desktops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeightClass {
+    Compact,
+    Normal,
+    Tall,
+}
+
+/// Live windows are usually 720-980 px tall, not the 1280 px design canvas.
+pub fn height_class(height: f32) -> HeightClass {
+    if !height.is_finite() {
+        return HeightClass::Normal;
+    }
+    if height < 800.0 {
+        HeightClass::Compact
+    } else if height < 950.0 {
+        HeightClass::Normal
+    } else {
+        HeightClass::Tall
+    }
+}
+
+/// Pages scroll below the tall band so nothing is cut off at the bottom.
+pub fn page_scrolls(height: f32) -> bool {
+    height.is_finite() && height < 950.0
+}
+
+/// Plot height that gives the header and cards room on short screens.
+pub fn chart_plot_h(avail_h: f32, screen_h: f32) -> f32 {
+    let avail = if avail_h.is_finite() { avail_h.max(0.0) } else { 0.0 };
+    let (min, max) = match height_class(screen_h) {
+        HeightClass::Compact => (140.0, 200.0),
+        HeightClass::Normal => (180.0, 280.0),
+        HeightClass::Tall => (200.0, 360.0),
+    };
+    (avail - 6.0).clamp(min, max)
+}
+
 /// Three equal Mini-HUD cards with two fixed gaps.
 pub const fn mini_hud_card_width(available: f32, gap: f32) -> f32 {
     let usable = available - gap * 2.0;
@@ -81,5 +119,29 @@ mod tests {
         assert!(card > 0.0);
         assert!((card * 3.0 + gap * 2.0 - (MINI_HUD_W - 16.0)).abs() < 0.001);
         assert_eq!(mini_hud_card_width(4.0, 6.0), 0.0);
+    }
+
+    #[test]
+    fn height_bands_match_live_screens() {
+        assert_eq!(height_class(719.0), HeightClass::Compact);
+        assert_eq!(height_class(720.0), HeightClass::Compact);
+        assert_eq!(height_class(800.0), HeightClass::Normal);
+        assert_eq!(height_class(949.0), HeightClass::Normal);
+        assert_eq!(height_class(950.0), HeightClass::Tall);
+        assert_eq!(height_class(1280.0), HeightClass::Tall);
+        assert_eq!(height_class(f32::NAN), HeightClass::Normal);
+        assert!(page_scrolls(800.0));
+        assert!(!page_scrolls(950.0));
+        assert!(!page_scrolls(f32::NAN));
+    }
+
+    #[test]
+    fn chart_height_shrinks_before_the_page_does() {
+        assert_eq!(chart_plot_h(1000.0, 1280.0), 360.0);
+        assert_eq!(chart_plot_h(1000.0, 900.0), 280.0);
+        assert_eq!(chart_plot_h(1000.0, 700.0), 200.0);
+        assert!(chart_plot_h(100.0, 700.0) >= 140.0);
+        assert!(chart_plot_h(0.0, 1280.0) >= 200.0);
+        assert!(chart_plot_h(f32::NAN, 1280.0) >= 200.0);
     }
 }

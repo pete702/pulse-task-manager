@@ -119,7 +119,8 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
             let ram_scan = scanner_points(ram_raw);
             let purple_scan = scanner_points(purple_raw);
 
-            let plot_height = (ui.available_height() - 6.0).clamp(240.0, 360.0);
+            let screen_h = ui.ctx().screen_rect().height();
+            let plot_height = crate::theme::layout::chart_plot_h(ui.available_height(), screen_h);
             let plot_width = ui.available_width().max(120.0);
             let ram_id = egui::Id::new("mem_chart_show_ram");
             let commit_id = egui::Id::new("mem_chart_show_commit");

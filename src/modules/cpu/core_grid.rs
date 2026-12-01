@@ -9,10 +9,8 @@ use std::sync::OnceLock;
 
 /// Adaptive column count: 2..10 columns for 4, 8, 16, 28 or 32+ logical cores.
 pub(crate) fn compute_grid_cols(n: usize, avail_w: f32, spacing: f32) -> (usize, f32) {
-    let w = if avail_w.is_finite() { avail_w.max(0.0) } else { 0.0 };
-    let gap = if spacing.is_finite() { spacing.max(0.0) } else { 0.0 };
-    let cols = (((w + 8.0) / 136.0).floor() as usize).clamp(2, 10).min(n.max(1)).max(1);
-    let tile_w = ((w - gap * (cols.saturating_sub(1) as f32)) / cols as f32).max(40.0);
+    let cols = crate::ui::grid::columns(avail_w, 136.0, 10).max(2).min(n.max(1));
+    let tile_w = crate::ui::grid::column_width(avail_w, cols, spacing);
     (cols, tile_w)
 }
 

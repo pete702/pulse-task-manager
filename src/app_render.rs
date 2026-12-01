@@ -261,7 +261,7 @@ pub fn render_chrome(
         }))
         .show(ctx, |ui| {
             ui.set_clip_rect(ui.max_rect());
-            let tight = ui.available_height() < 560.0;
+            let tight = layout::page_scrolls(ui.ctx().screen_rect().height());
             let mut page = |ui: &mut egui::Ui| {
                 render_central_panel(
                     ui,
