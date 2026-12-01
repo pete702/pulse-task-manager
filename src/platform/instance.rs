@@ -15,6 +15,8 @@ pub enum AcquireOutcome {
     AlreadyRunning,
     #[cfg(target_os = "windows")]
     AlreadyRunningWoken,
+    #[cfg(target_os = "windows")]
+    Failed(u32),
 }
 
 #[cfg(target_os = "windows")]

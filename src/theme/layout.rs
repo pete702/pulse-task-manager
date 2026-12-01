@@ -11,11 +11,32 @@ pub const RADIUS_DEFAULT: f32 = 6.0;
 pub const RADIUS_MD: f32 = 8.0;
 
 /// Shell dimensions.
-pub const TOP_BAR_H: f32 = 40.0;
-pub const STATUS_BAR_H: f32 = 28.0;
-pub const SIDEBAR_W: f32 = 256.0;
+pub const SIDEBAR_W: f32 = 300.0;
+pub const SIDEBAR_W_MED: f32 = 240.0;
 pub const SIDEBAR_W_NARROW: f32 = 216.0;
 pub const PAGE_MARGIN: f32 = 12.0;
+
+/// Top bar height for the live window; the 60 px design value is for tall 1600+.
+pub fn top_bar_h(width: f32, height: f32) -> f32 {
+    if height < 800.0 {
+        44.0
+    } else if width >= 1440.0 {
+        56.0
+    } else {
+        48.0
+    }
+}
+
+/// Status bar height; quiet 26 px on low laptops.
+pub fn status_bar_h(height: f32) -> f32 {
+    if height < 800.0 {
+        26.0
+    } else if height >= 950.0 {
+        32.0
+    } else {
+        30.0
+    }
+}
 
 /// Mini-HUD geometry.
 pub const MINI_HUD_W: f32 = 330.0;
@@ -45,7 +66,8 @@ pub const fn breakpoint(width: f32) -> Breakpoint {
 pub const fn sidebar_width(width: f32) -> f32 {
     match breakpoint(width) {
         Breakpoint::Compact => SIDEBAR_W_NARROW,
-        Breakpoint::Medium | Breakpoint::Wide => SIDEBAR_W,
+        Breakpoint::Medium => SIDEBAR_W_MED,
+        Breakpoint::Wide => SIDEBAR_W,
     }
 }
 
@@ -108,7 +130,8 @@ mod tests {
         assert_eq!(breakpoint(1280.0), Breakpoint::Medium);
         assert_eq!(breakpoint(1024.0), Breakpoint::Medium);
         assert_eq!(breakpoint(860.0), Breakpoint::Compact);
-        assert_eq!(sidebar_width(1600.0), 256.0);
+        assert_eq!(sidebar_width(1600.0), 300.0);
+        assert_eq!(sidebar_width(1280.0), 240.0);
         assert_eq!(sidebar_width(860.0), 216.0);
     }
 

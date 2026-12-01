@@ -218,6 +218,7 @@ fn main() -> eframe::Result<()> {
 
     // Setup fonts before creating the app
     let options = eframe::NativeOptions {
+        follow_system_theme: false,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([saved.win_w, saved.win_h])
             .with_min_inner_size([app_persist::MIN_WINDOW_WIDTH, 560.0_f32])
@@ -242,6 +243,10 @@ fn main() -> eframe::Result<()> {
             crate::platform::instance::AcquireOutcome::Primary(g) => g,
             crate::platform::instance::AcquireOutcome::AlreadyRunning
             | crate::platform::instance::AcquireOutcome::AlreadyRunningWoken => return Ok(()),
+            crate::platform::instance::AcquireOutcome::Failed(code) => {
+                eprintln!("PULSE: cannot create the single-instance mutex (Win32 error {code})");
+                std::process::exit(1);
+            }
         };
         #[cfg(not(target_os = "windows"))]
         let crate::platform::instance::AcquireOutcome::Primary(_instance_guard) = instance_outcome;

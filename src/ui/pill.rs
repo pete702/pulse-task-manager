@@ -30,13 +30,13 @@ pub fn pill_badge(ui: &mut egui::Ui, text: &str, fg: Color32) -> egui::Response 
         .response
 }
 
-/// Tighter chip used in the 28px status bar.
+/// Tighter chip used in the 28-32px status bar; quiet surface, colored text only.
 pub fn pill_badge_tight(ui: &mut egui::Ui, text: &str, fg: Color32) -> egui::Response {
     egui::Frame::none()
-        .fill(fg.gamma_multiply(0.13))
+        .fill(colors::BG_CARD)
         .stroke(egui::Stroke::NONE)
-        .rounding(egui::Rounding::same(layout::RADIUS_DEFAULT))
-        .inner_margin(egui::Margin::symmetric(layout::SPACE_XS, 1.0))
+        .rounding(egui::Rounding::same(4.0_f32))
+        .inner_margin(egui::Margin::symmetric(6.0, 1.0))
         .show(ui, |ui| {
             let rich = egui::RichText::new(text).font(TextRole::LabelSm.font()).color(fg);
             ui.add(egui::Label::new(rich).wrap(false));

@@ -36,7 +36,7 @@ pub(crate) fn acquire() -> AcquireOutcome {
     unsafe { SetLastError(0) };
     let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     if mutex == 0 {
-        return AcquireOutcome::AlreadyRunning;
+        return AcquireOutcome::Failed(unsafe { GetLastError() });
     }
     let err = unsafe { GetLastError() };
     if err != ERROR_ALREADY_EXISTS {

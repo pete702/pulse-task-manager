@@ -10,7 +10,7 @@ use crate::platform::hotkey;
 use std::sync::atomic::Ordering;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    BringWindowToTop, EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsZoomed,
     RegisterWindowMessageW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, WM_NULL,
 };
 const NIM_ADD: u32 = 0;
@@ -97,10 +97,14 @@ pub(super) fn restore_window_now(hwnd: isize, notify: bool) {
     }
     crate::core::worker_policy::set_tray_hidden(false);
     unsafe {
-        if IsIconic(target) == 0 {
+        const SW_SHOWMAXIMIZED: i32 = 3;
+        if IsZoomed(target) != 0 {
+            ShowWindow(target, SW_SHOWMAXIMIZED);
+        } else if IsIconic(target) == 0 {
             ShowWindow(target, SW_SHOW);
+        } else {
+            ShowWindow(target, SW_RESTORE);
         }
-        ShowWindow(target, SW_RESTORE);
         BringWindowToTop(target);
         SetForegroundWindow(target);
         PostMessageW(target, WM_NULL, 0, 0);
@@ -110,6 +114,11 @@ pub(super) fn restore_window_now(hwnd: isize, notify: bool) {
         send_action(TrayAction::Open);
     }
 }
+/// Low word of the tray callback lparam is the mouse message; the high word is the icon id.
+fn tray_event(lparam: isize) -> u32 {
+    (lparam as u32) & 0xFFFF
+}
+
 #[allow(unsafe_code)]
 pub(super) fn tray_thread() {
     unsafe extern "system" fn wnd_proc(
@@ -129,7 +138,7 @@ pub(super) fn tray_thread() {
         let taskbar_created = taskbar_created_msg();
         match msg {
             x if x == WM_TRAY => {
-                let ev = lparam as u32;
+                let ev = tray_event(lparam);
                 if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
                     show_tray_menu(hwnd);
                 } else if ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK {
@@ -273,5 +282,12 @@ mod tests {
         let first = taskbar_created_msg();
         assert_ne!(first, 0, "RegisterWindowMessageW must return a valid id");
         assert_eq!(taskbar_created_msg(), first);
+    }
+
+    #[test]
+    fn tray_event_masks_the_icon_id_high_word() {
+        assert_eq!(super::tray_event(0x0001_0205), 0x0205);
+        assert_eq!(super::tray_event(0x0205), 0x0205);
+        assert_eq!(super::tray_event(-1), 0xFFFF);
     }
 }

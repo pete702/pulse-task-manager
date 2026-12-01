@@ -71,7 +71,7 @@ pub fn render_top_panel(
     cmds: &mut Vec<AppCommand>,
 ) {
     let bar_w = ui.available_width();
-    let compact_actions = bar_w < 1380.0;
+    let compact_actions = bar_w < 1100.0;
     let title = Key::AppTitle.t();
     let title = title.split(" //").next().unwrap_or(title);
     ui.heading(
@@ -81,6 +81,10 @@ pub fn render_top_panel(
     );
     ui.add_space(4.0);
     pill_badge(ui, cached_version(), colors::TEXT_SECONDARY);
+    if bar_w >= 1100.0 {
+        ui.add_space(4.0);
+        pill_badge(ui, "PURE USER-MODE", colors::EMERALD);
+    }
 
     let uptime_str = latest_snapshot
         .as_ref()
@@ -98,8 +102,8 @@ pub fn render_top_panel(
     };
     let ram_mb = cached_self_ram_mb(latest_snapshot.as_ref().and_then(|s| s.pulse_ram_mb));
     let ram_text = ram_mb.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB"));
-    let slot_w = if bar_w >= 1280.0 { 310.0 } else { 186.0 };
-    if bar_w >= 1080.0 {
+    let slot_w = if bar_w >= 1400.0 { 310.0 } else { 186.0 };
+    if bar_w >= 1200.0 {
         let readout = if bar_w >= 1280.0 {
             format!("Uptime {} | CPU {:>3.0}% | RAM {:>3.0}%", uptime_str, cpu_pct, ram_pct)
         } else {
@@ -157,7 +161,11 @@ pub fn render_top_panel(
             ui.ctx().request_repaint();
         }
         let mut hk_on = hotkey::is_global_hotkey_enabled();
-        let hk_label = format!("HK: {}", hotkey::hotkey_status_label());
+        let hk_label = if bar_w >= 1400.0 {
+            format!("HK: {}", hotkey::hotkey_status_label())
+        } else {
+            "HK".to_owned()
+        };
         let hk_kind = if hk_on { ButtonKind::Primary } else { ButtonKind::Secondary };
         if header_action(
             ui,
@@ -203,7 +211,7 @@ pub fn render_top_panel(
         {
             crate::ui::command_palette::toggle();
         }
-        let tray_label = if bar_w >= 1420.0 { "Tray on X" } else { "On X" };
+        let tray_label = if bar_w >= 1100.0 { "Tray on X" } else { "Tray X" };
         let _ = pill_toggle(ui, tray_label, close_to_tray)
             .on_hover_text("Close button hides PULSE to the system tray");
     });

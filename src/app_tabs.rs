@@ -98,7 +98,6 @@ pub fn handle_global_hotkeys(
     cpu_table_state: &mut CpuTableState,
     telemetry_paused: &mut bool,
 ) -> bool {
-    let wants_input = ctx.wants_keyboard_input();
     let (ctrl_f, esc, num_idx, f5, f10) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         let keys = [
@@ -115,11 +114,11 @@ pub fn handle_global_hotkeys(
         (ctrl && i.key_pressed(egui::Key::F), i.key_pressed(egui::Key::Escape), num_idx, f5, f10)
     });
     let mut handled = false;
-    if f5 && !wants_input {
+    if f5 {
         crate::core::request_process_scan();
         handled = true;
     }
-    if f10 && !wants_input {
+    if f10 {
         *telemetry_paused = !*telemetry_paused;
         crate::core::worker_loop::set_worker_paused(*telemetry_paused);
         if !*telemetry_paused {
@@ -128,7 +127,7 @@ pub fn handle_global_hotkeys(
         handled = true;
     }
     // Ctrl+F: Focus search in the master Processes tab
-    if ctrl_f && !wants_input {
+    if ctrl_f {
         *active_tab = ActiveTab::Processes;
         cpu_table_state.focus_search_next_frame = true;
         ctx.request_repaint();
@@ -150,20 +149,18 @@ pub fn handle_global_hotkeys(
         }
     }
     // Ctrl+1..Ctrl+6: switch tabs quickly
-    if !wants_input {
-        if let Some(idx) = num_idx {
-            let tabs = [
-                ActiveTab::Processes,
-                ActiveTab::Memory,
-                ActiveTab::Cpu,
-                ActiveTab::Storage,
-                ActiveTab::Network,
-                ActiveTab::System,
-            ];
-            *active_tab = tabs[idx];
-            ctx.request_repaint();
-            handled = true;
-        }
+    if let Some(idx) = num_idx {
+        let tabs = [
+            ActiveTab::Processes,
+            ActiveTab::Memory,
+            ActiveTab::Cpu,
+            ActiveTab::Storage,
+            ActiveTab::Network,
+            ActiveTab::System,
+        ];
+        *active_tab = tabs[idx];
+        ctx.request_repaint();
+        handled = true;
     }
     handled
 }

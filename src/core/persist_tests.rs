@@ -29,6 +29,7 @@ fn roundtrip_custom() {
         process_quick_filter: 0,
         global_hotkey_enabled: true,
         sidebar_hidden: false,
+        close_to_tray: true,
         win_w: 1920.0,
         win_h: 1080.0,
         cpu_col_widths: None,

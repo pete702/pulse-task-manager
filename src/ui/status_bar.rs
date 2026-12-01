@@ -85,7 +85,7 @@ fn cached_drops(dropped: u64) -> Arc<str> {
 /// Numeric pill uses JetBrains Mono; text pills stay in Inter.
 fn pill_number(ui: &mut egui::Ui, text: &str, fg: egui::Color32) -> egui::Response {
     egui::Frame::none()
-        .fill(fg.gamma_multiply(0.13))
+        .fill(colors::BG_CARD)
         .stroke(egui::Stroke::NONE)
         .rounding(egui::Rounding::same(5.0))
         .inner_margin(egui::Margin::symmetric(5.0, 1.0))
@@ -150,10 +150,9 @@ pub fn render_status_bar(
     let elevated = crate::platform::handle::is_app_elevated();
     let portable = persist::is_portable_mode();
     ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
-    ui.set_height(28.0);
     let holder = receipt_tip();
     let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    ui.horizontal(|ui| {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         pill_badge_tight(ui, Key::StatusReady.t(), colors::ACCENT_CYAN);
         let (badge, badge_color) =
             if elevated { ("ADMIN", colors::ACCENT_CYAN) } else { ("USER", colors::ACCENT_AMBER) };

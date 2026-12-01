@@ -135,7 +135,8 @@ fn layout_breakpoints_are_stable() {
     assert_eq!(breakpoint(1600.0), Breakpoint::Wide);
     assert_eq!(breakpoint(1280.0), Breakpoint::Medium);
     assert_eq!(breakpoint(860.0), Breakpoint::Compact);
-    assert_eq!(sidebar_width(1600.0), 256.0);
+    assert_eq!(sidebar_width(1600.0), 300.0);
+    assert_eq!(sidebar_width(1280.0), 240.0);
     assert_eq!(sidebar_width(860.0), 216.0);
 }
 

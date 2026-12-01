@@ -121,6 +121,7 @@ pub struct PersistedState {
     pub process_quick_filter: u8,
     pub global_hotkey_enabled: bool,
     pub sidebar_hidden: bool,
+    pub close_to_tray: bool,
     pub win_w: f32,
     pub win_h: f32,
     pub cpu_col_widths: Option<[f32; 9]>,
@@ -143,6 +144,7 @@ impl Default for PersistedState {
             process_quick_filter: 0,
             global_hotkey_enabled: true,
             sidebar_hidden: false,
+            close_to_tray: false,
             win_w: 1180.0,
             win_h: 760.0,
             cpu_col_widths: None,
@@ -214,10 +216,29 @@ pub fn save_now(s: &PersistedState) {
 }
 /// Persists the global hotkey toggle without disturbing other settings.
 pub fn save_hotkey_enabled(enabled: bool) {
-    let mut s = load_state();
-    s.global_hotkey_enabled = enabled;
     crate::platform::hotkey::set_global_hotkey_enabled(enabled);
+    // A failed read must never be answered with a default-filled whole config.
+    let Some(mut s) = load_state_for_patch() else { return };
+    s.global_hotkey_enabled = enabled;
     save_now(&s);
+}
+
+/// Reads the current config for a single-field patch; `None` means "do not touch".
+fn load_state_for_patch() -> Option<PersistedState> {
+    let path = state_path()?;
+    if is_sym(&path) {
+        return None;
+    }
+    match std::fs::File::open(&path) {
+        Ok(f) => {
+            let mut buf = Vec::new();
+            f.take(64 * 1024).read_to_end(&mut buf).ok()?;
+            let text = String::from_utf8(buf).ok()?;
+            Some(parse(&text))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(PersistedState::default()),
+        Err(_) => None,
+    }
 }
 pub fn save_if_due(s: &PersistedState) -> bool {
     let Some(path) = state_path() else { return true };

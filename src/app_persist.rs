@@ -48,6 +48,18 @@ pub fn restored_normal_size(saved: Option<egui::Vec2>) -> egui::Vec2 {
     }
 }
 
+/// Seeds the normal window size before the first HUD entry, so a maximized
+/// window can return to its saved size instead of the 1180x760 fallback.
+pub(crate) fn seed_normal_size(size: egui::Vec2) {
+    if !size.is_finite() || size.x <= 0.0 || size.y <= 0.0 {
+        return;
+    }
+    let mut g = geometry().lock().unwrap_or_else(|e| e.into_inner());
+    if g.normal_size.is_none() {
+        g.normal_size = Some(size);
+    }
+}
+
 fn kept_size(max: bool, new: Option<egui::Vec2>, old: Option<egui::Vec2>) -> Option<egui::Vec2> {
     if max {
         old
@@ -132,10 +144,12 @@ impl PulseApp {
             crate::modules::cpu::table_state::ProcessQuickFilter::from_u8(s.process_quick_filter);
         crate::platform::hotkey::set_global_hotkey_enabled(s.global_hotkey_enabled);
         self.sidebar_hidden = s.sidebar_hidden;
+        self.close_to_tray = s.close_to_tray;
         self.memory_history.chart_window = persist::chart_window_from_secs(s.mem_window_secs);
         self.cpu_history.chart_window = persist::chart_window_from_secs(s.cpu_window_secs);
         self.cpu_history.set_show_core_grid(s.cpu_show_grid);
         self.last_viewport_size = Some(egui::Vec2::new(s.win_w, s.win_h));
+        seed_normal_size(egui::vec2(s.win_w, s.win_h));
         self.storage_view_state.set_window_secs(s.storage_window_secs as usize);
         self.network_view_state.set_window_secs(s.network_window_secs as usize);
         self.network_view_state.set_chart_mode_value(s.network_chart_mode);
@@ -164,6 +178,7 @@ impl PulseApp {
             process_quick_filter: self.cpu_table_state.quick_filter.to_u8(),
             global_hotkey_enabled: crate::platform::hotkey::is_global_hotkey_enabled(),
             sidebar_hidden: self.sidebar_hidden,
+            close_to_tray: self.close_to_tray,
             cpu_col_widths: crate::modules::cpu::table_cols::get_persisted_col_widths(),
             win_w: (wx.clamp(MIN_WINDOW_WIDTH, 3840.0) * 10.0).round() / 10.0,
             win_h: (wy.clamp(560.0, 2160.0) * 10.0).round() / 10.0,

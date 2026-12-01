@@ -113,7 +113,7 @@ pub fn render_top_panel(
     close_to_tray: &mut bool,
     cmds: &mut Vec<AppCommand>,
 ) {
-    ui.horizontal(|ui| {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.add_space(6.0);
         if chrome::render_sidebar_toggle(ui, sidebar_hidden) {
             ctx_repaint(ui);
@@ -207,7 +207,10 @@ pub fn render_chrome(
         cmds,
         palette_processes,
     );
-    egui::TopBottomPanel::top("top_header").exact_height(layout::TOP_BAR_H).show(ctx, |ui| {
+    let screen = ctx.screen_rect();
+    let top_h = layout::top_bar_h(screen.width(), screen.height());
+    let status_h = layout::status_bar_h(screen.height());
+    egui::TopBottomPanel::top("top_header").exact_height(top_h).show(ctx, |ui| {
         render_top_panel(
             ui,
             snapshot,
@@ -220,11 +223,11 @@ pub fn render_chrome(
     });
     if *sidebar_hidden {
         egui::TopBottomPanel::top("compact_tabs")
-            .exact_height(layout::STATUS_BAR_H)
+            .exact_height(status_h)
             .show(ctx, |ui| chrome::render_compact_tabs(ui, active_tab, cmds));
     }
     egui::TopBottomPanel::bottom("bottom_status_bar")
-        .exact_height(layout::STATUS_BAR_H)
+        .exact_height(status_h)
         .frame(crate::theme::status_bar_frame())
         .show(ctx, |ui| {
             chrome::render_status_bar(
@@ -245,7 +248,7 @@ pub fn render_chrome(
         );
         egui::SidePanel::left("left_sidebar")
             .resizable(false)
-            .exact_width(layout::sidebar_width(ctx.screen_rect().width()))
+            .exact_width(layout::sidebar_width(screen.width()))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])

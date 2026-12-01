@@ -30,6 +30,7 @@ pub fn load_color(percent: f32) -> egui::Color32 {
 pub fn apply_obsidian_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
 
+    style.visuals.dark_mode = true;
     style.visuals.window_fill = colors::BG_WINDOW;
     style.visuals.panel_fill = colors::BG_CARD;
     style.visuals.extreme_bg_color = colors::BG_WINDOW;

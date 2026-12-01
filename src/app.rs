@@ -112,6 +112,7 @@ impl eframe::App for PulseApp {
         if self.startup_frames <= 3 {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
+        let paused_before = self.telemetry_paused;
         crate::app_tray::update(self, ctx);
         let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         self.worker.set_minimized(is_minimized);
@@ -129,7 +130,6 @@ impl eframe::App for PulseApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(5));
             return;
         }
-        let paused_before = self.telemetry_paused;
         if crate::app_tabs::handle_global_hotkeys(
             ctx,
             &mut self.active_tab,

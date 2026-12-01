@@ -99,6 +99,20 @@ fn context_line(tab: ActiveTab, snap: Option<&SystemSnapshot>) -> String {
     }
 }
 
+/// Cuts at the last whitespace so the context line never ends mid-word.
+fn fit_words(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let cut = max_chars.saturating_sub(3);
+    let mut out: String = text.chars().take(cut).collect();
+    if let Some(pos) = out.rfind(' ') {
+        out.truncate(pos);
+    }
+    out.push_str("...");
+    out
+}
+
 pub fn render_sidebar(
     ui: &mut egui::Ui,
     active_tab: &mut ActiveTab,
@@ -128,19 +142,13 @@ pub fn render_sidebar(
                 response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tab.label());
             let hovered = !is_active && response.hovered();
             let fill = if is_active {
-                colors::ELEVATED
+                colors::ACTIVE
             } else if hovered {
                 colors::HOVER
             } else {
                 colors::BG_CARD
             };
-            let accent = if is_active {
-                colors::ACCENT_CYAN
-            } else if hovered {
-                colors::ACCENT_CYAN.gamma_multiply(0.60)
-            } else {
-                colors::BORDER
-            };
+            let accent = colors::BORDER;
             let rounding = egui::Rounding::same(colors::CARD_RADIUS);
             let painter = ui.painter();
             painter.rect_filled(rect, rounding, fill);
@@ -148,9 +156,9 @@ pub fn render_sidebar(
             if is_active {
                 let bar = egui::Rect::from_min_max(
                     rect.left_top(),
-                    egui::pos2(rect.left() + 3.0, rect.bottom()),
+                    egui::pos2(rect.left() + 2.0, rect.bottom()),
                 );
-                painter.rect_filled(bar, rounding, colors::ACCENT_CYAN);
+                painter.rect_filled(bar, rounding, colors::ACCENT_CYAN.gamma_multiply(0.75));
             }
             let row1 = egui::Rect::from_min_max(
                 rect.left_top(),
@@ -198,10 +206,12 @@ pub fn render_sidebar(
                 }
             }
             let clipped = painter.with_clip_rect(text_rect);
+            let max_chars = ((text_rect.width() / 5.6).floor() as usize).max(8);
+            let line = fit_words(&context_line(tab, latest_snapshot.as_deref()), max_chars);
             clipped.text(
                 egui::pos2(rect.left() + 12.0, text_rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                context_line(tab, latest_snapshot.as_deref()),
+                line,
                 egui::FontId::proportional(10.5),
                 colors::TEXT_MUTED,
             );
@@ -233,17 +243,21 @@ pub fn render_sidebar(
             }
         }
         ui.add_space(6.0);
-        crate::ui::primitives::pill_badge(
-            ui,
-            "Pure User-Mode / Ring-3 Win32 API",
-            colors::TEXT_MUTED,
-        );
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn context_line_cuts_at_a_word_boundary() {
+        assert_eq!(fit_words("Top: OpenCode.exe", 40), "Top: OpenCode.exe");
+        let cut = fit_words("Top: VeryLongProcessName.exe", 16);
+        assert!(cut.ends_with("..."), "got {cut}");
+        assert!(!cut.trim_end_matches('.').ends_with(' '), "no dangling space");
+        assert!(cut.chars().count() <= 16);
+    }
 
     #[test]
     fn spark_bounds_anchor_at_zero_and_preserve_gaps() {
