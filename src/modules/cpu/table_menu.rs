@@ -44,10 +44,21 @@ fn leader(item: &ProcessCpuItem, raw: &[RawProcessCpuRow]) -> GroupTarget {
         exe_path: exe_opt(item),
     }
 }
+fn raw_matches_state(row: &RawProcessCpuRow, state: &CpuTableState) -> bool {
+    let eff = state.eco_overrides.get(&(row.pid, row.start_time)).copied().or(row.eco_qos);
+    let io = row.disk_read_mb_s + row.disk_write_mb_s;
+    if !state.quick_filter.matches(row.cpu_usage, row.ram_bytes, io, eff) {
+        return false;
+    }
+    let q = state.search_query.trim().to_ascii_lowercase();
+    q.is_empty() || row.name.to_ascii_lowercase().contains(&q) || row.pid.to_string().contains(&q)
+}
+
 pub(crate) fn resolve_group_targets(
     item: &ProcessCpuItem,
     group_clones: bool,
     raw: &[RawProcessCpuRow],
+    state: &CpuTableState,
 ) -> Vec<GroupTarget> {
     if !group_clones || item.clone_count <= 1 {
         return vec![leader(item, raw)];
@@ -63,6 +74,7 @@ pub(crate) fn resolve_group_targets(
     let v: Vec<GroupTarget> = raw
         .iter()
         .filter(|r| r.pid != 0 && r.pid != 4 && r.name.eq_ignore_ascii_case(&item.name))
+        .filter(|r| raw_matches_state(r, state))
         .filter(|r| match (&le, r.exe_path.as_deref()) {
             (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
             (Some(_), None) => false,
@@ -92,7 +104,7 @@ pub fn arm_context_menu_kill(
     state.selected_start_time = Some(item.start_time);
     state.selected_name = Some(item.name.to_string());
     state.selected_exe_path = exe_opt(item);
-    let targets = resolve_group_targets(item, group_clones, raw);
+    let targets = resolve_group_targets(item, group_clones, raw, state);
     state.confirm_kill = Some((item.pid, targets, Instant::now()));
     let m = format!("Confirm Kill for {} (PID {}) in bottom bar (3s)", item.name, item.pid);
     state.last_action_msg = Some((m, Instant::now()));
@@ -109,7 +121,7 @@ pub fn show_row_menu(
     let h = format!("{}\nPID {}", item.name, item.pid);
     ui.label(egui::RichText::new(h).monospace().size(11.0).color(colors::TEXT_PRIMARY));
     ui.separator();
-    let menu = snapshot_for(ui, item, raw, state.group_clones);
+    let menu = snapshot_for(ui, item, raw, state);
     if ui.button("Trim Working Set (Free RAM)").clicked() {
         spawn_trim(state, menu.targets.clone(), item.name.to_string());
         ui.close_menu();

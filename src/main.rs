@@ -250,6 +250,7 @@ fn main() -> eframe::Result<()> {
         };
         #[cfg(not(target_os = "windows"))]
         let crate::platform::instance::AcquireOutcome::Primary(_instance_guard) = instance_outcome;
+        crate::platform::suspend::restore_registry_and_resume();
         let saved_for_app = saved.clone();
         eframe::run_native(
             "PULSE",

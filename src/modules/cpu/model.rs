@@ -64,6 +64,8 @@ pub struct ProcessCpuItem {
     pub ram_delta_10s: i64,
     pub clone_count: usize,
     pub is_cpu_hog: bool,
+    /// Any member of this row is frozen by PULSE; resolved once per scan.
+    pub suspended: bool,
     pub tree_depth: usize, // indentation depth in Tree view mode
 
     // Pre-formatted display strings (Arc<str> for zero-copy sharing)
@@ -114,6 +116,7 @@ impl ProcessCpuItem {
             ram_delta_10s: 0,
             clone_count: 1,
             is_cpu_hog: false,
+            suspended: false,
             tree_depth: 0,
             pid_text,
             cpu_text,

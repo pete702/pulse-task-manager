@@ -13,6 +13,7 @@ pub mod kill_modal;
 pub mod model;
 pub mod page;
 pub mod proc_meta;
+pub mod process_kpis;
 
 pub mod quick_filter;
 pub mod table;

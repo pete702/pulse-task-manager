@@ -48,10 +48,11 @@ pub(crate) fn resolve_restore_priority(key: (u32, u64)) -> Result<u32, String> {
     let g = slot.lock().unwrap_or_else(|e| e.into_inner());
     g.0.get(&key).copied().ok_or_else(|| "No saved priority class for this process".to_string())
 }
-/// A repeat enable on an already-idle process must keep the saved normal class.
+/// An already-idle target must be remembered on first enable, but a repeat enable
+/// (PULSE's own IDLE) must never overwrite the saved normal class.
 #[cfg(any(target_os = "windows", test))]
-pub(crate) fn should_save_orig_priority(orig: u32) -> bool {
-    orig != IDLE_CLASS
+pub(crate) fn should_store_priority(orig: u32, has_entry: bool) -> bool {
+    !has_entry || orig != IDLE_CLASS
 }
 
 pub(crate) fn target_for(
@@ -125,9 +126,10 @@ pub fn set_process_eco_qos(
         return Err("Windows rejected EcoQoS power throttling state".to_string());
     }
     if enable {
-        // Always remember the exact class (even IDLE), so disable can restore it verbatim --
-        // but a repeat enable must never overwrite a saved normal class with IDLE.
-        if should_save_orig_priority(orig_prio) {
+        // Always remember the exact class (even IDLE) on the first enable, so disable can
+        // restore it verbatim -- but a repeat enable must not overwrite a saved normal class.
+        let has_entry = resolve_restore_priority((pid, ct)).is_ok();
+        if should_store_priority(orig_prio, has_entry) {
             let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));
             let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
             let (map, order) = &mut *g;

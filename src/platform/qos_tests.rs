@@ -21,9 +21,11 @@ fn pending_eco_fifo_evicts_earliest_at_cap() {
 }
 
 #[test]
-fn repeat_enable_never_saves_idle_as_the_restore_target() {
+fn already_idle_target_is_saved_once_and_repeat_enable_keeps_normal() {
     use crate::platform::eco_priority::NORMAL_CLASS;
-    assert!(should_save_orig_priority(NORMAL_CLASS), "a normal class must be remembered");
-    assert!(should_save_orig_priority(0x8000), "other classes are remembered verbatim");
-    assert!(!should_save_orig_priority(IDLE_CLASS), "an already-idle target keeps its old save");
+    assert!(should_store_priority(NORMAL_CLASS, false), "a normal class must be remembered");
+    assert!(should_store_priority(0x8000, false), "other classes are remembered verbatim");
+    assert!(should_store_priority(IDLE_CLASS, false), "an already-idle target is saved once");
+    assert!(!should_store_priority(IDLE_CLASS, true), "a repeat enable keeps the old normal save");
+    assert!(should_store_priority(NORMAL_CLASS, true), "a new normal class still updates");
 }

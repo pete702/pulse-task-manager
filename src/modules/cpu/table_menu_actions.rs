@@ -185,7 +185,7 @@ pub(crate) fn render_bottom_action_bar(
     {
         state.last_action_msg = None;
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let can_act = selected.is_some();
         if let Some((pid, _, at)) = state.confirm_kill.as_ref() {
             if Instant::now().duration_since(*at).as_secs() >= 3 || state.selected_pid != Some(*pid)
@@ -195,15 +195,15 @@ pub(crate) fn render_bottom_action_bar(
         }
         if let Some(item) = selected {
             if action_button(ui, can_act, "Trim RAM", colors::ACCENT_CYAN).clicked() {
-                let t = resolve_group_targets(item, state.group_clones, raw);
+                let t = resolve_group_targets(item, state.group_clones, raw, state);
                 spawn_trim(state, t, item.name.to_string());
             }
             if action_button(ui, can_act, "EcoQoS", crate::theme::OPTIMAL_EMERALD).clicked() {
-                let t = resolve_group_targets(item, state.group_clones, raw);
+                let t = resolve_group_targets(item, state.group_clones, raw, state);
                 spawn_eco(state, t, item.name.to_string(), item.eco_qos != Some(true));
             }
             if action_button(ui, can_act, "Open Location", colors::TEXT_PRIMARY).clicked() {
-                let t = resolve_group_targets(item, state.group_clones, raw);
+                let t = resolve_group_targets(item, state.group_clones, raw, state);
                 spawn_open(state, t);
             }
             let path = raw
@@ -217,13 +217,10 @@ pub(crate) fn render_bottom_action_bar(
                 item.pid,
                 std::process::id(),
             );
-            let suspended = crate::platform::suspend::is_process_suspended(
-                item.pid,
-                item.creation_time.unwrap_or(0),
-            );
+            let suspended = item.suspended;
             let label = if suspended { "Resume" } else { "Suspend" };
             if action_button(ui, can_act && !blocked, label, colors::ACCENT_AMBER).clicked() {
-                let t = resolve_group_targets(item, state.group_clones, raw);
+                let t = resolve_group_targets(item, state.group_clones, raw, state);
                 if suspended {
                     crate::modules::cpu::table_menu::spawn_resume(state, t, item.name.to_string());
                 } else {

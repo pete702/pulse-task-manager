@@ -19,8 +19,9 @@ pub fn group_member_count_label(count: usize) -> String {
 }
 
 /// Clones share a name and, when the path is known, the exact executable:
-/// unrelated binaries with the same file name must never merge.
-type GroupKey = (Arc<str>, Option<Arc<str>>);
+/// unrelated binaries with the same file name must never merge. An unknown path
+/// cannot prove identity, so such rows stay separate.
+type GroupKey = (Arc<str>, Option<Arc<str>>, Option<(u32, u64)>);
 
 fn group_key(item: &ProcessCpuItem) -> GroupKey {
     let name: Arc<str> = Arc::from(item.name.to_ascii_lowercase());
@@ -29,7 +30,8 @@ fn group_key(item: &ProcessCpuItem) -> GroupKey {
     } else {
         Some(Arc::<str>::from(item.exe_path.to_ascii_lowercase()))
     };
-    (name, path)
+    let unique = path.is_none().then_some((item.pid, item.start_time));
+    (name, path, unique)
 }
 
 /// Merges one member's EcoQoS into a group; disagreeing members become `Mixed`.
@@ -67,6 +69,7 @@ pub fn aggregate_grouped_items(items: Vec<ProcessCpuItem>) -> Vec<ProcessCpuItem
                 ex.disk_write_mb_s += item.disk_write_mb_s;
                 ex.ram_delta_10s = ex.ram_delta_10s.saturating_add(item.ram_delta_10s);
                 ex.clone_count += 1;
+                ex.suspended |= item.suspended;
                 merge_group_eco(ex, next_eco);
                 ex.update_formatted();
             })
@@ -111,6 +114,15 @@ mod tests {
         assert_eq!((a.clone_count, a.eco_qos, a.eco_mixed), (2, Some(true), false));
         let b = rows.iter().find(|r| r.exe_path.as_ref() == "C:\\B\\chrome.exe").unwrap();
         assert_eq!(b.clone_count, 1);
+    }
+
+    #[test]
+    fn unknown_paths_never_merge_by_name_only() {
+        let rows = aggregate_grouped_items(vec![
+            item(1, "svc.exe", "", Some(true)),
+            item(2, "svc.exe", "", Some(true)),
+        ]);
+        assert_eq!(rows.len(), 2, "an unknown exe path cannot prove clone identity");
     }
 
     #[test]

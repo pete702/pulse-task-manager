@@ -10,6 +10,7 @@ fn raw(pid: u32, name: &str, cpu: f32, ram: u64) -> RawProcessCpuRow {
         name: Arc::from(name),
         cpu_usage: cpu,
         ram_bytes: ram,
+        exe_path: Some(Arc::from(format!("C:\\test\\{name}"))),
         ..Default::default()
     }
 }
@@ -149,19 +150,23 @@ fn resolve_group_targets_collects_all_clones() {
     r12.creation_time = Some(300);
     r12.exe_path = Some(Arc::from("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"));
     let rows = vec![r10, r11, r12, raw_st(13, "other.exe", 1.0, 100, 4)];
-    let grouped = resolve_group_targets(&item, true, &rows);
+    let grouped = resolve_group_targets(&item, true, &rows, &CpuTableState::default());
     let mut pids: Vec<_> = grouped.iter().map(|t| t.pid).collect();
     pids.sort_unstable();
     assert_eq!(pids, vec![10, 11, 12]);
-    assert_eq!(resolve_group_targets(&item, false, &rows).len(), 1);
+    assert_eq!(resolve_group_targets(&item, false, &rows, &CpuTableState::default()).len(), 1);
 
     // Leader with no resolved exe_path collects only itself.
     let mut none_item = ProcessCpuItem::new(20, Arc::from("noexe.exe"), 1.0, 100, None);
     none_item.start_time = 1;
     none_item.clone_count = 3;
-    let rows_none =
-        vec![raw_st(20, "noexe.exe", 1.0, 100, 1), raw_st(21, "noexe.exe", 1.0, 100, 2)];
-    let none_grouped = resolve_group_targets(&none_item, true, &rows_none);
+    let mut r20 = raw_st(20, "noexe.exe", 1.0, 100, 1);
+    r20.exe_path = None;
+    let mut r21 = raw_st(21, "noexe.exe", 1.0, 100, 2);
+    r21.exe_path = None;
+    let rows_none = vec![r20, r21];
+    let none_grouped =
+        resolve_group_targets(&none_item, true, &rows_none, &CpuTableState::default());
     assert_eq!(none_grouped.len(), 1);
     assert_eq!(none_grouped[0].pid, 20);
 }
@@ -176,7 +181,7 @@ fn resolve_excludes_same_name_different_exe() {
     legit.exe_path = Some(Arc::from("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"));
     let mut impostor = raw_st(99, "chrome.exe", 1.0, 100, 2);
     impostor.exe_path = Some(Arc::from("C:\\Temp\\chrome.exe"));
-    let v = resolve_group_targets(&item, true, &[legit, impostor]);
+    let v = resolve_group_targets(&item, true, &[legit, impostor], &CpuTableState::default());
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].pid, 10);
 }

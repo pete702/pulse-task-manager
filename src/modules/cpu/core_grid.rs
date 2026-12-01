@@ -128,7 +128,9 @@ fn render_core_cell(
             if hot { colors::ACCENT_CYAN } else { colors::BORDER },
         ),
     );
-    response.on_hover_text(core_tooltip(idx, usage));
+    response.on_hover_ui(|ui| {
+        ui.label(core_tooltip(idx, usage));
+    });
     let kind = core_type_badge(idx).map(|k| format!(" {k}")).unwrap_or_default();
     ui.painter().text(
         egui::pos2(rect.left() + 7.0, rect.top() + 11.0),

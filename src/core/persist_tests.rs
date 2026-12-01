@@ -134,7 +134,11 @@ fn parse_col_widths_rejects_invalid() {
     assert!(parse_col_widths("56,1600.1,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("1500,1500,1500,1500,10,10,10", &mut iss).is_none());
     assert!(parse_col_widths("56,210,92,64,78,140,96,88", &mut iss).is_none());
-    assert!(parse_col_widths("23.9,210,64,78,140,96,88", &mut iss).is_none());
+    assert!(parse_col_widths("-1,210,64,78,140,96,88", &mut iss).is_none());
+    assert!(
+        parse_col_widths("56,210,0,64,78,140,96,88,0", &mut iss).is_some(),
+        "hidden columns persist as zero widths"
+    );
     assert!(iss > 0);
 }
 #[test]

@@ -120,7 +120,7 @@ pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
         p.push(50.0);
     }
     if p.len() != 9
-        || !p.iter().all(|x| x.is_finite() && *x >= 24.0 && *x <= 1600.0)
+        || !p.iter().all(|x| x.is_finite() && *x >= 0.0 && *x <= 1600.0)
         || p.iter().sum::<f32>() > 6000.0
     {
         *i += 1;

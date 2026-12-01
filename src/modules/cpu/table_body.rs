@@ -78,13 +78,13 @@ fn draw_status_badges(
     rect: egui::Rect,
     item: &ProcessCpuItem,
     suspended: bool,
-    leak_mb_per_min: Option<u32>,
+    leak: bool,
 ) {
     let mut x = rect.left();
     if item.is_cpu_hog {
         x = chip(ui, x, rect, "HOG", colors::ACCENT_RED);
     }
-    if leak_mb_per_min.is_some() {
+    if leak {
         x = chip(ui, x, rect, "LEAK", colors::ACCENT_RED);
     }
     if suspended {
@@ -150,6 +150,8 @@ pub fn render_virtualized_table(
         rows.iter().map(|r| r.ram_bytes).max().unwrap_or(512 * 1024 * 1024).max(512 * 1024 * 1024)
             as f32;
     let mut menu_open = false;
+    let leak_pairs: std::collections::HashSet<(u32, u64)> =
+        crate::modules::memory::leak_detector::leak_pairs().into_iter().collect();
     egui::ScrollArea::vertical().max_height(scroll_h).auto_shrink([false, false]).show_rows(
         ui,
         row_h,
@@ -170,10 +172,7 @@ pub fn render_virtualized_table(
                 }
                 let top = rr.top();
                 let bot = rr.bottom();
-                let suspended = crate::platform::suspend::is_process_suspended(
-                    item.pid,
-                    item.creation_time.unwrap_or(0),
-                );
+                let suspended = item.suspended;
                 let c0 = cell_r(&col_x, &widths, COL_PID, top, bot);
                 let cc = if selected { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
                 txt(ui, c0, &item.pid_text, cc);
@@ -196,10 +195,7 @@ pub fn render_virtualized_table(
 
                 if vis[COL_STATUS] {
                     let c_status = cell_r(&col_x, &widths, COL_STATUS, top, bot);
-                    let leak = crate::modules::memory::leak_detector::get_process_leak_mb_per_min(
-                        item.pid,
-                        item.start_time,
-                    );
+                    let leak = leak_pairs.contains(&(item.pid, item.start_time));
                     draw_status_badges(ui, c_status, item, suspended, leak);
                 }
 

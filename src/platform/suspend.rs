@@ -37,6 +37,67 @@ static SUSPENDED: OnceLock<Mutex<Vec<SuspendedEntry>>> = OnceLock::new();
 pub(crate) fn lock() -> std::sync::MutexGuard<'static, Vec<SuspendedEntry>> {
     SUSPENDED.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner())
 }
+
+/// File-backed registry so a crashed session can resume frozen processes next launch.
+fn registry_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from))
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| {
+                let mut p = std::path::PathBuf::from(h);
+                p.push(".local");
+                p.push("state");
+                p
+            })
+        })?;
+    Some(base.join("PULSE").join("suspended.txt"))
+}
+
+pub(crate) fn parse_registry(text: &str) -> Vec<SuspendedEntry> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut it = line.split(',');
+        let (Some(pid), Some(ct)) = (it.next(), it.next()) else { continue };
+        let (Ok(pid), Ok(ct)) = (pid.trim().parse::<u32>(), ct.trim().parse::<u64>()) else {
+            continue;
+        };
+        if pid != 0 && ct != 0 {
+            out.push(SuspendedEntry { pid, creation_time: ct });
+        }
+    }
+    out
+}
+
+/// Writes the current registry; called on every suspend/resume.
+pub fn persist_registry() {
+    let Some(path) = registry_path() else { return };
+    let entries = lock().clone();
+    let mut out = String::new();
+    for e in entries {
+        out.push_str(&format!("{},{}\n", e.pid, e.creation_time));
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, out);
+}
+
+/// Restores a crashed session's registry and best-effort resumes every entry.
+pub fn restore_registry_and_resume() {
+    let Some(path) = registry_path() else { return };
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    {
+        let mut reg = lock();
+        for e in parse_registry(&text) {
+            if !reg.iter().any(|x| x.pid == e.pid && x.creation_time == e.creation_time) {
+                reg.push(e);
+            }
+        }
+    }
+    let _ = resume_all_suspended();
+    let _ = std::fs::remove_file(path);
+}
 #[cfg(test)]
 pub(crate) fn reset_registry() {
     lock().clear();
@@ -58,6 +119,11 @@ pub fn is_process_suspended(pid: u32, ct: u64) -> bool {
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn entry_present(entries: &[SuspendedEntry], pid: u32, ct: u64) -> bool {
     entries.iter().any(|e| matches_suspended_entry(e, pid, ct))
+}
+/// Single-lock snapshot for per-frame status columns and KPI counts.
+pub fn suspended_pairs() -> Vec<(u32, u64)> {
+    let reg = lock();
+    reg.iter().map(|e| (e.pid, e.creation_time)).collect()
 }
 /// Hard blocklist: critical desktop/audio/shell/OS hosts, protected paths and self.
 pub fn is_suspend_blocklisted(name: &str, path: &str, pid: u32, self_pid: u32) -> bool {
@@ -154,6 +220,8 @@ pub fn suspend_process_verified(
         if !entry_present(&reg, pid, ct) {
             reg.push(SuspendedEntry { pid, creation_time: ct });
         }
+        drop(reg);
+        persist_registry();
         ActionResult::success(format!("Suspended {name} (PID {pid})"))
     }
     #[cfg(not(target_os = "windows"))]
@@ -185,6 +253,7 @@ pub fn resume_process_verified(
             return ActionResult::failure(format!("Resume failed (NT status 0x{status:x})"));
         }
         lock().retain(|e| !(e.pid == pid && e.creation_time == ct));
+        persist_registry();
         ActionResult::success(format!("Resumed {name} (PID {pid})"))
     }
     #[cfg(not(target_os = "windows"))]
@@ -223,6 +292,7 @@ pub(crate) fn apply_results(r: &[Probe]) -> (usize, usize) {
     lock().retain(|e| {
         !removed.iter().any(|(x, _, _, _)| x.pid == e.pid && x.creation_time == e.creation_time)
     });
+    persist_registry();
     (resumed, r.len() - removed.len())
 }
 /// Best-effort resume of every frozen process; failed NtResumeProcess calls keep their entries.

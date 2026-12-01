@@ -1,12 +1,20 @@
 //! Unit tests for the (pid, creation_time) suspend registry and NTSTATUS gating.
 use super::suspend::{
     apply_results, entry_present, is_process_suspended, is_suspend_blocklisted, lock,
-    matches_suspended_entry, reset_registry, resume_disposition, should_remove_entry, ActionResult,
-    SuspendedEntry,
+    matches_suspended_entry, parse_registry, reset_registry, resume_disposition,
+    should_remove_entry, ActionResult, SuspendedEntry,
 };
 use std::sync::Mutex;
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[test]
+fn registry_text_parses_valid_pairs_only() {
+    let e = parse_registry("123,456\nbad\n0,1\n9,0\n7,8\n");
+    assert_eq!(e.len(), 2);
+    assert_eq!((e[0].pid, e[0].creation_time), (123, 456));
+    assert_eq!((e[1].pid, e[1].creation_time), (7, 8));
+}
 
 fn seed(pid: u32, creation_time: u64) -> SuspendedEntry {
     let entry = SuspendedEntry { pid, creation_time };

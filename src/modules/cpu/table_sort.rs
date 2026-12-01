@@ -50,6 +50,10 @@ pub fn filter_group_and_sort(
             let effective_eco =
                 eco_overrides.get(&(row.pid, row.start_time)).copied().or(row.eco_qos);
             item.eco_qos = effective_eco;
+            item.suspended = crate::platform::suspend::is_process_suspended(
+                row.pid,
+                row.creation_time.unwrap_or(0),
+            );
             item
         })
         .collect();
@@ -109,7 +113,7 @@ mod table_sort_tests {
             disk_read_mb_s: read,
             disk_write_mb_s: write,
             eco_qos: None,
-            exe_path: None,
+            exe_path: Some(Arc::from(format!("C:\\test\\{name}"))),
             drive_letter: None,
             creation_time: None,
             start_time: 1,

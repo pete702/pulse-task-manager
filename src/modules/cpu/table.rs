@@ -29,6 +29,8 @@ pub fn render_cpu_table(
     let total_processes = cpu_snapshot.process_count;
     let shown_rows = rows.len();
     let raw_rows = cpu_snapshot.processes_raw();
+    crate::modules::cpu::process_kpis::render_process_kpis(ui, cpu_snapshot, &rows);
+    ui.add_space(8.0);
     card_frame().show(ui, |ui| {
         ui.vertical(|ui| {
             render_toolbar(ui, total_processes, shown_rows, state, &rows, raw_rows);

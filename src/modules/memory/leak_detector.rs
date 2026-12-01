@@ -112,6 +112,12 @@ pub fn get_process_leak_mb_per_min(pid: u32, start_time: u64) -> Option<u32> {
     map.get(&(pid, start_time)).and_then(|samples| rate_for(samples))
 }
 
+/// Single-lock snapshot of identities with an active leak rate.
+pub fn leak_pairs() -> Vec<(u32, u64)> {
+    let map = history().lock().unwrap_or_else(|e| e.into_inner());
+    map.iter().filter(|(_, s)| rate_for(s).is_some()).map(|(k, _)| *k).collect()
+}
+
 /// Strongest current leak as `(pid, MB/min)`, for the memory cockpit header.
 pub fn get_top_leak() -> Option<(u32, u32)> {
     let map = history().lock().unwrap_or_else(|e| e.into_inner());

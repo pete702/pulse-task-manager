@@ -14,6 +14,7 @@ pub struct CpuCollector {
     eco_cursor: usize,
     prev_disk: HashMap<(u32, u64), PrevDiskEntry>,
     creation_cache: HashMap<(u32, u64), Option<u64>>,
+    probe_cursor: usize,
     last_scan: Option<Instant>,
 }
 impl CpuCollector {
@@ -23,6 +24,7 @@ impl CpuCollector {
             eco_cursor: 0,
             prev_disk: HashMap::new(),
             creation_cache: HashMap::new(),
+            probe_cursor: 0,
             last_scan: None,
         }
     }
@@ -46,7 +48,13 @@ impl CpuCollector {
         let mut creation_probes: usize = 0;
         let probe_budget = creation_probe_budget(self.creation_cache.len());
         let mut raw_rows: Vec<RawProcessCpuRow> = Vec::with_capacity(sys.processes().len());
-        for (pid, process) in sys.processes().iter() {
+        let procs: Vec<_> = sys.processes().iter().collect();
+        let proc_count = procs.len();
+        let offset = if proc_count == 0 { 0 } else { self.probe_cursor % proc_count };
+        self.probe_cursor =
+            if proc_count == 0 { 0 } else { (offset + probe_budget.max(1)) % proc_count };
+        for pos in 0..proc_count {
+            let (pid, process) = procs[(pos + offset) % proc_count];
             let pid_u32 = pid.as_u32();
             let start_time = process.start_time();
             let key = (pid_u32, start_time);
