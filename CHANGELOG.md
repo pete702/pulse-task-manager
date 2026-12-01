@@ -1,5 +1,8 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.27]
+- **processor**: both top cards share one precision bar with the 85% threshold marker, and the number, bar and diagnostic now use the same 60/85 load colors.
+- **processor**: per-core tiles get a visible gauge track with muted idle values, the chart/grid switcher uses the same primary/secondary pills as the chart windows, and the CPU plot no longer shows the native `x`/`y` readout.
 ## [0.6.26]
 - **processes**: nine adaptive columns (PID, name, status, clones, CPU, RAM, 10s delta, disk I/O, EcoQoS); `STATUS` shows compact `HOG`/`LEAK`/`SUSP` chips, `ECO` shows only active throttling, and optional columns fold away on narrow windows instead of clipping.
 - **processes**: clean pill labels without bracket decoration, a compact hover tooltip instead of a full command-line sheet, and saved column widths migrate from the old seven-column layout.

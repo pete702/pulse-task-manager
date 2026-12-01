@@ -86,11 +86,11 @@ pub fn render_bottleneck_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let badge_text = classify_bottleneck_badge(hottest_pct, is_bottleneck);
                     let badge_color = if is_bottleneck {
-                        egui::Color32::from_rgb(239, 68, 68)
+                        colors::ACCENT_RED
                     } else if hottest_pct < 5.0 {
                         colors::TEXT_SECONDARY
                     } else {
-                        egui::Color32::from_rgb(0, 229, 255)
+                        colors::ACCENT_CYAN
                     };
                     pill_badge(ui, badge_text, badge_color);
                 });
@@ -98,13 +98,7 @@ pub fn render_bottleneck_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
             ui.add_space(6.0);
 
             // Primary metric: Hottest thread % + precision bar
-            let color = if is_bottleneck {
-                egui::Color32::from_rgb(239, 68, 68)
-            } else if hottest_pct >= 60.0 {
-                egui::Color32::from_rgb(245, 158, 11)
-            } else {
-                colors::ACCENT_CYAN
-            };
+            let color = crate::theme::load_color(hottest_pct);
             ui.horizontal(|ui| {
                 ui.label(
                     egui::RichText::new(cached_hottest(hottest_pct).to_string())
@@ -129,7 +123,7 @@ pub fn render_bottleneck_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
             resp.on_hover_text(
                 "Highest single logical thread utilization. >= 85% indicates a single-thread bottleneck limiting overall throughput.",
             );
-            super::top_cards::draw_precision_bar_with_threshold(ui, rect, hottest_pct / 100.0, color, 0.85);
+            super::top_cards::draw_precision_bar_with_threshold(ui, rect, hottest_pct / 100.0, 0.85);
             ui.add_space(8.0);
 
             // Bottom row: 3 single-line metric cells via Grid (no wrapping).

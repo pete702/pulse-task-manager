@@ -9,7 +9,8 @@ use crate::modules::cpu::table::render_cpu_table;
 use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
 use crate::modules::cpu::top_cards::render_cpu_cards_row;
 use crate::theme::{card_frame, colors, load_color};
-use crate::ui::primitives::{pill_button, pill_button_colored};
+use crate::ui::pill::{state_button, ButtonKind};
+use crate::ui::primitives::pill_button;
 use eframe::egui;
 
 /// Legacy sub-view selector kept for API/test compatibility.
@@ -124,10 +125,11 @@ fn render_overview(ui: &mut egui::Ui, cpu: &CpuSnapshot, history: &mut CpuHistor
         ui.horizontal(|ui| {
             for (is_grid, label) in [(false, "Live History Chart"), (true, "Per-Core Grid")] {
                 let active = history.show_core_grid() == is_grid;
-                let col = if active { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-                if pill_button_colored(ui, label, col).clicked() {
+                let kind = if active { ButtonKind::Primary } else { ButtonKind::Secondary };
+                if state_button(ui, label, kind, true).clicked() {
                     history.set_show_core_grid(is_grid);
                 }
+                ui.add_space(4.0);
             }
         });
         ui.add_space(6.0);

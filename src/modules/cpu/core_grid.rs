@@ -2,7 +2,7 @@
 
 use crate::modules::cpu::model::CpuSnapshot;
 use crate::theme::{card_frame, colors};
-use crate::ui::primitives::{mini_progress, pill_badge};
+use crate::ui::primitives::pill_badge;
 use eframe::egui;
 use std::borrow::Cow;
 use std::sync::OnceLock;
@@ -100,7 +100,8 @@ fn render_top_cores(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
 
 /// Tooltip text is built lazily, only while the pointer hovers the cell.
 fn core_tooltip(idx: usize, usage: f32) -> String {
-    format!("Core {}: {:.1}%", core_label(idx), usage)
+    let kind = core_type_badge(idx).map(|k| format!(" ({k}-core)")).unwrap_or_default();
+    format!("{}{kind}: {usage:.1}%", core_label(idx))
 }
 
 fn render_core_cell(
@@ -113,7 +114,11 @@ fn render_core_cell(
 ) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let hot = is_hottest;
-    let col = crate::theme::load_color(usage);
+    let col = if usage.is_finite() && usage < 1.0 {
+        colors::TEXT_MUTED
+    } else {
+        crate::theme::load_color(usage)
+    };
     let bg = if hot { colors::ELEVATED } else { colors::BG_CARD };
     let rounded = egui::Rounding::same(colors::PILL_RADIUS);
     ui.painter().rect_filled(rect, rounded, bg);
@@ -125,29 +130,37 @@ fn render_core_cell(
             if hot { colors::ACCENT_CYAN } else { colors::BORDER },
         ),
     );
-    response.on_hover_ui(|ui| {
-        ui.label(core_tooltip(idx, usage));
-    });
+    response.on_hover_text(core_tooltip(idx, usage));
     let kind = core_type_badge(idx).map(|k| format!(" {k}")).unwrap_or_default();
     ui.painter().text(
-        egui::pos2(rect.left() + 6.0, rect.top() + 8.0),
+        egui::pos2(rect.left() + 7.0, rect.top() + 11.0),
         egui::Align2::LEFT_CENTER,
         format!("{}{}", core_label(idx), kind),
         egui::FontId::monospace(10.0),
         if hot { colors::ACCENT_CYAN } else { colors::TEXT_SECONDARY },
     );
     ui.painter().text(
-        egui::pos2(rect.right() - 6.0, rect.top() + 8.0),
+        egui::pos2(rect.right() - 7.0, rect.top() + 11.0),
         egui::Align2::RIGHT_CENTER,
         usage_label(usage),
         egui::FontId::monospace(11.0),
         col,
     );
+    // Slim gauge with a visible track so 0% cores still read as empty, not broken.
     let bar = egui::Rect::from_min_max(
-        egui::pos2(rect.left() + 6.0, rect.top() + 17.0),
-        egui::pos2(rect.right() - 6.0, rect.bottom() - 5.0),
+        egui::pos2(rect.left() + 7.0, rect.bottom() - 10.0),
+        egui::pos2(rect.right() - 7.0, rect.bottom() - 5.0),
     );
-    mini_progress(ui, bar, usage / 100.0, col);
+    let radius = egui::Rounding::same(2.0_f32);
+    ui.painter().rect_filled(bar, radius, colors::BORDER);
+    let ratio = if usage.is_finite() { (usage / 100.0).clamp(0.0, 1.0) } else { 0.0 };
+    if ratio > 0.0 {
+        let filled = egui::Rect::from_min_max(
+            bar.min,
+            egui::pos2(bar.left() + bar.width() * ratio, bar.bottom()),
+        );
+        ui.painter().rect_filled(filled, radius, col);
+    }
 }
 
 pub fn render_core_grid(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
@@ -177,7 +190,7 @@ pub fn render_core_grid(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
         let grid_fn = |ui: &mut egui::Ui| {
             egui::Grid::new("core_grid").num_columns(cols).spacing([spacing, 8.0]).show(ui, |ui| {
                 for (idx, &usage) in per_core.iter().enumerate() {
-                    render_core_cell(ui, idx, usage, idx == cpu.hottest_core_idx, tile_w, 44.0);
+                    render_core_cell(ui, idx, usage, idx == cpu.hottest_core_idx, tile_w, 46.0);
                     if (idx + 1) % cols == 0 {
                         ui.end_row();
                     }
@@ -206,7 +219,9 @@ mod tests {
     fn core_grid_helpers() {
         assert_eq!(core_label(0).as_ref(), "C00");
         assert_eq!(core_label(256).as_ref(), "C256");
-        assert_eq!(core_tooltip(3, 42.44), "Core C03: 42.4%");
+        let tip = core_tooltip(3, 42.44);
+        assert!(tip.starts_with("C03"), "got {tip}");
+        assert!(tip.ends_with("42.4%"), "got {tip}");
         for &(v, s) in
             &[(0.0, "0%"), (100.0, "100%"), (f32::NAN, "0%"), (-5.0, "0%"), (150.0, "100%")]
         {

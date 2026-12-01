@@ -1,6 +1,7 @@
 //! CPU telemetry cards: Total Processor Load + Peak Thread Bottleneck.
 use crate::app_persist::MIN_WINDOW_WIDTH;
 use crate::modules::cpu::model::CpuSnapshot;
+use crate::theme::{colors, tokens::with_alpha};
 use crate::ui::primitives::draw_tactical_ticks;
 use eframe::egui;
 
@@ -25,13 +26,7 @@ pub fn render_cpu_cards_row(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
 
 /// Pure helper for precision bar threshold color.
 pub(crate) fn precision_bar_color(pct: f32) -> egui::Color32 {
-    if pct >= 85.0 {
-        crate::theme::colors::ACCENT_RED
-    } else if pct >= 70.0 {
-        crate::theme::colors::ACCENT_AMBER
-    } else {
-        crate::theme::colors::ACCENT_CYAN
-    }
+    crate::theme::load_color(pct)
 }
 
 /// Smooth continuous precision bar with threshold marker (85%).
@@ -39,7 +34,6 @@ pub fn draw_precision_bar_with_threshold(
     ui: &egui::Ui,
     rect: egui::Rect,
     ratio: f32,
-    _active_color: egui::Color32,
     threshold: f32,
 ) {
     let r = ratio.clamp(0.0, 1.0);
@@ -48,8 +42,8 @@ pub fn draw_precision_bar_with_threshold(
     let threshold_color = precision_bar_color(r * 100.0);
 
     // 1. Draw dark recessed track background
-    let track_color = egui::Color32::from_rgba_unmultiplied(15, 23, 42, 220);
-    let border_color = egui::Color32::from_rgba_unmultiplied(51, 65, 85, 140);
+    let track_color = colors::BG_WINDOW;
+    let border_color = colors::BORDER;
     ui.painter().rect_filled(rect, egui::Rounding::same(3.0), track_color);
     ui.painter().rect_stroke(
         rect,
@@ -64,7 +58,7 @@ pub fn draw_precision_bar_with_threshold(
             egui::pos2(thresh_x, rect.min.y),
             egui::pos2(thresh_x + 1.0, rect.max.y),
         );
-        let thresh_color = egui::Color32::from_rgba_unmultiplied(239, 68, 68, 160);
+        let thresh_color = with_alpha(colors::ACCENT_RED, 160);
         ui.painter().rect_filled(thresh_rect, egui::Rounding::ZERO, thresh_color);
     }
 
@@ -73,21 +67,15 @@ pub fn draw_precision_bar_with_threshold(
         let fill_w = (rect.width() * r).max(2.0).min(rect.width());
         let fill_rect =
             egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + fill_w, rect.max.y));
-        let fill_color = egui::Color32::from_rgba_unmultiplied(
-            threshold_color.r(),
-            threshold_color.g(),
-            threshold_color.b(),
-            215,
-        );
+        let fill_color = with_alpha(threshold_color, 215);
         ui.painter().rect_filled(fill_rect, egui::Rounding::same(3.0), fill_color);
-        // 4. Crisp leading-edge cursor cap (2px bright white at right tip of fill)
+        // 4. Crisp leading-edge cursor cap (2px bright cap at right tip of fill)
         let cap_w = 2.0_f32.min(fill_w);
         let cap_rect = egui::Rect::from_min_max(
             egui::pos2(fill_rect.max.x - cap_w, fill_rect.min.y),
             fill_rect.max,
         );
-        let cap_color = egui::Color32::from_rgb(240, 253, 250);
-        ui.painter().rect_filled(cap_rect, egui::Rounding::ZERO, cap_color);
+        ui.painter().rect_filled(cap_rect, egui::Rounding::ZERO, colors::TEXT_PRIMARY);
     }
     draw_tactical_ticks(ui, rect);
 }
@@ -100,11 +88,12 @@ mod tests {
     #[test]
     fn precision_bar_color_thresholds() {
         assert_eq!(precision_bar_color(50.0), colors::ACCENT_CYAN);
-        assert_eq!(precision_bar_color(69.9), colors::ACCENT_CYAN);
-        assert_eq!(precision_bar_color(70.0), colors::ACCENT_AMBER);
+        assert_eq!(precision_bar_color(59.9), colors::ACCENT_CYAN);
+        assert_eq!(precision_bar_color(60.0), colors::ACCENT_AMBER);
         assert_eq!(precision_bar_color(80.0), colors::ACCENT_AMBER);
         assert_eq!(precision_bar_color(84.9), colors::ACCENT_AMBER);
         assert_eq!(precision_bar_color(85.0), colors::ACCENT_RED);
         assert_eq!(precision_bar_color(100.0), colors::ACCENT_RED);
+        assert_eq!(precision_bar_color(f32::NAN), colors::TEXT_SECONDARY);
     }
 }

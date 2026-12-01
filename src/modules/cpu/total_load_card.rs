@@ -2,7 +2,7 @@
 
 use crate::modules::cpu::model::CpuSnapshot;
 use crate::theme::{card_frame, colors};
-use crate::ui::primitives::{cyber_accent, draw_cyber_corner_brackets, draw_segmented_led_bar};
+use crate::ui::primitives::{cyber_accent, draw_cyber_corner_brackets};
 use eframe::egui;
 
 /// Live clock readout: a failed live query must never pose as a live value.
@@ -59,7 +59,12 @@ pub fn render_total_load_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
             let bar_w = ui.available_width().max(80.0);
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(bar_w, 16.0), egui::Sense::hover());
             resp.on_hover_text("Total system CPU utilization across all logical threads. 100% = all threads saturated.");
-            draw_segmented_led_bar(ui, rect, total_pct / 100.0, 28, colors::ACCENT_CYAN);
+            super::top_cards::draw_precision_bar_with_threshold(
+                ui,
+                rect,
+                total_pct / 100.0,
+                0.85,
+            );
             ui.add_space(8.0);
 
             // Bottom row: 3 mini-tiles via Grid with no-wrap labels

@@ -42,7 +42,7 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
         let mut show_peak: bool =
             ui.ctx().data_mut(|d| *d.get_temp_mut_or_insert_with(peak_id, || true));
 
-        let plot_height = (ui.available_height() - 6.0).clamp(200.0, 340.0);
+        let plot_height = (ui.available_height() - 6.0).clamp(240.0, 360.0);
         let plot_width = ui.available_width().max(120.0);
         let plot_response = ui
             .scope(|ui| {
@@ -51,6 +51,8 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                     .width(plot_width)
                     .height(plot_height)
                     .show_axes([false, false])
+                    .show_x(false)
+                    .show_y(false)
                     .show_grid([true, true])
                     .show_background(true)
                     .auto_bounds(egui::Vec2b::new(false, false))
