@@ -15,6 +15,16 @@ pub const COL_DELTA: usize = 6;
 pub const COL_DISK: usize = 7;
 pub const COL_ECO: usize = 8;
 
+/// Stable persistence slugs. Column order may change; these names may not.
+pub const COL_SLUGS: [&str; COL_COUNT] =
+    ["pid", "name", "status", "clones", "cpu", "ram", "delta", "disk", "eco"];
+
+/// Resolves a persisted column slug; unknown names are ignored by the codec.
+pub fn col_from_slug(slug: &str) -> Option<usize> {
+    let slug = slug.trim();
+    COL_SLUGS.iter().position(|&s| s == slug)
+}
+
 pub type ColWidths = [f32; COL_COUNT];
 
 static PERSISTED_WIDTHS: OnceLock<Mutex<Option<ColWidths>>> = OnceLock::new();

@@ -1,5 +1,6 @@
 //! Serialization/parsing helpers for persisted PULSE state.
 use crate::app_tabs::ActiveTab;
+use crate::modules::cpu::table_cols::{col_from_slug, COL_SLUGS};
 use crate::modules::cpu::table_state::CpuSortCol;
 use crate::modules::memory::model::ChartWindow;
 
@@ -15,6 +16,30 @@ pub fn active_tab_from_index(idx: u8) -> ActiveTab {
         ActiveTab::Network,
         ActiveTab::System,
     ][idx.min(5) as usize]
+}
+
+/// Stable tab slug so reordering the sidebar never remaps saved configs.
+pub fn active_tab_slug(tab: ActiveTab) -> &'static str {
+    match tab {
+        ActiveTab::Processes => "processes",
+        ActiveTab::Memory => "memory",
+        ActiveTab::Cpu => "cpu",
+        ActiveTab::Storage => "storage",
+        ActiveTab::Network => "network",
+        ActiveTab::System => "system",
+    }
+}
+
+pub fn active_tab_from_slug(slug: &str) -> Option<ActiveTab> {
+    match slug.trim().to_ascii_lowercase().as_str() {
+        "processes" => Some(ActiveTab::Processes),
+        "memory" => Some(ActiveTab::Memory),
+        "cpu" | "processor" => Some(ActiveTab::Cpu),
+        "storage" => Some(ActiveTab::Storage),
+        "network" => Some(ActiveTab::Network),
+        "system" | "system_gpu" => Some(ActiveTab::System),
+        _ => None,
+    }
 }
 pub fn chart_window_from_secs(secs: u32) -> ChartWindow {
     match secs {
@@ -33,17 +58,23 @@ pub fn serialize(s: &crate::core::persist::PersistedState) -> String {
     let wh = if s.win_h.is_finite() { s.win_h } else { 760.0 }.clamp(560.0, 2160.0);
     let mut out = format!(
         "version=1\nactive_tab={}\ngroup_clones={}\ncompact_rows={}\nsort_col={}\nsort_asc={}\ncpu_show_grid={}\nmem_window_secs={}\ncpu_window_secs={}\nstorage_window_secs={}\nnetwork_window_secs={}\nnetwork_chart_mode={}\nnetwork_probe_enabled={}\nprocess_quick_filter={}\nsidebar_hidden={}\nclose_to_tray={}\nwin_w={:.1}\nwin_h={:.1}\nmaximized={}\n",
-        s.active_tab.min(5), b(s.group_clones), b(s.compact_rows), sort_col_str(s.sort_col),
+        active_tab_slug(active_tab_from_index(s.active_tab)), b(s.group_clones), b(s.compact_rows), sort_col_str(s.sort_col),
         b(s.sort_asc), b(s.cpu_show_grid), s.mem_window_secs, s.cpu_window_secs,
         s.storage_window_secs, s.network_window_secs, s.network_chart_mode.min(2),
         b(s.network_probe_enabled), s.process_quick_filter.min(3), b(s.sidebar_hidden), b(s.close_to_tray), ww, wh,
         b(s.maximized),
     );
     if let Some(w) = s.cpu_col_widths {
-        out.push_str(&format!(
-            "cpu_col_widths={:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1}\n",
-            w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8]
-        ));
+        out.push_str("cpu_col_widths=");
+        for (idx, slug) in COL_SLUGS.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            out.push_str(slug);
+            out.push(':');
+            out.push_str(&format!("{:.1}", w[idx]));
+        }
+        out.push('\n');
     }
     out.push_str(&format!("global_hotkey_enabled={}\n", b(s.global_hotkey_enabled)));
     out
@@ -72,7 +103,7 @@ pub(crate) fn parse_kv(
                 *i += 1;
             }
         }
-        "active_tab" => s.active_tab = clamp_u8(v, 5, i),
+        "active_tab" => s.active_tab = parse_active_tab(v, i),
         "group_clones" => s.group_clones = parse_bool(v, true, i),
         "compact_rows" => s.compact_rows = parse_bool(v, true, i),
         "sort_col" => s.sort_col = sort_col_from_str(v),
@@ -134,6 +165,9 @@ fn fit_migrated_widths(p: &mut [f32]) {
 }
 
 pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
+    if v.contains(':') {
+        return parse_col_widths_keyed(v, i);
+    }
     let mut p: Vec<f32> =
         v.split(',').map(|x| x.trim().parse::<f32>().unwrap_or(f32::NAN)).collect();
     // 0.6.24 and older stored seven columns; migrate them into the new order.
@@ -151,6 +185,48 @@ pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
     }
     Some([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8]])
 }
+/// Column widths keyed by stable slug; missing columns collapse to zero.
+fn parse_col_widths_keyed(v: &str, i: &mut u32) -> Option<[f32; 9]> {
+    let mut w = [0.0f32; 9];
+    let mut seen = 0usize;
+    for pair in v.split(',') {
+        let Some((name, value)) = pair.split_once(':') else {
+            *i += 1;
+            return None;
+        };
+        let Some(idx) = col_from_slug(name) else {
+            *i += 1;
+            continue;
+        };
+        let Ok(x) = value.trim().parse::<f32>() else {
+            *i += 1;
+            return None;
+        };
+        w[idx] = x;
+        seen += 1;
+    }
+    if seen == 0
+        || !w.iter().all(|x| x.is_finite() && *x >= 0.0 && *x <= MAX_COL_W)
+        || w.iter().sum::<f32>() > WIDTH_SUM_LIMIT
+    {
+        *i += 1;
+        return None;
+    }
+    Some(w)
+}
+
+fn parse_active_tab(v: &str, i: &mut u32) -> u8 {
+    if let Some(tab) = active_tab_from_slug(v) {
+        return active_tab_index(tab);
+    }
+    let raw = v.trim().parse::<u8>().inspect_err(|_| *i += 1).unwrap_or(0);
+    let c = raw.min(5);
+    if c != raw {
+        *i += 1;
+    }
+    c
+}
+
 fn parse_f32(v: &str, def: f32, lo: f32, hi: f32, i: &mut u32) -> f32 {
     let raw = v.parse::<f32>().ok().filter(|x| x.is_finite());
     let val = raw.unwrap_or(def);

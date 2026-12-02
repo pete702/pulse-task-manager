@@ -51,6 +51,35 @@ fn roundtrip_new_fields() {
     assert_eq!(r, s);
 }
 #[test]
+fn active_tab_is_persisted_by_slug_with_legacy_numbers() {
+    let s = PersistedState { active_tab: 2, ..Default::default() };
+    let text = serialize(&s);
+    assert!(text.contains("active_tab=cpu"), "{text}");
+    assert_eq!(parse(&text).active_tab, 2);
+    let legacy = text.replace("active_tab=cpu", "active_tab=2");
+    assert_eq!(parse(&legacy).active_tab, 2, "legacy numeric tabs still load");
+    assert_eq!(parse("active_tab=99\n").active_tab, 5, "old out-of-range clamps");
+}
+
+#[test]
+fn column_widths_are_persisted_by_slug() {
+    let widths = [52.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0];
+    let s = PersistedState { cpu_col_widths: Some(widths), ..Default::default() };
+    let text = serialize(&s);
+    assert!(text.contains("cpu_col_widths=pid:52.0,name:210.0"), "{text}");
+    assert_eq!(parse(&text).cpu_col_widths, Some(widths));
+
+    let mut iss = 0u32;
+    let reordered = "eco:50.0,disk:88.0,delta:96.0,ram:140.0,cpu:78.0,clones:64.0,status:92.0,name:210.0,pid:52.0";
+    assert_eq!(parse_col_widths(reordered, &mut iss), Some(widths), "names, not positions");
+    assert_eq!(iss, 0);
+
+    let mut unknown = 0u32;
+    let parsed = parse_col_widths("pid:52.0,future:10.0", &mut unknown).expect("known column kept");
+    assert_eq!(parsed[0], 52.0);
+    assert!(unknown > 0, "an unknown slug is counted, not fatal");
+}
+#[test]
 fn parse_clamps_invalid() {
     let s = parse("active_tab=99\nmem_window_secs=42\nwin_w=1.0\nwin_h=9999.0\n");
     assert_eq!(s.active_tab, 5);

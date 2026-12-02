@@ -76,3 +76,11 @@ fn drag_keeps_the_last_valid_pointer_position() {
     assert_eq!(drag_dx(Some(f32::NAN), Some(140.0), 100.0), Some(40.0));
     assert_eq!(drag_dx(Some(f32::INFINITY), None, 100.0), None);
 }
+
+#[test]
+fn column_slugs_stay_unique_and_resolve() {
+    assert_eq!(COL_SLUGS.len(), COL_COUNT);
+    assert_eq!(col_from_slug("name"), Some(COL_NAME));
+    assert_eq!(col_from_slug(" eco "), Some(COL_ECO));
+    assert_eq!(col_from_slug("future"), None);
+}
