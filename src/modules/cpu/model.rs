@@ -98,7 +98,7 @@ impl ProcessCpuItem {
         let pid_text = Arc::from(pid.to_string());
         let delta_text = Arc::from("Stable");
         let clone_text = Arc::from("1x");
-        let disk_io_text = Arc::from("0.0 MB/s");
+        let disk_io_text = Arc::from(crate::util::units::disk_rate(0.0));
         let mut item = Self {
             pid,
             start_time: 0,
@@ -205,7 +205,7 @@ impl ProcessCpuItem {
         // disk_io_text: only if total I/O rate changed
         let io_total = self.disk_read_mb_s + self.disk_write_mb_s;
         if (io_total - self.last_fmt_io_total).abs() > 0.05 {
-            self.disk_io_text = Arc::from(format!("{:.1} MB/s", io_total));
+            self.disk_io_text = Arc::from(crate::util::units::disk_rate(io_total));
             self.last_fmt_io_total = io_total;
         }
 

@@ -92,7 +92,7 @@ fn render_adapter_card(
             entry.session_rx = adapter.total_rx_bytes;
             entry.session_tx = adapter.total_tx_bytes;
             entry.session_str = format!(
-                "Session RX {:.2} GiB / TX {:.2} GiB",
+                "Session RX {:.2} GB / TX {:.2} GB",
                 session_gib(adapter.total_rx_bytes),
                 session_gib(adapter.total_tx_bytes)
             );
@@ -150,11 +150,7 @@ fn render_adapter_card(
 
 /// Formats Mbps with Gbps clarity above 1000 Mbps.
 pub(crate) fn format_speed(mbps: f32) -> String {
-    if mbps >= 1000.0 {
-        format!("{:.2} Gbps", mbps / 1000.0)
-    } else {
-        format!("{mbps:.1} Mbps")
-    }
+    crate::util::units::net_rate(mbps)
 }
 
 /// Adaptive link tier ceiling for the activity bar.

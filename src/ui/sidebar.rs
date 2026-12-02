@@ -81,15 +81,16 @@ fn context_line(tab: ActiveTab, snap: Option<&SystemSnapshot>) -> String {
             format!("Top: {name}")
         }
         ActiveTab::Memory => match &snap.memory {
-            Some(m) => format!("{:.1} / {:.1} GiB", m.ram_used_gib(), m.ram_total_gib()),
-            None => "-- GiB".to_owned(),
+            Some(m) => format!("{:.1} / {:.1} GB", m.ram_used_gib(), m.ram_total_gib()),
+            None => "-- GB".to_owned(),
         },
         ActiveTab::Cpu => {
             let peak = snap.cpu.as_ref().map_or(0.0, |c| c.hottest_core_pct);
             format!("Peak: {:.0}%", if peak.is_finite() { peak } else { 0.0 })
         }
         ActiveTab::Storage => {
-            format!("R/W: {:.1} MB/s", snap.storage.read_mb_s + snap.storage.write_mb_s)
+            let io = snap.storage.read_mb_s + snap.storage.write_mb_s;
+            format!("R/W: {}", crate::util::units::disk_rate(io))
         }
         ActiveTab::Network => match snap.network.ping_ms {
             Some(ms) => format!("Ping: {:.0} ms", ms),

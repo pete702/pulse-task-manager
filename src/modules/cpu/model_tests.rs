@@ -34,7 +34,7 @@ fn test_hottest_core_detection() {
 fn test_process_cpu_item_formatting() {
     let mut item = ProcessCpuItem::new(1234, Arc::from("test.exe"), 15.0, 1024 * 1024 * 100, None);
     assert_eq!(item.cpu_text.as_ref(), "15.0%");
-    assert_eq!(item.ram_text.as_ref(), "100.00 MiB");
+    assert_eq!(item.ram_text.as_ref(), "100.00 MB");
     assert_eq!(item.pid_text.as_ref(), "1234");
     assert_eq!(item.clone_text.as_ref(), "1x");
     assert!(!item.is_cpu_hog);
@@ -46,7 +46,7 @@ fn test_process_cpu_item_formatting() {
     assert!(item.is_cpu_hog);
     item.ram_bytes = 1024 * 1024 * 200;
     item.update_formatted();
-    assert_eq!(item.ram_text.as_ref(), "200.00 MiB");
+    assert_eq!(item.ram_text.as_ref(), "200.00 MB");
     item.clone_count = 5;
     item.update_formatted();
     assert_eq!(item.clone_text.as_ref(), "5x");

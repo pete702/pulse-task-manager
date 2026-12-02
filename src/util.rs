@@ -1,5 +1,7 @@
 //! Utility functions for PULSE.
 
+pub mod units;
+
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex, OnceLock};

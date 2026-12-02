@@ -78,7 +78,7 @@ fn build_kpis(cpu: &CpuSnapshot, rows: &[ProcessCpuItem]) -> [Kpi; 4] {
             badge: format!("{} PROCS", rows.len()),
             badge_color: colors::TEXT_SECONDARY,
             value: format!("{:.1}", gib(ws_sum)),
-            unit: "GiB WS",
+            unit: "GB WS",
             ratio: ws_ratio.clamp(0.0, 1.0),
             bar_color: colors::ACCENT_PURPLE,
             left: top_ws.map_or_else(|| "no rows".to_owned(), |r| format!("top: {}", r.name)),

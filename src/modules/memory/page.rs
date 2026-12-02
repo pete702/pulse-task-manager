@@ -39,7 +39,7 @@ pub fn render_memory_page(
             );
             ui.label(
                 egui::RichText::new(format!(
-                    "{:.2} / {:.2} GiB",
+                    "{:.2} / {:.2} GB",
                     mem.ram_used_gib(),
                     mem.ram_total_gib()
                 ))

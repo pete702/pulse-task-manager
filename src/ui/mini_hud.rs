@@ -197,7 +197,7 @@ pub fn render_mini_hud(
                 MetricCard {
                     title: "RAM %",
                     value: ram_pct,
-                    sub: if ram_total > 0.0 { "GiB" } else { "--" },
+                    sub: if ram_total > 0.0 { "GB" } else { "--" },
                     color: crate::theme::load_color(ram_pct),
                 },
             );

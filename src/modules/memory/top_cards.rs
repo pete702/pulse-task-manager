@@ -81,7 +81,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                 for (i, &v) in parts.iter().enumerate() {
                     crate::ui::primitives::pill_badge(
                         ui,
-                        &format!("{} {:.1} GiB", names[i], v / 1_073_741_824.0),
+                        &format!("{} {:.1} GB", names[i], v / 1_073_741_824.0),
                         tints[i],
                     );
                 }
@@ -91,14 +91,14 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                 metric_cell(
                     ui,
                     Key::UsedTotal.t(),
-                    &format!("{:.2} / {:.2} GiB", m.ram_used_gib(), m.ram_total_gib()),
+                    &format!("{:.2} / {:.2} GB", m.ram_used_gib(), m.ram_total_gib()),
                     colors::TEXT_PRIMARY,
                 );
                 metric_cell(
                     ui,
                     Key::AvailableFree.t(),
                     &format!(
-                        "{:.2} GiB ({:.1}%)",
+                        "{:.2} GB ({:.1}%)",
                         m.ram_available_gib(),
                         (m.ram_available_bytes as f64 / m.ram_total_bytes.max(1) as f64) * 100.0
                     ),
@@ -108,7 +108,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                     ui,
                     Key::CachedStandby.t(),
                     &format!(
-                        "{:.2} GiB | {} {:.1}%",
+                        "{:.2} GB | {} {:.1}%",
                         m.ram_cached_gib(),
                         Key::PeakSession.t(),
                         h.peak_ram_percent
@@ -215,9 +215,9 @@ pub(crate) fn commit_metrics_texts(m: &MemorySnapshot) -> (String, String, Strin
         return ("--".to_owned(), "--".to_owned(), "--".to_owned());
     }
     (
-        format!("{:.2} / {:.2} GiB", m.commit_total_gib(), m.commit_limit_gib()),
+        format!("{:.2} / {:.2} GB", m.commit_total_gib(), m.commit_limit_gib()),
         format!(
-            "{:.2} GiB ({:.0}/{:.0}M)",
+            "{:.2} GB ({:.0}/{:.0}M)",
             m.kernel_total_mib() / 1024.0,
             m.kernel_paged_mib(),
             m.kernel_nonpaged_mib()
@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(system_counts_text(&m), "OS Activity: -- processes | -- threads | -- handles");
         m.kernel_metrics_valid = true;
         let (commit, pools, avail) = commit_metrics_texts(&m);
-        assert!(commit.ends_with("GiB") && pools.contains("GiB") && avail.ends_with("GiB"));
+        assert!(commit.ends_with("GB") && pools.contains("GB") && avail.ends_with("GB"));
         assert_eq!(system_counts_text(&m), "OS Activity: 200 processes | 0 threads | 0 handles");
     }
 }

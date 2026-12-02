@@ -43,14 +43,13 @@ pub fn cached_cpu_pct(pct: f32) -> Arc<str> {
 
 pub fn cached_network_badge(total_mbps: f32) -> Arc<str> {
     let total = if total_mbps.is_finite() { total_mbps.max(0.0) } else { 0.0 };
-    let key = (total * 10.0).round() as u32;
-    cached_formatted(2, key, || {
-        if total >= 1000.0 {
-            format!("{:.2} Gbps", total / 1000.0)
-        } else {
-            format!("{:.1} Mbps", total)
-        }
-    })
+    // Key by the rendered precision (0.1 Mbps below 1000, 0.01 Gbps above) so the
+    // cache cannot hold several entries that display the same text.
+    if total >= 1000.0 {
+        cached_formatted(5, (total / 10.0).round() as u32, || crate::util::units::net_rate(total))
+    } else {
+        cached_formatted(2, (total * 10.0).round() as u32, || crate::util::units::net_rate(total))
+    }
 }
 
 pub fn cached_count(count: u32) -> Arc<str> {
@@ -61,7 +60,7 @@ pub fn cached_count(count: u32) -> Arc<str> {
 pub fn cached_storage_badge(total_mb_s: f32) -> Arc<str> {
     let total = if total_mb_s.is_finite() { total_mb_s.max(0.0) } else { 0.0 };
     let key = (total * 10.0).round() as u32;
-    cached_formatted(4, key, || format!("{:.1} MB/s", total))
+    cached_formatted(4, key, || crate::util::units::disk_rate(total))
 }
 
 pub fn badge_active(total: f32, state: &mut bool) -> bool {
