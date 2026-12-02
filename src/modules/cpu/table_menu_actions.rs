@@ -60,7 +60,7 @@ pub(crate) fn spawn_eco(
 ) {
     let keys: Vec<(u32, u64)> = targets.iter().map(|t| (t.pid, t.start_time)).collect();
     let prevs: Vec<Option<bool>> =
-        targets.iter().map(|t| state.eco_overrides.get(&(t.pid, t.start_time)).copied()).collect();
+        targets.iter().map(|t| state.eco_override(t.pid, t.start_time)).collect();
     let total = targets.len();
     let (lead, lst) = (targets[0].pid, targets[0].start_time);
     let pairs: Vec<(GroupTarget, Option<bool>)> = targets.into_iter().zip(prevs).collect();

@@ -121,16 +121,13 @@ pub fn spawn_worker(
                     );
                     let candidate_s =
                         start_time.elapsed().saturating_sub(paused_accum).as_secs_f64();
-                    let mut cpu = if due || last_cpu.is_none() {
+                    let mut cpu = if should_collect_cpu(due, force_request, last_cpu.is_some()) {
                         last_cpu_tick = Instant::now();
                         last_timestamp_s = candidate_s.max(last_timestamp_s + 1e-3);
                         collect_cpu(&mut sys)
                     } else {
                         last_cpu.clone().unwrap_or_default()
                     };
-                    if force_request || wake {
-                        last_timestamp_s = candidate_s.max(last_timestamp_s + 1e-3);
-                    }
                     let logical_cores = cpu.logical_cores;
                     let mut memory = collect_memory(&mut sys);
                     let mut scanned = false;

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::modules::cpu::collector::pid_contains;
 use crate::modules::cpu::model::{cmp_cpu_pct, ProcessCpuItem, RawProcessCpuRow};
 use crate::modules::cpu::table_rows;
-use crate::modules::cpu::table_state::CpuSortCol;
+use crate::modules::cpu::table_state::{CpuSortCol, EcoOverride};
 
 pub use crate::util::contains_ci;
 
@@ -28,13 +28,22 @@ pub fn filter_group_and_sort(
     group_clones: bool,
     sort_col: CpuSortCol,
     sort_asc: bool,
-    eco_overrides: &HashMap<(u32, u64), bool>,
+    scan_generation: u64,
+    eco_overrides: &HashMap<(u32, u64), EcoOverride>,
 ) -> Vec<ProcessCpuItem> {
+    // An optimistic override masks the snapshot only for the generation it was
+    // recorded in; the next scan is trusted again.
+    let effective = |row: &RawProcessCpuRow| {
+        eco_overrides
+            .get(&(row.pid, row.start_time))
+            .filter(|o| scan_generation <= o.generation)
+            .map(|o| o.eco)
+            .or(row.eco_qos)
+    };
     let mut items: Vec<ProcessCpuItem> = processes
         .iter()
         .filter(|row| {
-            let effective_eco =
-                eco_overrides.get(&(row.pid, row.start_time)).copied().or(row.eco_qos);
+            let effective_eco = effective(row);
             let io = row.disk_read_mb_s + row.disk_write_mb_s;
             let quick_ok = quick_filter.matches(row.cpu_usage, row.ram_bytes, io, effective_eco);
             if !quick_ok {
@@ -47,9 +56,7 @@ pub fn filter_group_and_sort(
         .map(|row| {
             let delta = deltas.get(&(row.pid, row.start_time)).copied().unwrap_or(0);
             let mut item = item_from_raw_cpu(row, delta);
-            let effective_eco =
-                eco_overrides.get(&(row.pid, row.start_time)).copied().or(row.eco_qos);
-            item.eco_qos = effective_eco;
+            item.eco_qos = effective(row);
             item.suspended = crate::platform::suspend::is_process_suspended(
                 row.pid,
                 row.creation_time.unwrap_or(0),
@@ -128,7 +135,7 @@ mod table_sort_tests {
         let rows =
             [raw(1, "a.exe", 10.0, 5.0), raw(2, "a.exe", 1.0, 2.0), raw(3, "b.exe", 10.0, 10.0)];
         let deltas = HashMap::new();
-        let eco: HashMap<(u32, u64), bool> = HashMap::new();
+        let eco: HashMap<(u32, u64), EcoOverride> = HashMap::new();
         let grouped = filter_group_and_sort(
             &rows,
             &deltas,
@@ -137,6 +144,7 @@ mod table_sort_tests {
             true,
             CpuSortCol::DiskIo,
             false,
+            0,
             &eco,
         );
         assert_eq!(grouped.len(), 2);
@@ -150,6 +158,7 @@ mod table_sort_tests {
             false,
             CpuSortCol::DiskIo,
             true,
+            0,
             &eco,
         );
         assert_eq!(flat[0].pid, 2);
@@ -171,7 +180,7 @@ mod table_sort_tests {
         assert!(!pid_contains(12345, "999"));
         let rows = [raw(12345, "Chrome.exe", 0.0, 0.0), raw(1, "notepad.exe", 0.0, 0.0)];
         let deltas = HashMap::new();
-        let eco: HashMap<(u32, u64), bool> = HashMap::new();
+        let eco: HashMap<(u32, u64), EcoOverride> = HashMap::new();
         let hit = filter_group_and_sort(
             &rows,
             &deltas,
@@ -180,6 +189,7 @@ mod table_sort_tests {
             false,
             CpuSortCol::Name,
             true,
+            0,
             &eco,
         );
         assert_eq!(hit.len(), 1);
@@ -191,6 +201,7 @@ mod table_sort_tests {
             false,
             CpuSortCol::Name,
             true,
+            0,
             &eco,
         );
         assert_eq!(hit_pid.len(), 1);

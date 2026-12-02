@@ -216,14 +216,14 @@ fn dead_entries_pruned_from_ram_baseline() {
 #[test]
 fn eco_rollback_restores_prev_and_invalidates() {
     let mut state = CpuTableState::default();
-    state.eco_overrides.insert((1, 0), true);
+    state.eco_overrides.insert((1, 0), EcoOverride { eco: true, generation: 0 });
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(("blocked".to_owned(), None, vec![((1, 0), None), ((2, 0), Some(false))])).unwrap();
     state.action_rx = Some(rx);
     state.poll_menu_action();
     assert!(
         !state.eco_overrides.contains_key(&(1, 0))
-            && state.eco_overrides.get(&(2, 0)).copied() == Some(false)
+            && state.eco_overrides.get(&(2, 0)).map(|o| o.eco) == Some(false)
             && state.dirty
     );
 }
@@ -243,8 +243,37 @@ fn eco_rollback_restore_respects_fifo_cap_at_512() {
     state.apply_eco_rollbacks(&[((0, 0), Some(false))]);
     assert_eq!(state.eco_overrides.len(), 512);
     assert_eq!(state.eco_override_order.len(), 512);
-    assert_eq!(state.eco_overrides.get(&(0, 0)), Some(&false));
+    assert_eq!(state.eco_overrides.get(&(0, 0)).map(|o| o.eco), Some(false));
     assert_eq!(state.eco_overrides.len(), state.eco_override_order.len());
+}
+
+#[test]
+fn eco_override_expires_after_the_next_scan() {
+    let mut state = CpuTableState { cached_scan_generation: 5, ..Default::default() };
+    state.record_eco_override(10, 20, true);
+    assert_eq!(state.eco_override(10, 20), Some(true), "applies to the recorded generation");
+    state.cached_scan_generation = 6;
+    assert_eq!(state.eco_override(10, 20), None, "the next scan is trusted again");
+}
+
+#[test]
+fn eco_override_change_invalidates_the_table_cache() {
+    let mut state = CpuTableState::default();
+    let before = state.eco_rev;
+    state.record_eco_override(1, 1, true);
+    assert_ne!(state.eco_rev, before, "an override must force a rebuild");
+    state.apply_eco_rollbacks(&[((1, 1), None)]);
+    assert_eq!(state.eco_override(1, 1), None, "a failed action drops the optimistic value");
+}
+
+#[test]
+fn eco_override_reaches_the_table_after_a_warm_cache() {
+    let mut state = CpuTableState::default();
+    let rows = vec![raw(1, "a.exe", 1.0, 10)];
+    assert!(state.rebuild_if_needed(7, &rows));
+    assert!(!state.rebuild_if_needed(7, &rows), "warm cache stays put");
+    state.record_eco_override(1, 0, true);
+    assert!(state.rebuild_if_needed(7, &rows), "the override must reach the rows");
 }
 #[test]
 fn affinity_and_protected_pid_helpers() {

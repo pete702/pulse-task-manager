@@ -4,6 +4,12 @@ use crate::modules::cpu::table_tree::CpuViewMode;
 use std::collections::{HashMap, VecDeque};
 use std::{sync::Arc, time::Instant};
 pub(crate) type ActionMsg = (String, Option<(u32, u64, bool)>, Vec<((u32, u64), Option<bool>)>);
+/// Optimistic EcoQoS state bound to the scan generation it was recorded in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EcoOverride {
+    pub eco: bool,
+    pub generation: u64,
+}
 pub use super::quick_filter::ProcessQuickFilter;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CpuSortCol {
@@ -18,7 +24,7 @@ pub enum CpuSortCol {
     Eco,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct CpuTableCacheKey(u64, String, CpuSortCol, bool, u8, u8);
+struct CpuTableCacheKey(u64, String, CpuSortCol, bool, u8, u8, u64);
 #[derive(Debug)]
 pub struct CpuTableState {
     pub comfort_density: bool,
@@ -36,11 +42,12 @@ pub struct CpuTableState {
     pub paused: bool,
     pub last_action_msg: Option<(String, Instant)>,
     pub action_rx: Option<std::sync::mpsc::Receiver<ActionMsg>>,
-    pub eco_overrides: HashMap<(u32, u64), bool>,
+    pub eco_overrides: HashMap<(u32, u64), EcoOverride>,
     pub(crate) eco_override_order: VecDeque<(u32, u64)>,
     pub confirm_kill: Option<(u32, Vec<crate::modules::cpu::table_menu::GroupTarget>, Instant)>,
     pub baseline_scan_gen: u64,
     dirty: bool,
+    eco_rev: u64,
     cached_rows: Option<Arc<[ProcessCpuItem]>>,
     cache_key: Option<CpuTableCacheKey>,
     cached_scan_generation: u64,
@@ -68,6 +75,7 @@ impl Default for CpuTableState {
             eco_override_order: VecDeque::new(),
             confirm_kill: None,
             dirty: false,
+            eco_rev: 0,
             cached_rows: None,
             cache_key: None,
             cached_scan_generation: 0,
@@ -97,14 +105,8 @@ impl CpuTableState {
             self.sort_asc,
             self.view_mode as u8,
             self.quick_filter.to_u8(),
+            self.eco_rev,
         );
-        if !first_build
-            && !self.dirty
-            && scan_generation != 0
-            && self.cached_scan_generation == scan_generation
-        {
-            return false;
-        }
         if !first_build && !self.dirty && self.cache_key.as_ref() == Some(&new_key) {
             return false;
         }
@@ -125,6 +127,7 @@ impl CpuTableState {
             self.group_clones,
             self.sort_col,
             self.sort_asc,
+            scan_generation,
             &self.eco_overrides,
         );
         crate::modules::cpu::table_tree::apply_tree_order(&mut sorted, raw_rows, self.view_mode);
@@ -245,9 +248,20 @@ impl CpuTableState {
             &mut self.eco_override_order,
             512,
             (pid, start_time),
-            eco,
+            EcoOverride { eco, generation: self.cached_scan_generation },
         );
+        self.eco_rev = self.eco_rev.wrapping_add(1);
     }
+
+    /// Effective optimistic EcoQoS for the current scan generation. The override
+    /// masks the snapshot only for the generation it was recorded in.
+    pub(crate) fn eco_override(&self, pid: u32, start_time: u64) -> Option<bool> {
+        self.eco_overrides
+            .get(&(pid, start_time))
+            .filter(|o| self.cached_scan_generation <= o.generation)
+            .map(|o| o.eco)
+    }
+
     pub(crate) fn apply_eco_rollbacks(&mut self, rollbacks: &[((u32, u64), Option<bool>)]) {
         if rollbacks.is_empty() {
             return;
@@ -259,7 +273,7 @@ impl CpuTableState {
                     &mut self.eco_override_order,
                     512,
                     key,
-                    old,
+                    EcoOverride { eco: old, generation: self.cached_scan_generation },
                 );
             } else {
                 crate::util::remove_capped_fifo(
@@ -269,6 +283,7 @@ impl CpuTableState {
                 );
             }
         }
+        self.eco_rev = self.eco_rev.wrapping_add(1);
         self.dirty = true;
     }
 }

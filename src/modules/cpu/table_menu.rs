@@ -45,7 +45,7 @@ fn leader(item: &ProcessCpuItem, raw: &[RawProcessCpuRow]) -> GroupTarget {
     }
 }
 fn raw_matches_state(row: &RawProcessCpuRow, state: &CpuTableState) -> bool {
-    let eff = state.eco_overrides.get(&(row.pid, row.start_time)).copied().or(row.eco_qos);
+    let eff = state.eco_override(row.pid, row.start_time).or(row.eco_qos);
     let io = row.disk_read_mb_s + row.disk_write_mb_s;
     if !state.quick_filter.matches(row.cpu_usage, row.ram_bytes, io, eff) {
         return false;

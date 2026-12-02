@@ -60,6 +60,12 @@ pub fn should_scan_processes(
     ticks_since_scan >= interval
 }
 
+/// CPU totals must be re-collected for a forced scan; a plain wake can reuse the
+/// previous sample without pretending it is fresh.
+pub fn should_collect_cpu(due: bool, force_request: bool, has_last: bool) -> bool {
+    due || force_request || !has_last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,5 +83,13 @@ mod tests {
         assert!(!should_scan_processes(10, true, false, false, false));
         set_tray_hidden(false);
         assert!(should_scan_processes(10, true, false, false, false));
+    }
+
+    #[test]
+    fn forced_scans_collect_fresh_cpu() {
+        assert!(should_collect_cpu(false, true, true), "force must not reuse the old sample");
+        assert!(!should_collect_cpu(false, false, true), "a plain wake reuses the last sample");
+        assert!(should_collect_cpu(true, false, true), "the normal cadence collects");
+        assert!(should_collect_cpu(false, false, false), "the first sample is always collected");
     }
 }
