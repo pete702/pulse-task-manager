@@ -179,7 +179,16 @@ pub fn render_chrome(
     cmds: &mut Vec<AppCommand>,
 ) {
     crate::core::blackbox::observe(snapshot.as_deref());
-    crate::modules::cpu::table_tools::poll_pick_into_table(cpu_table_state, cmds);
+    let palette_processes: &[crate::modules::cpu::model::RawProcessCpuRow] = snapshot
+        .as_ref()
+        .and_then(|s| s.cpu.as_ref())
+        .map(|c| c.raw_processes.as_ref())
+        .unwrap_or(&[]);
+    crate::modules::cpu::table_tools::poll_pick_into_table(
+        cpu_table_state,
+        palette_processes,
+        cmds,
+    );
     crate::modules::cpu::table_tools::handle_dropped_files(ctx, cpu_table_state, cmds);
     let mini_hud_active = crate::platform::hotkey::is_mini_hud_active();
     crate::ui::mini_hud::sync_viewport(ctx, mini_hud_active);
@@ -196,11 +205,6 @@ pub fn render_chrome(
         crate::ui::command_palette::toggle();
         ctx.request_repaint();
     }
-    let palette_processes: &[crate::modules::cpu::model::RawProcessCpuRow] = snapshot
-        .as_ref()
-        .and_then(|s| s.cpu.as_ref())
-        .map(|c| c.raw_processes.as_ref())
-        .unwrap_or(&[]);
     crate::ui::command_palette::render_command_palette(
         ctx,
         active_tab,

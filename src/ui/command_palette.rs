@@ -8,17 +8,17 @@ use eframe::egui;
 use std::sync::{Mutex, OnceLock};
 #[path = "command_palette_logic.rs"]
 mod logic;
-use logic::{
-    build_items, clamp_palette_selection, matches_palette_query, move_palette_selection,
-    PaletteAction,
-};
+use logic::{build_catalog, ensure_selected, move_selected, visible_indices, PaletteAction};
 const INPUT_ID: &str = "command_palette_search";
 #[derive(Default)]
 struct PaletteState {
     open: bool,
     query: String,
-    selected_idx: usize,
+    /// Index into the frozen catalog; stable across filtering and scans.
+    selected: Option<usize>,
     just_opened: bool,
+    /// Captured once per open so the process order cannot shift under the cursor.
+    catalog: Vec<logic::PaletteItem>,
 }
 static STATE: OnceLock<Mutex<PaletteState>> = OnceLock::new();
 fn state() -> &'static Mutex<PaletteState> {
@@ -27,7 +27,8 @@ fn state() -> &'static Mutex<PaletteState> {
 fn close_state(state: &mut PaletteState) {
     state.open = false;
     state.just_opened = false;
-    state.selected_idx = 0;
+    state.selected = None;
+    state.catalog.clear();
     state.query.clear();
 }
 /// Toggles visibility, resetting transient state on each open.
@@ -38,7 +39,8 @@ pub fn toggle() {
     } else {
         guard.open = true;
         guard.just_opened = true;
-        guard.selected_idx = 0;
+        guard.selected = None;
+        guard.catalog.clear();
         guard.query.clear();
     }
 }
@@ -110,14 +112,14 @@ pub fn render_command_palette(
         return;
     }
 
-    let items = build_items(processes, &guard.query);
-    let visible: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| matches_palette_query(&guard.query, &item.label))
-        .map(|(idx, _)| idx)
-        .collect();
-    guard.selected_idx = clamp_palette_selection(guard.selected_idx, visible.len());
+    if guard.just_opened {
+        guard.catalog = build_catalog(processes);
+        guard.selected = None;
+        ctx.memory_mut(|m| m.request_focus(egui::Id::new(INPUT_ID)));
+        guard.just_opened = false;
+    }
+    let visible = visible_indices(&guard.catalog, &guard.query);
+    guard.selected = ensure_selected(&visible, guard.selected);
 
     let (up, down, enter, escape) = ctx.input(|i| {
         (
@@ -128,31 +130,26 @@ pub fn render_command_palette(
         )
     });
     if down {
-        guard.selected_idx = move_palette_selection(guard.selected_idx, visible.len(), 1);
+        guard.selected = move_selected(&visible, guard.selected, 1);
     }
     if up {
-        guard.selected_idx = move_palette_selection(guard.selected_idx, visible.len(), -1);
+        guard.selected = move_selected(&visible, guard.selected, -1);
     }
     if escape {
         close_state(&mut guard);
         return;
     }
     if enter {
-        if let Some(&idx) = visible.get(guard.selected_idx) {
-            let action = items[idx].action;
+        if let Some(idx) = guard.selected {
+            let action = guard.catalog[idx].action;
             close_state(&mut guard);
             execute(action, ctx, active_tab, cpu_state, cmds);
         }
         return;
     }
 
-    if guard.just_opened {
-        ctx.memory_mut(|m| m.request_focus(egui::Id::new(INPUT_ID)));
-        guard.just_opened = false;
-    }
-
     let mut query = guard.query.clone();
-    let selected = guard.selected_idx;
+    let selected = guard.selected;
     let mut pending: Option<PaletteAction> = None;
     let mut selected_response: Option<egui::Response> = None;
     egui::Window::new("Command Palette (Ctrl+K)")
@@ -200,9 +197,9 @@ pub fn render_command_palette(
                 );
             } else {
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
-                    for (row, &idx) in visible.iter().enumerate() {
-                        let is_selected = row == selected;
-                        let label = &items[idx].label;
+                    for &idx in visible.iter() {
+                        let is_selected = Some(idx) == selected;
+                        let label = &guard.catalog[idx].label;
                         let color =
                             if is_selected { colors::ACCENT_CYAN } else { colors::TEXT_PRIMARY };
                         let mut text =
@@ -227,7 +224,7 @@ pub fn render_command_palette(
                                 selected_response = Some(response.clone());
                             }
                             if response.clicked() {
-                                pending = Some(items[idx].action);
+                                pending = Some(guard.catalog[idx].action);
                             }
                         }
                     }

@@ -1,6 +1,7 @@
 //! UI helpers for window picking and dropped-file lock reports.
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
+use crate::modules::cpu::model::RawProcessCpuRow;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::cpu::table_tree::CpuViewMode;
 use crate::theme::colors;
@@ -31,23 +32,45 @@ pub fn render_pick_mode_feedback(ctx: &egui::Context) {
     }
 }
 
-/// Cross-tab selection: drop filters/view so the picked PID is always visible on a flat list.
+/// Cross-tab selection when only a PID is known (lock reports, service rows).
 pub(crate) fn select_pid(state: &mut CpuTableState, pid: u32, message: String) {
+    select_pid_with_start(state, pid, None, message);
+}
+
+/// Cross-tab selection with the row's start time when the caller has it, so a
+/// reused PID cannot bind the wrong process after the next scan.
+pub(crate) fn select_pid_with_start(
+    state: &mut CpuTableState,
+    pid: u32,
+    start_time: Option<u64>,
+    message: String,
+) {
     state.set_view_mode(CpuViewMode::Flat);
     state.quick_filter = crate::modules::cpu::quick_filter::ProcessQuickFilter::All;
     state.search_query.clear();
     state.selected_pid = Some(pid);
-    state.selected_start_time = None;
+    state.selected_start_time = start_time;
     state.selected_name = None;
     state.selected_exe_path = None;
     state.mark_dirty();
     state.last_action_msg = Some((message, Instant::now()));
 }
 
+/// The live snapshot supplies the identity for a picked PID; `None` means the
+/// process is not in the current frame and the next scan will resolve it.
+fn start_time_for_pick(raw: &[RawProcessCpuRow], pid: u32) -> Option<u64> {
+    raw.iter().find(|row| row.pid == pid).map(|row| row.start_time)
+}
+
 /// Resolves a picked window and selects its owning process in the table.
-pub fn poll_pick_into_table(state: &mut CpuTableState, cmds: &mut Vec<AppCommand>) {
+pub fn poll_pick_into_table(
+    state: &mut CpuTableState,
+    raw: &[RawProcessCpuRow],
+    cmds: &mut Vec<AppCommand>,
+) {
     if let Some(pid) = crate::platform::pick_window::poll_picked_window_pid(std::process::id()) {
-        select_pid(state, pid, format!("Picked window -> PID {pid}"));
+        let start = start_time_for_pick(raw, pid);
+        select_pid_with_start(state, pid, start, format!("Picked window -> PID {pid}"));
         cmds.push(AppCommand::SetTab(ActiveTab::Processes));
     }
 }
@@ -130,13 +153,24 @@ mod tests {
     fn picked_pid_selects_row_and_clears_non_matching_filter() {
         let mut state = CpuTableState::default();
         state.search_query = "zzz_no_match".to_owned();
-        select_pid(&mut state, 4242, "Picked window -> PID 4242".to_owned());
+        select_pid_with_start(&mut state, 4242, Some(9182), "Picked window -> PID 4242".to_owned());
         assert_eq!(state.selected_pid, Some(4242));
+        assert_eq!(state.selected_start_time, Some(9182));
         assert!(state.search_query.is_empty());
         assert_eq!(
             state.last_action_msg.as_ref().map(|m| m.0.as_str()),
             Some("Picked window -> PID 4242")
         );
+    }
+
+    #[test]
+    fn picked_pid_uses_the_snapshot_start_time() {
+        let raw = vec![
+            RawProcessCpuRow { pid: 10, start_time: 111, ..Default::default() },
+            RawProcessCpuRow { pid: 20, start_time: 222, ..Default::default() },
+        ];
+        assert_eq!(start_time_for_pick(&raw, 20), Some(222));
+        assert_eq!(start_time_for_pick(&raw, 99), None, "missing rows stay unresolved");
     }
 
     #[test]
