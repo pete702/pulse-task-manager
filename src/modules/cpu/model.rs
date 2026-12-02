@@ -186,8 +186,9 @@ impl ProcessCpuItem {
     pub fn update_formatted(&mut self) {
         self.cpu_pct = if self.cpu_pct.is_finite() { self.cpu_pct.clamp(0.0, 100.0) } else { 0.0 };
 
-        // Compute change flags BEFORE updating tracking fields
-        let cpu_changed = (self.cpu_pct - self.last_fmt_cpu_pct).abs() > 0.05;
+        // Compare what the UI actually renders (one decimal), not a fixed epsilon:
+        // a small move across a rounding boundary must still refresh the text.
+        let cpu_changed = (self.cpu_pct * 10.0).round() != (self.last_fmt_cpu_pct * 10.0).round();
         let ram_changed = self.ram_bytes != self.last_fmt_ram_bytes;
         let delta_changed = self.ram_delta_10s != self.last_fmt_delta;
         let count_changed = self.clone_count != self.last_fmt_process_count;
@@ -226,9 +227,10 @@ impl ProcessCpuItem {
             };
             self.last_fmt_process_count = self.clone_count;
         }
-        // disk_io_text: only if total I/O rate changed
-        let io_total = self.disk_read_mb_s + self.disk_write_mb_s;
-        if (io_total - self.last_fmt_io_total).abs() > 0.05 {
+        // disk_io_text: only if the rendered 0.1 MB/s value changed
+        let raw_io = self.disk_read_mb_s + self.disk_write_mb_s;
+        let io_total = if raw_io.is_finite() { raw_io.max(0.0) } else { 0.0 };
+        if (io_total * 10.0).round() != (self.last_fmt_io_total * 10.0).round() {
             self.disk_io_text = Arc::from(crate::util::units::disk_rate(io_total));
             self.last_fmt_io_total = io_total;
         }

@@ -138,12 +138,22 @@ fn parse_col_widths_accepts_valid() {
     assert_eq!(iss, 0);
 }
 #[test]
+fn parse_col_widths_scales_migrated_set_instead_of_resetting() {
+    let mut iss = 0u32;
+    let w = parse_col_widths("1500,1500,1500,1500,10,10,10", &mut iss)
+        .expect("a migrated layout must survive the two new columns");
+    let sum: f32 = w.iter().sum();
+    assert!(sum <= 6000.5, "scaled into the sanity ceiling, got {sum}");
+    assert!(w[0] > w[5], "relative order is preserved");
+    assert!(w.iter().all(|x| *x > 0.0), "no column disappears");
+    assert_eq!(iss, 0, "scaling is a migration, not a correction");
+}
+#[test]
 fn parse_col_widths_rejects_invalid() {
     let mut iss = 0u32;
     assert!(parse_col_widths("56,NaN,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("56,inf,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("56,1600.1,64,78,140,96,88", &mut iss).is_none());
-    assert!(parse_col_widths("1500,1500,1500,1500,10,10,10", &mut iss).is_none());
     assert!(parse_col_widths("56,210,92,64,78,140,96,88", &mut iss).is_none());
     assert!(parse_col_widths("-1,210,64,78,140,96,88", &mut iss).is_none());
     assert!(

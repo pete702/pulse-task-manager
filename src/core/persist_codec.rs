@@ -113,6 +113,23 @@ fn clamp_window(v: &str, def: u32, i: &mut u32) -> u32 {
     }
     c
 }
+/// Sanity ceiling for the persisted column-width sum.
+const WIDTH_SUM_LIMIT: f32 = 6000.0;
+
+/// Scales a migrated width set to fit the sanity ceiling instead of dropping the
+/// whole layout: the two new columns must not cost the user their column sizes.
+fn fit_migrated_widths(p: &mut [f32]) {
+    let sum: f32 = p.iter().copied().filter(|x| x.is_finite()).sum();
+    if sum.is_finite() && sum > WIDTH_SUM_LIMIT {
+        let scale = WIDTH_SUM_LIMIT / sum;
+        for w in p.iter_mut() {
+            if w.is_finite() {
+                *w *= scale;
+            }
+        }
+    }
+}
+
 pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
     let mut p: Vec<f32> =
         v.split(',').map(|x| x.trim().parse::<f32>().unwrap_or(f32::NAN)).collect();
@@ -120,10 +137,11 @@ pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
     if p.len() == 7 {
         p.insert(2, 92.0);
         p.push(50.0);
+        fit_migrated_widths(&mut p);
     }
     if p.len() != 9
         || !p.iter().all(|x| x.is_finite() && *x >= 0.0 && *x <= 1600.0)
-        || p.iter().sum::<f32>() > 6000.0
+        || p.iter().sum::<f32>() > WIDTH_SUM_LIMIT
     {
         *i += 1;
         return None;

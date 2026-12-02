@@ -121,3 +121,27 @@ fn process_identity_pairs_pid_with_start_time() {
     let item = ProcessCpuItem::default();
     assert_eq!(item.id(), ProcessId::new(0, 0));
 }
+
+#[test]
+fn formatted_cpu_refreshes_when_a_small_move_crosses_the_rounding_boundary() {
+    let mut item = ProcessCpuItem::new(1, Arc::from("a.exe"), 10.0, 1024, None);
+    item.cpu_pct = 10.06;
+    item.update_formatted();
+    assert_eq!(item.cpu_text.as_ref(), "10.1%");
+    // 10.049 is only 0.011 away from the previous sample, but the rendered value
+    // is 10.0%, so a fixed 0.05 epsilon would leave the stale label on screen.
+    item.cpu_pct = 10.049;
+    item.update_formatted();
+    assert_eq!(item.cpu_text.as_ref(), "10.0%");
+}
+
+#[test]
+fn formatted_disk_io_refreshes_across_the_same_boundary() {
+    let mut item = ProcessCpuItem::new(1, Arc::from("a.exe"), 10.0, 1024, None);
+    item.disk_read_mb_s = 0.06;
+    item.update_formatted();
+    assert_eq!(item.disk_io_text.as_ref(), "0.1 MB/s");
+    item.disk_read_mb_s = 0.049;
+    item.update_formatted();
+    assert_eq!(item.disk_io_text.as_ref(), "0.0 MB/s");
+}
