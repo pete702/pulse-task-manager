@@ -42,6 +42,17 @@ pub(crate) fn pending_insert(key: (u32, u64), val: Option<bool>) {
     crate::util::insert_capped_fifo(map, order, 512, key, val);
 }
 
+/// Atomically drains pending EcoQoS overrides written by the menu worker.
+/// The CPU collector applies them before probing so its 300 s cache cannot
+/// roll the table back to the previous state.
+pub(crate) fn take_pending_eco() -> HashMap<(u32, u64), Option<bool>> {
+    let Some(slot) = PENDING_ECO.get() else { return HashMap::new() };
+    let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
+    let map = std::mem::take(&mut g.0);
+    g.1.clear();
+    map
+}
+
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn resolve_restore_priority(key: (u32, u64)) -> Result<u32, String> {
     let slot = ORIG_PRIORITY.get_or_init(|| Mutex::new((HashMap::new(), VecDeque::new())));

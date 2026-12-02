@@ -2,6 +2,7 @@
 use crate::modules::memory::chart_axis::{window_minutes, window_seconds};
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::{ChartWindow, MemorySnapshot};
+use crate::modules::memory::process_spike::SpikeCulpritBasis;
 use crate::theme::colors;
 use crate::ui::chart::{
     add_series, draw_header, draw_legend, draw_percent_y, draw_scanner, draw_time_x,
@@ -66,13 +67,22 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
             let commit_now = s.commit_metrics_available().then(|| s.commit_usage_percent());
             let swap = s.swap_usage_percent();
             let has_commit = h.has_commit_data() || commit_now.is_some();
-            let spike_text = s.latest_spike.as_ref().map(|e| {
-                format!(
-                    "{} @ {:.0}% ({} MB)",
-                    e.culprit_name,
-                    e.peak_ram_pct,
-                    e.culprit_bytes / 1024 / 1024
-                )
+            let spike_text = s.latest_spike.as_ref().map(|e| match &e.culprit {
+                Some(c) => {
+                    let basis = match c.basis {
+                        SpikeCulpritBasis::Growth => "",
+                        SpikeCulpritBasis::Flat => "flat: ",
+                        SpikeCulpritBasis::Resident => "resident: ",
+                        SpikeCulpritBasis::Unknown => "",
+                    };
+                    format!(
+                        "{basis}{} @ {:.0}% ({} MB)",
+                        c.name,
+                        e.peak_ram_pct,
+                        c.ram_bytes / 1024 / 1024
+                    )
+                }
+                None => format!("attribution -- @ {:.0}%", e.peak_ram_pct),
             });
             let leak_note =
                 crate::modules::memory::leak_detector::get_top_leak().map(|(pid, mb)| {

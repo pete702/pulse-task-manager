@@ -103,6 +103,15 @@ mod tests {
     }
 
     #[test]
+    fn first_sample_is_not_dropped() {
+        let mut h = MemoryHistory::new();
+        h.push(&snap_at(1.0, 40));
+        let series = h.ram_series(ChartWindow::OneMin);
+        assert_eq!(series.len(), 1, "the startup sample must survive");
+        assert_eq!(series[0], [1.0, 40.0]);
+    }
+
+    #[test]
     fn failed_kernel_samples_break_commit_instead_of_zeroing_it() {
         let mut h = MemoryHistory::new();
         h.push(&commit_snap(1.0, true));

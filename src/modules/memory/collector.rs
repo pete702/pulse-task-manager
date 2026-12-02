@@ -107,10 +107,14 @@ pub fn collect_process_memory(
 
     const HEAVY_THRESHOLD: u64 = 2560_u64 << 20; // 2.5 GiB
     let has_heavy_process = processes.iter().any(|(_, _, ram, _, _)| *ram >= HEAVY_THRESHOLD);
-    let leak_input: Vec<(u32, u64, u64)> =
-        processes.iter().map(|(pid, _, ram, _, start)| (*pid, *start, *ram)).collect();
-    crate::modules::memory::leak_detector::record_memory_snapshot(&leak_input);
     let processes_with_delta = delta_tracker.track(&processes);
+    // Leak history uses the exact FILETIME identity when it is known, so a PID
+    // reused inside the same Unix second cannot inherit another process's slope.
+    let leak_input: Vec<(u32, u64, u64)> = processes_with_delta
+        .iter()
+        .map(|r| (r.pid, crate::util::process_identity(r.start_time, r.creation_time), r.ram_bytes))
+        .collect();
+    crate::modules::memory::leak_detector::record_memory_snapshot(&leak_input);
     let spike = crate::modules::memory::process_spike::detect_memory_spike(
         &processes_with_delta,
         total_ram,

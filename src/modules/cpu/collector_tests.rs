@@ -1,13 +1,60 @@
 //! CPU collector tests.
 
-use super::{creation_probe_budget, pid_contains, should_advance_disk_baseline, CpuCollector};
+use super::{
+    apply_pending_eco, creation_probe_budget, pid_contains, should_advance_disk_baseline,
+    CpuCollector,
+};
+use crate::modules::cpu::model::RawProcessCpuRow;
 use crate::modules::cpu::table_sort::contains_ci;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// Serializes tests that share the process-global `ORIG_PRIORITY` map.
 static PRIO_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn prio_guard() -> std::sync::MutexGuard<'static, ()> {
     PRIO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn eco_row(pid: u32, start: u64, eco: Option<bool>) -> RawProcessCpuRow {
+    RawProcessCpuRow { pid, start_time: start, eco_qos: eco, ..Default::default() }
+}
+
+#[test]
+fn pending_eco_primes_the_probe_cache_so_it_does_not_roll_back() {
+    let now = Instant::now();
+    let key = (42, 100);
+    let mut collector = CpuCollector::new();
+    collector.eco_cache.insert(key, (false, now - Duration::from_secs(200)));
+    let mut pending = HashMap::new();
+    pending.insert(key, Some(true));
+    let mut rows = vec![eco_row(42, 100, Some(false))];
+    apply_pending_eco(&mut rows, &mut collector.eco_cache, &pending, now);
+    assert_eq!(rows[0].eco_qos, Some(true));
+    assert_eq!(collector.eco_cache.get(&key).map(|v| v.0), Some(true));
+
+    // The next scan has no pending entry; the fresh cache keeps the action.
+    rows[0].eco_qos = None;
+    crate::modules::cpu::collector_eco::fill_eco_qos(
+        &mut rows,
+        &mut collector.eco_cache,
+        &mut collector.eco_cursor,
+    );
+    assert_eq!(rows[0].eco_qos, Some(true), "a successful action must not revert");
+}
+
+#[test]
+fn pending_unknown_clears_the_stale_eco_badge() {
+    let now = Instant::now();
+    let key = (43, 100);
+    let mut cache = HashMap::new();
+    cache.insert(key, (true, now));
+    let mut pending = HashMap::new();
+    pending.insert(key, None);
+    let mut rows = vec![eco_row(43, 100, Some(true))];
+    apply_pending_eco(&mut rows, &mut cache, &pending, now);
+    assert_eq!(rows[0].eco_qos, None);
+    assert!(!cache.contains_key(&key), "unknown state drops the cached value");
 }
 
 #[test]

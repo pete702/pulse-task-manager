@@ -155,6 +155,16 @@ pub fn format_timestamp_now() -> String {
     format!("{:02}:{:02}:{:02}", hours, mins, secs)
 }
 
+/// Process identity component: exact FILETIME when known, otherwise Unix start seconds.
+/// The low tag bit keeps the two time bases from ever aliasing, and a reused PID
+/// inside the same Unix second still gets a distinct identity once FILETIME is known.
+pub fn process_identity(start_time: u64, creation_time: Option<u64>) -> u64 {
+    match creation_time.filter(|&ct| ct != 0) {
+        Some(ct) => (ct << 1) | 1,
+        None => start_time << 1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +221,18 @@ mod tests {
         assert!(!map.contains_key("b"));
         assert!(map.contains_key("c"));
         assert!(map.contains_key("d"));
+    }
+
+    #[test]
+    fn process_identity_prefers_exact_creation_time() {
+        let start = 1_700_000_000u64;
+        let ct = 133_000_000_000_000_000u64;
+        // Same PID and same Unix second, but a different process.
+        assert_ne!(process_identity(start, Some(ct)), process_identity(start, Some(ct + 1)));
+        // Exact and fallback bases never alias.
+        assert_ne!(process_identity(start, Some(ct)), process_identity(start, None));
+        // A zero FILETIME is unknown, not an identity.
+        assert_eq!(process_identity(start, Some(0)), process_identity(start, None));
     }
 
     #[test]

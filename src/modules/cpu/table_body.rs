@@ -195,7 +195,10 @@ pub fn render_virtualized_table(
 
                 if vis[COL_STATUS] {
                     let c_status = cell_r(&col_x, &widths, COL_STATUS, top, bot);
-                    let leak = leak_pairs.contains(&(item.pid, item.start_time));
+                    let leak = leak_pairs.contains(&(
+                        item.pid,
+                        crate::util::process_identity(item.start_time, item.creation_time),
+                    ));
                     draw_status_badges(ui, c_status, item, suspended, leak);
                 }
 

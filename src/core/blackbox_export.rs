@@ -5,11 +5,21 @@ use super::blackbox::BlackboxSample;
 
 const CSV_HEADER: &str = "timestamp,cpu_pct,peak_core_pct,ram_pct,commit_pct,disk_mb_s,ping_ms,jitter_ms,packet_loss_pct,culprit_name,verdict\n";
 
-fn num(v: f32) -> String {
+/// CSV has no null literal: an unknown value is an empty cell.
+fn num_csv(v: f32) -> String {
     if v.is_finite() {
         format!("{:.2}", v)
     } else {
-        "0.00".to_string()
+        String::new()
+    }
+}
+
+/// JSON unknown is `null`, never a fake zero.
+fn num_json(v: f32) -> String {
+    if v.is_finite() {
+        format!("{:.2}", v)
+    } else {
+        "null".to_string()
     }
 }
 
@@ -57,14 +67,14 @@ pub fn format_blackbox_csv(samples: &[BlackboxSample]) -> String {
         let verdict = s.verdict.as_deref().unwrap_or("");
         let row = [
             csv_field(&s.timestamp),
-            num(s.cpu_pct),
-            num(s.peak_core_pct),
-            num(s.ram_pct),
-            num(s.commit_pct),
-            num(s.disk_mb_s),
-            num(s.ping_ms),
-            num(s.jitter_ms),
-            num(s.packet_loss_pct),
+            num_csv(s.cpu_pct),
+            num_csv(s.peak_core_pct),
+            num_csv(s.ram_pct),
+            num_csv(s.commit_pct),
+            num_csv(s.disk_mb_s),
+            num_csv(s.ping_ms),
+            num_csv(s.jitter_ms),
+            num_csv(s.packet_loss_pct),
             csv_field(&s.culprit_name),
             csv_field(verdict),
         ];
@@ -77,14 +87,14 @@ pub fn format_blackbox_csv(samples: &[BlackboxSample]) -> String {
 fn json_sample(s: &BlackboxSample) -> String {
     let mut out = String::from("    {\n");
     out.push_str(&format!("      \"timestamp\": {},\n", json_str(&s.timestamp)));
-    out.push_str(&format!("      \"cpu_pct\": {},\n", num(s.cpu_pct)));
-    out.push_str(&format!("      \"peak_core_pct\": {},\n", num(s.peak_core_pct)));
-    out.push_str(&format!("      \"ram_pct\": {},\n", num(s.ram_pct)));
-    out.push_str(&format!("      \"commit_pct\": {},\n", num(s.commit_pct)));
-    out.push_str(&format!("      \"disk_mb_s\": {},\n", num(s.disk_mb_s)));
-    out.push_str(&format!("      \"ping_ms\": {},\n", num(s.ping_ms)));
-    out.push_str(&format!("      \"jitter_ms\": {},\n", num(s.jitter_ms)));
-    out.push_str(&format!("      \"packet_loss_pct\": {},\n", num(s.packet_loss_pct)));
+    out.push_str(&format!("      \"cpu_pct\": {},\n", num_json(s.cpu_pct)));
+    out.push_str(&format!("      \"peak_core_pct\": {},\n", num_json(s.peak_core_pct)));
+    out.push_str(&format!("      \"ram_pct\": {},\n", num_json(s.ram_pct)));
+    out.push_str(&format!("      \"commit_pct\": {},\n", num_json(s.commit_pct)));
+    out.push_str(&format!("      \"disk_mb_s\": {},\n", num_json(s.disk_mb_s)));
+    out.push_str(&format!("      \"ping_ms\": {},\n", num_json(s.ping_ms)));
+    out.push_str(&format!("      \"jitter_ms\": {},\n", num_json(s.jitter_ms)));
+    out.push_str(&format!("      \"packet_loss_pct\": {},\n", num_json(s.packet_loss_pct)));
     out.push_str(&format!("      \"culprit_name\": {},\n", json_str(&s.culprit_name)));
     out.push_str(&format!("      \"verdict\": {}\n", json_optional(&s.verdict)));
     out.push_str("    }");

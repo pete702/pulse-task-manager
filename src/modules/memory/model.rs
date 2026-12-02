@@ -8,6 +8,8 @@ use crate::modules::memory::process_spike::MemorySpikeEvent;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RawProcessRow {
     pub pid: u32,
+    /// sysinfo start time (Unix seconds); the fallback identity when FILETIME is unknown.
+    pub start_time: u64,
     pub name: Arc<str>,
     pub ram_bytes: u64,
     pub delta_bytes_per_sec: i64,

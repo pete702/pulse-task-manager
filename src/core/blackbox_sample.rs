@@ -41,7 +41,13 @@ pub(super) fn sample_from(snap: &SystemSnapshot) -> BlackboxSample {
     let cpu_pct = snap.cpu.as_ref().map(|c| c.total_pct).unwrap_or(0.0);
     let peak_core_pct = snap.cpu.as_ref().map(|c| c.hottest_core_pct).unwrap_or(0.0);
     let ram_pct = snap.memory.as_ref().map(|m| m.ram_usage_percent()).unwrap_or(0.0);
-    let commit_pct = snap.memory.as_ref().map(|m| m.commit_usage_percent()).unwrap_or(0.0);
+    // Unknown commit is NaN, never 0.00: a fake zero hides real memory pressure.
+    let commit_pct = snap
+        .memory
+        .as_ref()
+        .filter(|m| m.commit_metrics_available())
+        .map(|m| m.commit_usage_percent())
+        .unwrap_or(f32::NAN);
     let disk_mb_s = snap.storage.read_mb_s + snap.storage.write_mb_s;
     let packet_loss_pct = snap.network.packet_loss_pct;
     let ping_ms = snap.network.ping_ms.unwrap_or(0.0);
@@ -55,7 +61,8 @@ pub(super) fn sample_from(snap: &SystemSnapshot) -> BlackboxSample {
         .memory
         .as_ref()
         .and_then(|m| m.latest_spike.as_ref())
-        .map(|s| s.culprit_name.to_string())
+        .and_then(|s| s.growth_culprit_name())
+        .map(str::to_string)
         .unwrap_or_default();
     let mem_pressure =
         snap.memory.as_ref().is_some_and(|m| m.latest_spike.is_some() || m.has_heavy_process);

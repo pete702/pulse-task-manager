@@ -38,7 +38,7 @@ pub(crate) fn hover_text(item: &ProcessCpuItem, raw_rows: &[RawProcessCpuRow]) -
     );
     if let Some(rate) = crate::modules::memory::leak_detector::get_process_leak_mb_per_min(
         item.pid,
-        item.start_time,
+        crate::util::process_identity(item.start_time, item.creation_time),
     ) {
         out.push_str(&format!("\nLEAK: +{rate} MB/min"));
     }

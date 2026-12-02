@@ -102,6 +102,16 @@ impl ProcessDeltaTracker {
                 fail_attempts: 0,
                 last_attempt: None,
             });
+            // Same PID and same Unix second can still be a different image.
+            // Drop the previous delta and cached FILETIME so a reused PID never
+            // inherits a stranger's working set or identity.
+            if state.name.as_ref() != name.as_ref() {
+                state.prev_ram = *ram;
+                state.creation_time = None;
+                state.fail_attempts = 0;
+                state.last_attempt = None;
+                state.last_gen = 0;
+            }
             // Probe-failure cooldown: unreadable/protected PIDs must not burn the
             // per-tick Win32 query budget on every single scan.
             let cooldown = match state.fail_attempts {
@@ -155,6 +165,7 @@ impl ProcessDeltaTracker {
 
             result.push(RawProcessRow {
                 pid: *pid,
+                start_time: *start_time,
                 name: Arc::clone(name),
                 ram_bytes: *ram,
                 delta_bytes_per_sec: delta_per_sec,
@@ -208,6 +219,35 @@ mod tests {
         tracker.track_with_resolver(&sample, Instant::now(), |_| None);
         assert_eq!(tracker.states.len(), 2);
     }
+    #[test]
+    fn reused_pid_with_a_different_image_gets_a_fresh_identity() {
+        let mut tracker = ProcessDeltaTracker::new();
+        let pid = u32::MAX - 500;
+        let start = 7000u64;
+        let now = Instant::now();
+        let calls = std::cell::Cell::new(0u32);
+        let resolve = |_pid: u32| {
+            calls.set(calls.get() + 1);
+            Some(1000 + calls.get() as u64)
+        };
+        tracker.track_with_resolver(
+            &[(pid, Arc::from("a.exe"), 1000u64, None, start)],
+            now,
+            resolve,
+        );
+        let second = tracker.track_with_resolver(
+            &[(pid, Arc::from("b.exe"), 9000u64, None, start)],
+            now + Duration::from_secs(1),
+            resolve,
+        );
+        assert_eq!(second[0].delta_bytes_per_sec, 0, "a new image has no previous working set");
+        assert_eq!(
+            second[0].creation_time,
+            Some(1002),
+            "FILETIME must be re-resolved instead of inherited"
+        );
+    }
+
     #[test]
     fn twelve_new_pids_defer_then_resolve() {
         let mut tracker = ProcessDeltaTracker::new();

@@ -153,27 +153,8 @@ impl CpuCollector {
         raw_rows
     }
     fn fill_eco_qos(&mut self, rows: &mut [RawProcessCpuRow]) {
-        let pending: HashMap<(u32, u64), Option<bool>> = crate::platform::qos::PENDING_ECO
-            .get()
-            .map(|slot| {
-                let mut g = slot.lock().unwrap_or_else(|e| e.into_inner());
-                let map = std::mem::take(&mut g.0);
-                g.1.clear();
-                map.into_iter().collect()
-            })
-            .unwrap_or_default();
-        for row in rows.iter_mut() {
-            if row.pid == 0 || row.pid == 4 {
-                row.eco_qos = Some(false);
-                continue;
-            }
-            if let Some(primed) = pending.get(&(row.pid, row.start_time)).copied() {
-                if let Some(v) = primed {
-                    self.eco_cache.insert((row.pid, row.start_time), (v, Instant::now()));
-                    row.eco_qos = primed;
-                }
-            }
-        }
+        let pending = crate::platform::qos::take_pending_eco();
+        apply_pending_eco(rows, &mut self.eco_cache, &pending, Instant::now());
         collector_eco::fill_eco_qos(rows, &mut self.eco_cache, &mut self.eco_cursor);
     }
     pub(crate) fn disk_rate(cur: u64, prev: u64, dt: f64) -> u64 {
@@ -242,6 +223,35 @@ pub(crate) fn creation_probe_budget(cached_len: usize) -> usize {
         256
     } else {
         128
+    }
+}
+
+/// Applies optimistic EcoQoS values to the rows they belong to and refreshes the
+/// probe cache, so a successful action is not rolled back at the next scan.
+pub(crate) fn apply_pending_eco(
+    rows: &mut [RawProcessCpuRow],
+    cache: &mut HashMap<(u32, u64), (bool, Instant)>,
+    pending: &HashMap<(u32, u64), Option<bool>>,
+    now: Instant,
+) {
+    for row in rows.iter_mut() {
+        if row.pid == 0 || row.pid == 4 {
+            row.eco_qos = Some(false);
+            continue;
+        }
+        let key = (row.pid, row.start_time);
+        match pending.get(&key).copied() {
+            Some(Some(value)) => {
+                cache.insert(key, (value, now));
+                row.eco_qos = Some(value);
+            }
+            Some(None) => {
+                // The action reported an unknown state: never keep a stale badge.
+                cache.remove(&key);
+                row.eco_qos = None;
+            }
+            None => {}
+        }
     }
 }
 

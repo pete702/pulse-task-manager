@@ -16,7 +16,9 @@ const MIN_SLOPE_MB_PER_MIN: f64 = 1.0;
 const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
 
 type Checkpoint = (u64, u64);
-/// Identity key: a reused PID must not inherit the previous process's history.
+/// Identity key: `(pid, opaque identity)` where the identity is an exact FILETIME
+/// when known, otherwise Unix start seconds (`util::process_identity`). A PID
+/// reused inside the same second therefore gets a new key once FILETIME is known.
 type ProcKey = (u32, u64);
 
 static HISTORY: OnceLock<Mutex<HashMap<ProcKey, Vec<Checkpoint>>>> = OnceLock::new();
@@ -73,7 +75,7 @@ pub fn format_leak_badge(mb_per_min: u32) -> String {
 }
 
 /// Records one sampling tick; only top memory processes are kept and stale identities pruned.
-/// Each tuple is `(pid, start_time, ram_bytes)`.
+/// Each tuple is `(pid, identity, ram_bytes)` with the identity from `util::process_identity`.
 pub fn record_memory_snapshot(processes: &[(u32, u64, u64)]) {
     record_at(processes, elapsed_secs());
 }

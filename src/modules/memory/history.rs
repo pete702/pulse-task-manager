@@ -213,10 +213,8 @@ impl MemoryHistory {
                 out.insert(0, [cutoff, points[start_idx - 1] as f64]);
             }
         }
-        // Startup single-point guard: treat <= 1 point as warm-up (no series).
-        if out.len() <= 1 {
-            return Vec::new();
-        }
+        // A single sample is real data: the chart layer draws a one-point
+        // segment as a dot, so the first tick is never discarded.
         out
     }
 

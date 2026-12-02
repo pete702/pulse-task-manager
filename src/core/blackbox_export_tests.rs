@@ -92,6 +92,18 @@ fn exports_carry_packet_loss_and_the_real_window() {
 }
 
 #[test]
+fn unknown_numbers_are_empty_in_csv_and_null_in_json() {
+    let mut s = sample(4);
+    s.commit_pct = f32::NAN;
+    let csv = format_blackbox_csv(std::slice::from_ref(&s));
+    let row = csv.lines().nth(1).expect("one data row");
+    let fields: Vec<&str> = row.split(',').collect();
+    assert_eq!(fields[4], "", "unknown commit is an empty CSV cell, not 0.00");
+    let json = format_blackbox_json(&[s]);
+    assert!(json.contains("\"commit_pct\": null"), "JSON uses null for unknown");
+}
+
+#[test]
 fn atomic_write_replaces_and_removes_temps() {
     let dir = std::env::temp_dir().join(format!("pulse_bb_export_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
