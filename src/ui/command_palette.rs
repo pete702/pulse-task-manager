@@ -80,14 +80,14 @@ fn execute(
             crate::app_tray::set_allow_real_close(true);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        PaletteAction::SelectProcess(pid) => {
+        PaletteAction::SelectProcess(id) => {
             *active_tab = ActiveTab::Processes;
             crate::core::request_process_scan();
             cpu_state.quick_filter = crate::modules::cpu::table_state::ProcessQuickFilter::All;
             cpu_state.set_view_mode(crate::modules::cpu::table_tree::CpuViewMode::Flat);
             cpu_state.search_query.clear();
-            cpu_state.selected_pid = Some(pid);
-            cpu_state.selected_start_time = None;
+            cpu_state.selected_pid = Some(id.pid);
+            cpu_state.selected_start_time = Some(id.start_time);
             cpu_state.selected_name = None;
             cpu_state.selected_exe_path = None;
             cpu_state.mark_dirty();
@@ -258,10 +258,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn select_process_opens_processes_tab() {
+    fn select_process_opens_processes_tab_with_the_same_identity() {
         let ctx = egui::Context::default();
         let (mut tab, mut cpu, mut cmds) = (ActiveTab::Cpu, CpuTableState::default(), Vec::new());
-        execute(PaletteAction::SelectProcess(4242), &ctx, &mut tab, &mut cpu, &mut cmds);
+        let id = crate::modules::cpu::model::ProcessId::new(4242, 987);
+        execute(PaletteAction::SelectProcess(id), &ctx, &mut tab, &mut cpu, &mut cmds);
         assert_eq!((tab, cpu.selected_pid), (ActiveTab::Processes, Some(4242)));
+        assert_eq!(cpu.selected_start_time, Some(987), "the pickup keeps the start time");
     }
 }

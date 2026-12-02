@@ -42,6 +42,26 @@ pub struct RawProcessCpuRow {
     pub user: Option<Arc<str>>,         // lazily cached on hover/copy
 }
 
+/// Stable process identity. The OS reuses PIDs, so a bare PID can silently
+/// point at another process after a scan; the start-time pair cannot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ProcessId {
+    pub pid: u32,
+    pub start_time: u64,
+}
+
+impl ProcessId {
+    pub fn new(pid: u32, start_time: u64) -> Self {
+        Self { pid, start_time }
+    }
+}
+
+impl RawProcessCpuRow {
+    pub fn id(&self) -> ProcessId {
+        ProcessId::new(self.pid, self.start_time)
+    }
+}
+
 /// A single process CPU entry for display and analysis.
 /// Pre-formatted fields avoid format! calls during frame rendering.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,6 +105,10 @@ pub struct ProcessCpuItem {
 }
 
 impl ProcessCpuItem {
+    pub fn id(&self) -> ProcessId {
+        ProcessId::new(self.pid, self.start_time)
+    }
+
     pub fn new(
         pid: u32,
         name: Arc<str>,

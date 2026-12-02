@@ -148,8 +148,9 @@ impl CpuTableState {
                     self.confirm_kill = None;
                     return;
                 }
-                self.selected_pid = Some(found.pid);
-                self.selected_start_time = Some(found.start_time);
+                let id = found.id();
+                self.selected_pid = Some(id.pid);
+                self.selected_start_time = Some(id.start_time);
                 self.selected_name = Some(found.name.to_string());
                 self.selected_exe_path = exe(found);
                 return;
@@ -165,8 +166,9 @@ impl CpuTableState {
                 })
             });
             if let Some(found) = found {
-                self.selected_pid = Some(found.pid);
-                self.selected_start_time = Some(found.start_time);
+                let id = found.id();
+                self.selected_pid = Some(id.pid);
+                self.selected_start_time = Some(id.start_time);
                 self.selected_name = Some(found.name.to_string());
                 self.selected_exe_path = exe(found);
                 return;

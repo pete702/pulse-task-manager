@@ -108,3 +108,16 @@ fn test_update_formatted_ignores_small_jitter() {
     item.update_formatted();
     assert_ne!(item.cpu_text.as_ref(), before.as_ref());
 }
+
+#[test]
+fn process_identity_pairs_pid_with_start_time() {
+    let row = RawProcessCpuRow { pid: 77, start_time: 1234, ..Default::default() };
+    assert_eq!(row.id(), ProcessId::new(77, 1234));
+    assert_ne!(
+        ProcessId::new(77, 111),
+        ProcessId::new(77, 222),
+        "a reused PID must not compare equal to the original process"
+    );
+    let item = ProcessCpuItem::default();
+    assert_eq!(item.id(), ProcessId::new(0, 0));
+}

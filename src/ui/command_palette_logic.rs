@@ -1,6 +1,6 @@
 //! Pure helpers and item model for the command palette.
 use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 
 const MAX_PROCESS_ROWS: usize = 12;
 
@@ -39,7 +39,7 @@ pub enum PaletteAction {
     PickWindow,
     HideToTray,
     Exit,
-    SelectProcess(u32),
+    SelectProcess(ProcessId),
 }
 
 pub struct PaletteItem {
@@ -83,7 +83,7 @@ pub fn build_items(processes: &[RawProcessCpuRow], query: &str) -> Vec<PaletteIt
     for process in top.into_iter().take(MAX_PROCESS_ROWS) {
         items.push(PaletteItem {
             label: format!("Process: {} (PID {})", process.name, process.pid),
-            action: PaletteAction::SelectProcess(process.pid),
+            action: PaletteAction::SelectProcess(process.id()),
         });
     }
     items
@@ -139,6 +139,22 @@ mod tests {
         let items = build_items(&processes, "");
         assert_eq!(items.len(), COMMANDS.len() + MAX_PROCESS_ROWS);
         assert!(items[COMMANDS.len()].label.starts_with("Process: app (PID "));
+    }
+
+    #[test]
+    fn palette_process_rows_keep_the_start_time_identity() {
+        let processes = vec![RawProcessCpuRow {
+            pid: 4321,
+            start_time: 987_654,
+            name: std::sync::Arc::from("app"),
+            ..Default::default()
+        }];
+        let items = build_items(&processes, "app");
+        let action = items.last().expect("process row").action;
+        assert!(matches!(
+            action,
+            PaletteAction::SelectProcess(ProcessId { pid: 4321, start_time: 987_654 })
+        ));
     }
 
     #[test]
