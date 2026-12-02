@@ -1,12 +1,19 @@
 //! Unit tests for the (pid, creation_time) suspend registry and NTSTATUS gating.
 use super::suspend::{
-    apply_results, entry_present, is_process_suspended, is_suspend_blocklisted, lock,
-    matches_suspended_entry, parse_registry, reset_registry, resume_disposition,
+    apply_results, entry_present, is_process_suspended, is_suspend_blocklisted, keep_registry_file,
+    lock, matches_suspended_entry, parse_registry, reset_registry, resume_disposition,
     should_remove_entry, ActionResult, SuspendedEntry,
 };
 use std::sync::Mutex;
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[test]
+fn registry_file_survives_while_entries_remain() {
+    assert!(keep_registry_file(1), "a failed resume must stay on disk for the next launch");
+    assert!(keep_registry_file(3));
+    assert!(!keep_registry_file(0), "a fully resolved registry can be deleted");
+}
 
 #[test]
 fn registry_text_parses_valid_pairs_only() {

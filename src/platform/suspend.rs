@@ -96,7 +96,19 @@ pub fn restore_registry_and_resume() {
         }
     }
     let _ = resume_all_suspended();
-    let _ = std::fs::remove_file(path);
+    // `apply_results` already wrote the survivors; delete the file only when the
+    // registry is empty, otherwise the next crash would forget frozen processes.
+    let remaining = lock().len();
+    if keep_registry_file(remaining) {
+        persist_registry();
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// A registry file is redundant only after every entry has been resolved.
+pub(crate) fn keep_registry_file(remaining: usize) -> bool {
+    remaining > 0
 }
 #[cfg(test)]
 pub(crate) fn reset_registry() {
