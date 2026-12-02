@@ -115,6 +115,9 @@ fn clamp_window(v: &str, def: u32, i: &mut u32) -> u32 {
 }
 /// Sanity ceiling for the persisted column-width sum.
 const WIDTH_SUM_LIMIT: f32 = 6000.0;
+/// Ceiling for one column. The window is clamped to 3840 points, and a maximized
+/// NAME column legitimately exceeds the old 1600 limit on a 4K layout.
+const MAX_COL_W: f32 = 4096.0;
 
 /// Scales a migrated width set to fit the sanity ceiling instead of dropping the
 /// whole layout: the two new columns must not cost the user their column sizes.
@@ -140,7 +143,7 @@ pub fn parse_col_widths(v: &str, i: &mut u32) -> Option<[f32; 9]> {
         fit_migrated_widths(&mut p);
     }
     if p.len() != 9
-        || !p.iter().all(|x| x.is_finite() && *x >= 0.0 && *x <= 1600.0)
+        || !p.iter().all(|x| x.is_finite() && *x >= 0.0 && *x <= MAX_COL_W)
         || p.iter().sum::<f32>() > WIDTH_SUM_LIMIT
     {
         *i += 1;
