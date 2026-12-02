@@ -214,6 +214,20 @@ fn dead_entries_pruned_from_ram_baseline() {
     assert!(state.ram_baseline.is_empty());
 }
 #[test]
+fn a_busy_worker_keeps_the_armed_kill() {
+    use crate::modules::cpu::table_menu_actions::spawn_kill;
+    let mut state = CpuTableState::default();
+    let (_tx, rx) = std::sync::mpsc::channel();
+    state.action_rx = Some(rx);
+    state.selected_pid = Some(42);
+    state.selected_start_time = Some(7);
+    state.confirm_kill = Some((42, Vec::new(), std::time::Instant::now()));
+    spawn_kill(&mut state, Vec::new(), "app".to_owned());
+    assert!(state.confirm_kill.is_some(), "a busy worker must not consume the confirmation");
+    assert_eq!(state.selected_pid, Some(42), "the row stays selected for the retry");
+}
+
+#[test]
 fn eco_rollback_restores_prev_and_invalidates() {
     let mut state = CpuTableState::default();
     state.eco_overrides.insert((1, 0), EcoOverride { eco: true, generation: 0 });

@@ -154,14 +154,14 @@ pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, n
         }
         let m = if total == 1 {
             crate::modules::cpu::kill_modal::termination_status(ok, total, skipped_protected, &last)
-        } else if skipped_protected > 0 && ok == 0 && skipped_protected == total {
-            "Skipped protected/self process".to_owned()
-        } else if skipped_protected > 0 {
-            format!(
-                "Terminated {ok}/{total} processes in {name} group (skipped {skipped_protected} protected/self)"
-            )
         } else {
-            format!("Terminated {ok}/{total} processes in {name} group")
+            crate::modules::cpu::kill_modal::group_termination_status(
+                ok,
+                total,
+                skipped_protected,
+                &name,
+                &last,
+            )
         };
         (m, None, Vec::new())
     });
@@ -234,9 +234,11 @@ pub(crate) fn render_bottom_action_bar(
                         state.last_action_msg = Some(("Kill cancelled".to_owned(), Instant::now()));
                     }
                     if action_button(ui, true, "Confirm Kill (3s)", colors::ACCENT_RED).clicked() {
-                        let frozen =
-                            state.confirm_kill.take().map(|(_, t, _)| t).unwrap_or_default();
-                        spawn_kill(state, frozen, item.name.to_string());
+                        // Keep the armed state on a busy worker: `spawn_kill` clears
+                        // it itself only after the job really reached the queue.
+                        if let Some((_, frozen, _)) = state.confirm_kill.clone() {
+                            spawn_kill(state, frozen, item.name.to_string());
+                        }
                     }
                 } else {
                     state.confirm_kill = None;

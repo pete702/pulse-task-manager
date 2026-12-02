@@ -33,22 +33,26 @@ fn suspend_summary(
     } else {
         ("Suspended", "Already suspended", "Suspend blocked")
     };
+    let failed = total.saturating_sub(ok + already);
     if total == 1 {
         if ok == 1 {
             return if resume { "Process resumed" } else { "Process suspended" }.to_owned();
         }
-        if already == 1 {
+        if already == 1 && failed == 0 {
             return done.to_owned();
         }
         return format!("{blocked}: {last}");
     }
-    if already == 0 {
-        return format!("{past} {ok}/{total} processes in {name}");
+    if failed == 0 {
+        if already == 0 {
+            return format!("{past} {ok}/{total} processes in {name}");
+        }
+        if ok == 0 {
+            return format!("{done} ({already})");
+        }
+        return format!("{past} {ok}, already {already} of {total} in {name}");
     }
-    if ok == 0 {
-        return format!("{done} ({already})");
-    }
-    format!("{past} {ok}, already {already} of {total} in {name}")
+    format!("{past} {ok}/{total} in {name}, already {already}, failed {failed}: {last}")
 }
 
 fn spawn_suspend_resume(
@@ -134,5 +138,10 @@ mod tests {
         assert_eq!(suspend_summary(true, 1, 0, 1, "app", ""), "Already running");
         assert_eq!(suspend_summary(false, 1, 1, 0, "app", ""), "Process suspended");
         assert_eq!(suspend_summary(false, 1, 0, 0, "app", "denied"), "Suspend blocked: denied");
+        assert_eq!(
+            suspend_summary(false, 3, 0, 1, "app", "Access denied"),
+            "Suspended 0/3 in app, already 1, failed 2: Access denied",
+            "a partial failure must not hide behind the already-suspended count"
+        );
     }
 }
