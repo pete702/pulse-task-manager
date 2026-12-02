@@ -1,7 +1,6 @@
-//! Unit tests for PulseApp: ActiveTab, format_uptime, i18n keys, MemoryHistory integration.
+//! Unit tests for PulseApp: ActiveTab, format_uptime and MemoryHistory integration.
 
 use crate::app_tabs::ActiveTab;
-use crate::i18n::{set_lang, Key, Lang};
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::MemorySnapshot;
 use crate::util::{format_uptime, sanitize_f32, sanitize_f64};
@@ -41,7 +40,6 @@ fn test_active_tab_all() {
 
 #[test]
 fn test_active_tab_label_en() {
-    set_lang(Lang::En);
     assert_eq!(ActiveTab::Memory.label(), "Memory (RAM)");
     assert_eq!(ActiveTab::Cpu.label(), "Processor (CPU)");
     assert_eq!(ActiveTab::Storage.label(), "Storage");
@@ -57,19 +55,6 @@ fn test_active_tab_short_labels_are_clean() {
         assert!(!tab.short_label().contains('['));
         assert!(!tab.short_label().contains(']'));
     }
-}
-
-#[test]
-fn test_i18n_keys() {
-    set_lang(Lang::En);
-    assert_eq!(Key::AppTitle.t(), "PULSE // TELEMETRY");
-    assert!(!Key::AppTitle.t().contains("\\u{"));
-    assert_eq!(Key::VersionPrefix.t(), "v");
-    assert_eq!(Key::UptimeLabel.t(), "Uptime");
-    assert_eq!(Key::AwaitingMemoryModel.t(), "Telemetry core active. Awaiting memory model...");
-    assert_eq!(Key::SelfTestPassedHeadless.t(), "SELF-TEST PASSED (HEADLESS CI)");
-    assert_eq!(Key::SelfTestPassedLive.t(), "SELF-TEST PASSED (LIVE GUI)");
-    assert_eq!(Key::SelfTestFailed.t(), "SELF-TEST FAILED");
 }
 
 #[test]

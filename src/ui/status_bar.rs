@@ -2,7 +2,7 @@
 
 use crate::core::persist;
 use crate::core::SystemSnapshot;
-use crate::i18n::{os_locale_short, Key};
+use crate::platform::locale::os_locale_short;
 use crate::theme::colors;
 use crate::ui::primitives::{pill_badge_tight, pill_button};
 use eframe::egui;
@@ -155,7 +155,7 @@ pub fn render_status_bar(
     let holder = receipt_tip();
     let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        pill_badge_tight(ui, Key::StatusReady.t(), colors::ACCENT_CYAN);
+        pill_badge_tight(ui, "* READY", colors::ACCENT_CYAN);
         let (badge, badge_color) =
             if elevated { ("ADMIN", colors::ACCENT_CYAN) } else { ("USER", colors::ACCENT_AMBER) };
         pill_badge_tight(ui, badge, badge_color);

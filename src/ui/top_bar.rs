@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::app_cmd::AppCommand;
 use crate::core::SystemSnapshot;
-use crate::i18n::{os_locale_short, Key};
 use crate::platform::hotkey;
+use crate::platform::locale::os_locale_short;
 use crate::theme::colors;
 use crate::ui::icons::Icon;
 use crate::ui::pill::{state_button_icon, state_icon_button, ButtonKind};
@@ -15,9 +15,7 @@ use eframe::egui;
 
 fn cached_version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
-    VERSION
-        .get_or_init(|| format!("{}{}", Key::VersionPrefix.t(), env!("CARGO_PKG_VERSION")))
-        .as_str()
+    VERSION.get_or_init(|| format!("v{}", env!("CARGO_PKG_VERSION"))).as_str()
 }
 
 /// PULSE's own working set. A missing or implausible sample renders as "--"
@@ -64,8 +62,7 @@ pub fn render_top_panel(
 ) {
     let bar_w = ui.available_width();
     let compact_actions = bar_w < 1100.0;
-    let title = Key::AppTitle.t();
-    let title = title.split(" //").next().unwrap_or(title);
+    let title = "PULSE";
     ui.heading(
         egui::RichText::new(title)
             .font(egui::FontId::proportional(16.0))
@@ -115,7 +112,7 @@ pub fn render_top_panel(
                 ui.add(label).on_hover_text(format!(
                     "PULSE: {ram_text} | UI: {last_ui_ms:.2} ms | OS: {} | {}: {uptime_str}",
                     os_locale_short(),
-                    Key::UptimeLabel.t()
+                    "Uptime"
                 ));
             },
         );

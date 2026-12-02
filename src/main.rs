@@ -20,7 +20,6 @@ mod app_tray;
 mod app_tray_input;
 mod app_trim;
 mod core;
-mod i18n;
 mod modules;
 mod platform;
 mod theme;
@@ -164,7 +163,7 @@ fn main() -> eframe::Result<()> {
                 | "--selftest"
                 | "--self-test"
                 | "--portable"
-        ) || arg1.starts_with("--lang=");
+        );
         if arg1.starts_with('-') && !recognized {
             eprintln!("Unknown option: {arg1}. Use --help for usage.");
         }
@@ -202,16 +201,10 @@ fn main() -> eframe::Result<()> {
 
     let self_test = args_skip.iter().any(|a| a == "--self-test" || a == "--selftest");
 
-    let lang_override =
-        args_skip.iter().find(|a| a.starts_with("--lang=")).and_then(|a| a.strip_prefix("--lang="));
-
     // Warm up elevation check once at startup (uses OnceLock internally)
     let _ = crate::platform::handle::is_app_elevated();
     // Enumerate DXGI adapters once in user mode; no D3DKMT, no GPU wake-up.
     let _ = crate::platform::dxgi_gpu::query_dxgi_gpus();
-
-    // Initialize language from OS detection (or CLI override)
-    i18n::init_language(lang_override);
 
     // Restore last window size from persisted state (clamped in persist module).
     let saved = core::persist::load_state();

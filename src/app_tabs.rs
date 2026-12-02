@@ -1,6 +1,5 @@
 //! Tab definitions for PULSE application.
 
-use crate::i18n::Key;
 use crate::modules::cpu::table_state::CpuTableState;
 use eframe::egui;
 
@@ -50,15 +49,15 @@ impl ActiveTab {
         }
     }
 
-    /// Button label for the tab (localized).
+    /// Button label for the tab.
     pub fn label(self) -> &'static str {
         match self {
             ActiveTab::Processes => "Processes",
-            ActiveTab::Memory => Key::TabMemory.t(),
-            ActiveTab::Cpu => Key::TabCpu.t(),
-            ActiveTab::Storage => Key::TabStorage.t(),
-            ActiveTab::Network => Key::TabNetwork.t(),
-            ActiveTab::System => Key::TabSystem.t(),
+            ActiveTab::Memory => "Memory (RAM)",
+            ActiveTab::Cpu => "Processor (CPU)",
+            ActiveTab::Storage => "Storage",
+            ActiveTab::Network => "Network",
+            ActiveTab::System => "System & GPU",
         }
     }
 }

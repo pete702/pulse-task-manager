@@ -1,8 +1,8 @@
 //! Memory top cards: Physical RAM + Commit Charge / Kernel Pools.
 
 use crate::app_persist::MIN_WINDOW_WIDTH;
-use crate::i18n::{os_activity, system_cache_subtitle, Key};
 use crate::modules::memory::formatters::format_bytes;
+use crate::modules::memory::formatters::{os_activity, system_cache_subtitle};
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::MemorySnapshot;
 use crate::theme::{card_frame, colors, load_color};
@@ -35,7 +35,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             ui.horizontal(|ui| {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(Key::PhysicalRamTitle.t())
+                        egui::RichText::new("Physical Memory (RAM)")
                             .font(egui::FontId::proportional(13.5))
                             .color(colors::TEXT_PRIMARY),
                     )
@@ -90,13 +90,13 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             egui::Grid::new("ram_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
                 metric_cell(
                     ui,
-                    Key::UsedTotal.t(),
+                    "Used / Total",
                     &format!("{:.2} / {:.2} GB", m.ram_used_gib(), m.ram_total_gib()),
                     colors::TEXT_PRIMARY,
                 );
                 metric_cell(
                     ui,
-                    Key::AvailableFree.t(),
+                    "Available RAM",
                     &format!(
                         "{:.2} GB ({:.1}%)",
                         m.ram_available_gib(),
@@ -106,11 +106,11 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                 );
                 metric_cell(
                     ui,
-                    Key::CachedStandby.t(),
+                    "OS Cache / Peak",
                     &format!(
                         "{:.2} GB | {} {:.1}%",
                         m.ram_cached_gib(),
-                        Key::PeakSession.t(),
+                        "Peak",
                         h.peak_ram_percent
                     ),
                     colors::ACCENT_CYAN,
@@ -138,7 +138,7 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let hdr = egui::Label::new(
-                    egui::RichText::new(Key::SwapCommitTitle.t()).font(egui::FontId::proportional(13.5)).color(colors::TEXT_PRIMARY),
+                    egui::RichText::new("Commit Charge & Kernel Pools").font(egui::FontId::proportional(13.5)).color(colors::TEXT_PRIMARY),
                 )
                 .wrap(false);
                 ui.add(hdr).on_hover_text(
@@ -156,7 +156,7 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
             draw_segmented_led_bar(ui, r, pv, 28, colors::ACCENT_PURPLE);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(Key::SwapUsedTotal.t()).font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
+                ui.label(egui::RichText::new("Pagefile Swap:").font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
                 ui.add(egui::Label::new(egui::RichText::new(format!("{:.1}%", m.swap_usage_percent())).monospace().size(11.0).color(colors::TEXT_PRIMARY)).wrap(false));
                 ui.label(egui::RichText::new("|").font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
                 ui.add(
@@ -170,8 +170,8 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
             });
             ui.add_space(10.0);
             egui::Grid::new("commit_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
-                metric_cell(ui, Key::CommitChargeLimit.t(), &commit_text, colors::ACCENT_PURPLE);
-                metric_cell(ui, Key::KernelPool.t(), &pools_text, colors::ACCENT_AMBER);
+                metric_cell(ui, "Commit / Limit", &commit_text, colors::ACCENT_PURPLE);
+                metric_cell(ui, "Kernel Pools", &pools_text, colors::ACCENT_AMBER);
                 metric_cell(ui, "Available Commit", &avail_text, colors::TEXT_PRIMARY);
                 ui.end_row();
             });
@@ -228,7 +228,7 @@ pub(crate) fn commit_metrics_texts(m: &MemorySnapshot) -> (String, String, Strin
 
 /// Process/thread/handle counts; dashes when the kernel counters were unreadable.
 pub(crate) fn system_counts_text(m: &MemorySnapshot) -> String {
-    let prefix = crate::i18n::Key::OsActivityTitle.t();
+    let prefix = "OS Activity";
     if !m.kernel_metrics_valid {
         return format!("{prefix}: -- processes | -- threads | -- handles");
     }

@@ -15,6 +15,7 @@ pub mod hotkey;
 mod hybrid_core_detect;
 pub mod hybrid_cores;
 pub mod instance;
+pub mod locale;
 pub mod location;
 pub mod pdh_gpu;
 mod pdh_gpu_ai;

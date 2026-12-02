@@ -79,7 +79,3 @@ pub fn render_compact_tabs(
         cmds.push(AppCommand::SetTab(*active_tab));
     }
 }
-
-#[cfg(test)]
-#[path = "chrome_tests.rs"]
-mod chrome_tests;

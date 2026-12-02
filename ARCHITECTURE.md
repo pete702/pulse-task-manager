@@ -29,7 +29,7 @@ Current release: **0.6.27**.
 - `src/modules/storage/`: physical disk I/O, volume handles, freeze spike blackbox.
 - `src/modules/network/`: adapter throughput, optional TCP RTT probe, connection grade.
 - `src/ui/`: root panel layout, theme, top bar, sidebar, status bar, `chart_kit`, `table_kit`.
-- `src/i18n/`: English UI strings (no `cfg(test)`-gated keys) + Win32 OS locale name.
+- `src/platform/`: Win32 adapters (process, disk, GPU, hotkey, OS locale badge, tray).
 - `src/app_cmd.rs`: `AppCommand` enum for clean UI-to-state dispatch.
 
 ## 4. Shared Helpers

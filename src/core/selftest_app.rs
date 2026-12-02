@@ -5,7 +5,6 @@ use std::sync::{mpsc, Arc};
 use std::time::Instant;
 
 use crate::core::SystemSnapshot;
-use crate::i18n::Key;
 
 /// Self-test application for `--self-test` GUI mode.
 pub struct SelfTestApp {
@@ -62,19 +61,19 @@ impl eframe::App for SelfTestApp {
                     let core_ok = crate::core::selftest::core_telemetry_ok(snapshot).is_ok();
                     if core_ok && live_ok {
                         self.passed.store(true, Ordering::SeqCst);
-                        println!("{}", Key::SelfTestPassedLive.t());
+                        println!("SELF-TEST PASSED (LIVE GUI)");
                     } else {
-                        eprintln!("{}", Key::SelfTestFailed.t());
+                        eprintln!("SELF-TEST FAILED");
                     }
                 } else {
-                    eprintln!("{}", Key::SelfTestFailed.t());
+                    eprintln!("SELF-TEST FAILED");
                 }
                 ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(25));
             }
         } else if self.started_at.elapsed() > std::time::Duration::from_secs(10) {
-            eprintln!("{}", Key::SelfTestFailed.t());
+            eprintln!("SELF-TEST FAILED");
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(25));

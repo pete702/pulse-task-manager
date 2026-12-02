@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use crate::core::selftest_app::SelfTestApp;
 use crate::core::spawn_telemetry_worker;
-use crate::i18n::{current_lang, set_lang, Lang};
 use crate::modules::memory::history::MemoryHistory;
 use crate::platform::actions::{open_process_file_location, terminate_process_group};
 #[cfg(target_os = "windows")]
@@ -154,11 +153,6 @@ pub fn run_headless_self_test() -> Result<(), String> {
         snap.pulse_ram_text(),
         latest.overflow_count()
     );
-    set_lang(Lang::En);
-    if current_lang() != Lang::En {
-        return Err("i18n set_lang En failed".to_string());
-    }
-    println!("[SelfTest] i18n set_lang: En OK");
     let _ = is_app_elevated();
     for (pid, name) in
         [(0u32, "System"), (4u32, "System"), (std::process::id(), "pulse_manager.exe")]
@@ -186,7 +180,7 @@ pub fn run_headless_self_test() -> Result<(), String> {
     );
     let _ = TrimSkipReason::Protected;
     println!("[SelfTest] Memory Actions Engine & Safety Gate: API surface OK");
-    println!("[SelfTest] {}", crate::i18n::Key::SelfTestPassedHeadless.t());
+    println!("[SelfTest] SELF-TEST PASSED (HEADLESS CI)");
     Ok(())
 }
 

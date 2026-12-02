@@ -7,7 +7,6 @@ use eframe::egui;
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
 use crate::core::SystemSnapshot;
-use crate::i18n::Key;
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::page::{self as cpu_page, CpuSubView};
 use crate::modules::cpu::table_state::CpuTableState;
@@ -98,7 +97,7 @@ pub fn render_central_panel(
 
 fn render_awaiting(ui: &mut egui::Ui) {
     ui.label(
-        egui::RichText::new(Key::AwaitingMemoryModel.t())
+        egui::RichText::new("Telemetry core active. Awaiting memory model...")
             .size(14.0)
             .color(crate::theme::colors::TEXT_SECONDARY),
     );
