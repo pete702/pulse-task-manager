@@ -63,10 +63,25 @@ where
             }
         }
     }
-    // Only genuine cycle leftovers become roots; deep branches are never detached.
+    // Genuine cycle leftovers: break the cycle at this node and keep its subtree
+    // attached instead of flattening every descendant to a root.
     for &(pid, _, _) in rows {
-        if visited.insert(pid) {
-            out.push((pid, 0));
+        if visited.contains(&pid) {
+            continue;
+        }
+        let mut stack = vec![(pid, 0usize)];
+        while let Some((node, depth)) = stack.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            out.push((node, depth));
+            if let Some(kids) = children.get(&node) {
+                for &kid in kids.iter().rev() {
+                    if !visited.contains(&kid) {
+                        stack.push((kid, (depth + 1).min(MAX_DEPTH)));
+                    }
+                }
+            }
         }
     }
     out
@@ -185,7 +200,11 @@ mod tests {
         let rows = [(1, Some(2), 100), (2, Some(3), 100), (3, Some(1), 100), (4, None, 100)];
         let order = build_tree_order(&rows);
         assert_eq!(order.len(), 4);
-        assert_eq!(order.iter().filter(|&&(_, d)| d == 0).count(), 4);
+        let depth = |pid: u32| order.iter().find(|(p, _)| *p == pid).map(|(_, d)| *d);
+        assert_eq!(depth(4), Some(0), "a real root stays a root");
+        assert_eq!(depth(1), Some(0), "the cycle is broken at the first leftover");
+        assert_eq!(depth(3), Some(1), "descendants stay attached");
+        assert_eq!(depth(2), Some(2), "the tail keeps its depth");
     }
 
     #[test]
