@@ -153,8 +153,8 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                         .show(ui, |pu| {
                             lock_time_chart_bounds(pu, window_seconds(selected), 100.0);
                             pu.hline(
-                                HLine::new(85.0)
-                                    .color(egui::Color32::from_rgba_unmultiplied(255, 42, 84, 110))
+                                HLine::new(crate::theme::LOAD_WARN_PCT)
+                                    .color(crate::theme::threshold_line_color())
                                     .style(LineStyle::Dashed { length: 6.0 }),
                             );
                             if show_ram {

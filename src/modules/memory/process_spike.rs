@@ -36,7 +36,7 @@ pub fn detect_memory_spike(
     total_ram: u64,
     current_ram_pct: f32,
 ) -> Option<MemorySpikeEvent> {
-    if current_ram_pct < 85.0 || total_ram == 0 {
+    if current_ram_pct < crate::theme::LOAD_WARN_PCT || total_ram == 0 {
         return None;
     }
     let culprit = spike_culprit(processes);

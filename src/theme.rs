@@ -11,6 +11,16 @@ pub mod typography;
 pub use components::{card_frame, status_bar_frame};
 pub use tokens::{colors, OPTIMAL_EMERALD};
 
+/// Shared load thresholds for colors, charts and alarms.
+pub const LOAD_ELEVATED_PCT: f32 = 70.0;
+pub const LOAD_WARN_PCT: f32 = 85.0;
+
+/// Dashed warning line shared by the CPU, Memory and Storage plots.
+#[inline]
+pub fn threshold_line_color() -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(255, 42, 84, 110)
+}
+
 /// Traffic-light load color: <60% cyan, 60-85% amber, >=85% red.
 #[inline]
 pub fn load_color(percent: f32) -> egui::Color32 {
@@ -19,7 +29,7 @@ pub fn load_color(percent: f32) -> egui::Color32 {
     }
     if percent < 60.0 {
         colors::ACCENT_CYAN
-    } else if percent < 85.0 {
+    } else if percent < LOAD_WARN_PCT {
         colors::ACCENT_AMBER
     } else {
         colors::ACCENT_RED

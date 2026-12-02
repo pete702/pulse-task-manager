@@ -27,9 +27,9 @@ fn wall_from_pcts(ram: f32, commit: f32) -> WallState {
     if !ram.is_finite() || !commit.is_finite() {
         return WallState::Unconfirmed;
     }
-    if ram >= 85.0 {
+    if ram >= crate::theme::LOAD_WARN_PCT {
         WallState::MemoryWall
-    } else if ram >= 70.0 || commit >= 80.0 {
+    } else if ram >= crate::theme::LOAD_ELEVATED_PCT || commit >= 80.0 {
         WallState::Elevated
     } else {
         WallState::Optimal

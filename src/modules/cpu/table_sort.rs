@@ -71,17 +71,17 @@ pub fn filter_group_and_sort(
     items
 }
 
+/// Case-insensitive ordering without per-comparison allocations.
+fn cmp_name_ci(a: &str, b: &str) -> std::cmp::Ordering {
+    a.bytes().map(|x| x.to_ascii_lowercase()).cmp(b.bytes().map(|x| x.to_ascii_lowercase()))
+}
+
 /// Sorts display rows by the selected column. CPU uses quantized tenths
 /// so sub-0.1% jitter never shuffles; ties break by name then pid.
 pub fn sort_slice(items: &mut [ProcessCpuItem], col: CpuSortCol, asc: bool) {
     items.sort_by(|a, b| {
         let ord = match col {
-            CpuSortCol::Name => a
-                .name
-                .as_bytes()
-                .iter()
-                .map(u8::to_ascii_lowercase)
-                .cmp(b.name.as_bytes().iter().map(u8::to_ascii_lowercase)),
+            CpuSortCol::Name => cmp_name_ci(&a.name, &b.name),
             CpuSortCol::Pid => a.pid.cmp(&b.pid),
             CpuSortCol::RamBytes => a.ram_bytes.cmp(&b.ram_bytes),
             CpuSortCol::CloneCount => a.clone_count.cmp(&b.clone_count),
@@ -98,10 +98,7 @@ pub fn sort_slice(items: &mut [ProcessCpuItem], col: CpuSortCol, asc: bool) {
         if directed != std::cmp::Ordering::Equal {
             return directed;
         }
-        a.name
-            .to_ascii_lowercase()
-            .cmp(&b.name.to_ascii_lowercase())
-            .then_with(|| a.pid.cmp(&b.pid))
+        cmp_name_ci(&a.name, &b.name).then_with(|| a.pid.cmp(&b.pid))
     });
 }
 

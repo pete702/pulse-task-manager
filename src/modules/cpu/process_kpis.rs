@@ -58,7 +58,7 @@ fn build_kpis(cpu: &CpuSnapshot, rows: &[ProcessCpuItem]) -> [Kpi; 4] {
     [
         Kpi {
             title: "ACTIVE PROCESS LOAD",
-            badge: if cpu.total_pct >= 85.0 {
+            badge: if cpu.total_pct >= crate::theme::LOAD_WARN_PCT {
                 "HIGH".to_owned()
             } else if cpu.total_pct >= 60.0 {
                 "ELEVATED".to_owned()

@@ -58,7 +58,7 @@ pub fn draw_tactical_ticks(ui: &egui::Ui, rect: egui::Rect) {
 
 pub fn cyber_accent(pct: f32) -> Color32 {
     let p = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    if p >= 85.0 {
+    if p >= crate::theme::LOAD_WARN_PCT {
         colors::ACCENT_RED
     } else {
         with_alpha(colors::ACCENT_CYAN, 130)

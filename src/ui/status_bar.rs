@@ -9,7 +9,7 @@ use eframe::egui;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
-const CPU_ALERT_TIER_PCT: f32 = 85.0;
+const CPU_ALERT_TIER_PCT: f32 = crate::theme::LOAD_WARN_PCT;
 
 type TextCache = (HashMap<(u8, u64), Arc<str>>, VecDeque<(u8, u64)>);
 static TEXT_CACHE: OnceLock<Mutex<TextCache>> = OnceLock::new();

@@ -84,3 +84,45 @@ fn column_slugs_stay_unique_and_resolve() {
     assert_eq!(col_from_slug(" eco "), Some(COL_ECO));
     assert_eq!(col_from_slug("future"), None);
 }
+
+#[test]
+fn every_column_drag_preserves_the_total_width() {
+    for avail in [860.0_f32, 1280.0, 1600.0] {
+        let base = default_widths(avail);
+        let total: f32 = base.iter().sum();
+        for i in 0..COL_COUNT {
+            if base[i] <= 0.0 {
+                continue;
+            }
+            for dx in [40.0_f32, -40.0] {
+                let mut w = base;
+                apply_drag(&mut w, i, dx);
+                assert!(
+                    (w.iter().sum::<f32>() - total).abs() <= 1.0,
+                    "col {i} dx {dx} at {avail} changed the total"
+                );
+                assert!(w.iter().all(|x| *x >= 0.0), "col {i} went negative");
+            }
+        }
+    }
+}
+
+#[test]
+fn autofit_never_goes_below_the_minimum_widths() {
+    let mut w = default_widths(1280.0);
+    let rows = vec![ProcessCpuItem::new(
+        1,
+        std::sync::Arc::from("a-very-long-process-name-with-many-characters.exe"),
+        1.0,
+        4096,
+        None,
+    )];
+    for i in 0..COL_COUNT {
+        autofit_widths(&mut w, i, &rows);
+    }
+    for i in 0..COL_COUNT {
+        if w[i] > 0.0 {
+            assert!(w[i] >= MIN_COL_W[i], "col {i} below its minimum");
+        }
+    }
+}

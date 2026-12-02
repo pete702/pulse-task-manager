@@ -70,8 +70,8 @@ pub fn render_cpu_chart(ui: &mut egui::Ui, h: &mut CpuHistory) {
                     .show(ui, |pu| {
                         lock_time_chart_bounds(pu, selected.seconds() as usize, 100.0);
                         pu.hline(
-                            HLine::new(85.0)
-                                .color(egui::Color32::from_rgba_unmultiplied(255, 42, 84, 110))
+                            HLine::new(crate::theme::LOAD_WARN_PCT)
+                                .color(crate::theme::threshold_line_color())
                                 .style(LineStyle::Dashed { length: 6.0 }),
                         );
                         if show_total {

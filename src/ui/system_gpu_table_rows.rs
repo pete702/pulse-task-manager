@@ -20,6 +20,7 @@ pub(crate) const COL_PAGED: u8 = 5;
 pub(crate) struct GpuRow {
     pub pid: u32,
     pub name: String,
+    pub name_lower: String,
     pub gpu: Option<f32>,
     pub local: Option<u64>,
     pub shared: Option<u64>,
@@ -63,7 +64,13 @@ pub(crate) fn build_rows(
         let e = map.entry(t.pid).or_insert_with(|| {
             let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
                 .unwrap_or_default();
-            GpuRow { pid: p.pid, name: p.name.to_string(), flag, ..GpuRow::default() }
+            GpuRow {
+                pid: p.pid,
+                name: p.name.to_string(),
+                name_lower: p.name.to_ascii_lowercase(),
+                flag,
+                ..GpuRow::default()
+            }
         });
         e.local = add_valid(e.local, t.local_valid, t.local_bytes);
         e.shared = add_valid(e.shared, t.non_local_valid, t.non_local_bytes);
@@ -99,7 +106,7 @@ pub(crate) fn flags_for(r: &GpuRow) -> String {
 pub(crate) fn sort_rows(rows: &mut [GpuRow], col: GpuSortCol, asc: bool) {
     rows.sort_unstable_by(|a, b| match col {
         COL_PID => a.pid.cmp(&b.pid),
-        COL_NAME => a.name.cmp(&b.name),
+        COL_NAME => a.name_lower.cmp(&b.name_lower),
         COL_GPU => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
         COL_LOCAL => a.local.cmp(&b.local),
         COL_SHARED => a.shared.cmp(&b.shared),
@@ -113,7 +120,8 @@ pub(crate) fn sort_rows(rows: &mut [GpuRow], col: GpuSortCol, asc: bool) {
 
 pub(crate) fn filter_rows(mut rows: Vec<GpuRow>, active_only: bool, search: &str) -> Vec<GpuRow> {
     let q = search.trim().to_ascii_lowercase();
-    let hit = |r: &GpuRow| r.name.to_ascii_lowercase().contains(&q) || r.pid.to_string() == q;
+    let pid_q = q.parse::<u32>().ok();
+    let hit = |r: &GpuRow| r.name_lower.contains(&q) || pid_q == Some(r.pid);
     rows.retain(|r| (!active_only || is_active(r)) && (q.is_empty() || hit(r)));
     rows
 }

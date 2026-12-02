@@ -63,7 +63,7 @@ pub(crate) fn classify_bottleneck_badge(hottest_pct: f32, is_bottleneck: bool) -
 /// Renders the Peak Thread Bottleneck card.
 pub fn render_bottleneck_card(ui: &mut egui::Ui, cpu: &CpuSnapshot) {
     let hottest_pct = cpu.hottest_core_pct;
-    let is_bottleneck = hottest_pct >= 85.0;
+    let is_bottleneck = hottest_pct >= crate::theme::LOAD_WARN_PCT;
     let resp = card_frame().show(ui, |ui| {
         ui.vertical(|ui| {
             // Header: Title + subtitle + Dynamic status badge

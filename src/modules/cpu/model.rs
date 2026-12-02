@@ -269,7 +269,8 @@ impl CpuSnapshot {
     /// True when one logical thread or total compute load is saturated.
     #[inline]
     pub fn single_thread_bottleneck(&self) -> bool {
-        self.hottest_core_pct >= 85.0 || self.total_pct >= 85.0
+        self.hottest_core_pct >= crate::theme::LOAD_WARN_PCT
+            || self.total_pct >= crate::theme::LOAD_WARN_PCT
     }
 }
 
