@@ -13,6 +13,10 @@ pub const MINI_HUD_WIDTH: f32 = crate::theme::layout::MINI_HUD_W;
 pub const MINI_HUD_HEIGHT: f32 = crate::theme::layout::MINI_HUD_H;
 const SIZE_TOLERANCE: f32 = 4.0;
 const LEGACY_HUD_HEIGHT: f32 = 104.0;
+/// A window size must stay unchanged this long before it is written to the config.
+pub(crate) const SIZE_SETTLE_MS: u64 = 250;
+/// Exit still accepts a shorter-lived size, but not the single maximize-animation frame.
+const EXIT_SETTLE_MS: u64 = 100;
 const DEFAULT_WIDTH: f32 = 1180.0;
 const DEFAULT_HEIGHT: f32 = 760.0;
 
@@ -39,6 +43,17 @@ pub fn should_persist_window_size(mini_hud_active: bool, width: f32, height: f32
     let strip_height = (height - MINI_HUD_HEIGHT).abs() <= SIZE_TOLERANCE
         || (height - LEGACY_HUD_HEIGHT).abs() <= SIZE_TOLERANCE;
     !((width - MINI_HUD_WIDTH).abs() <= SIZE_TOLERANCE && strip_height)
+}
+
+/// A size is committed only after it stopped changing, so the single frame where
+/// a maximize animation resized the window before the flag flipped cannot leak
+/// screen-sized bounds into the config.
+pub(crate) fn size_is_settled(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since) >= Duration::from_millis(SIZE_SETTLE_MS)
+}
+
+fn size_is_settled_on_exit(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since) >= Duration::from_millis(EXIT_SETTLE_MS)
 }
 
 pub fn restored_normal_size(saved: Option<egui::Vec2>) -> egui::Vec2 {
@@ -71,6 +86,12 @@ fn kept_size(max: bool, new: Option<egui::Vec2>, old: Option<egui::Vec2>) -> Opt
 /// Only a completed exit (follow-ups finished, main view active again) may clear the flag.
 pub(crate) fn may_clear_max(followup: u8, active: bool) -> bool {
     followup == 0 && !active
+}
+
+/// The main window owns the maximize flag; HUD entry/exit follow-ups must not
+/// overwrite it with the transient HUD window state.
+fn tracks_native_maximized(active: bool, followup: u8) -> bool {
+    !active && followup == 0
 }
 
 fn restore_commands(ctx: &egui::Context, g: &Geometry) {
@@ -128,6 +149,9 @@ pub fn sync_viewport(ctx: &egui::Context, active: bool) {
         if may_clear_max(g.followup, active) {
             g.was_maximized = false;
         }
+    } else if tracks_native_maximized(active, g.followup) {
+        // Steady main view: remember native maximize changes so the next launch restores them.
+        g.was_maximized = maximized;
     }
     g.was_active = active;
 }
@@ -150,6 +174,10 @@ impl PulseApp {
         self.cpu_history.set_show_core_grid(s.cpu_show_grid);
         self.last_viewport_size = Some(egui::Vec2::new(s.win_w, s.win_h));
         seed_normal_size(egui::vec2(s.win_w, s.win_h));
+        {
+            let mut g = geometry().lock().unwrap_or_else(|e| e.into_inner());
+            g.was_maximized = s.maximized;
+        }
         self.storage_view_state.set_window_secs(s.storage_window_secs as usize);
         self.network_view_state.set_window_secs(s.network_window_secs as usize);
         self.network_view_state.set_chart_mode_value(s.network_chart_mode);
@@ -182,11 +210,17 @@ impl PulseApp {
             cpu_col_widths: crate::modules::cpu::table_cols::get_persisted_col_widths(),
             win_w: (wx.clamp(MIN_WINDOW_WIDTH, 3840.0) * 10.0).round() / 10.0,
             win_h: (wy.clamp(560.0, 2160.0) * 10.0).round() / 10.0,
+            maximized: geometry().lock().unwrap_or_else(|e| e.into_inner()).was_maximized,
         }
     }
 
     /// Drains the async writer first so a queued old write cannot win on exit.
     pub(crate) fn save_state_on_exit(&mut self) {
+        if let Some((size, since)) = self.size_candidate {
+            if size_is_settled_on_exit(since, Instant::now()) {
+                self.last_viewport_size = Some(size);
+            }
+        }
         persist::join_save_worker();
         persist::flush_staged_state();
         self.save_state_if_needed(true);

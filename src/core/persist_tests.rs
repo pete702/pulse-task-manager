@@ -32,6 +32,7 @@ fn roundtrip_custom() {
         close_to_tray: true,
         win_w: 1920.0,
         win_h: 1080.0,
+        maximized: true,
         cpu_col_widths: None,
     };
     assert_eq!(parse(&serialize(&s)), s);
@@ -56,6 +57,16 @@ fn parse_clamps_invalid() {
     assert_eq!(s.mem_window_secs, 60);
     assert_eq!(s.win_w, 860.0);
     assert_eq!(s.win_h, 2160.0);
+}
+#[test]
+fn maximized_key_roundtrips_and_defaults_false() {
+    let s = PersistedState { maximized: true, ..Default::default() };
+    let text = serialize(&s);
+    assert!(text.contains("maximized=1"));
+    assert!(parse(&text).maximized);
+    let old = text.replace("maximized=1\n", "");
+    assert!(!parse(&old).maximized, "configs without the key stay normal");
+    assert_eq!(parse(&text), s);
 }
 #[test]
 fn parse_ignores_garbage() {

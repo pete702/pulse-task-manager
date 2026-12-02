@@ -124,6 +124,7 @@ pub struct PersistedState {
     pub close_to_tray: bool,
     pub win_w: f32,
     pub win_h: f32,
+    pub maximized: bool,
     pub cpu_col_widths: Option<[f32; 9]>,
 }
 impl Default for PersistedState {
@@ -147,6 +148,7 @@ impl Default for PersistedState {
             close_to_tray: false,
             win_w: 1180.0,
             win_h: 760.0,
+            maximized: false,
             cpu_col_widths: None,
         }
     }

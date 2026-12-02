@@ -32,11 +32,12 @@ pub fn serialize(s: &crate::core::persist::PersistedState) -> String {
         .clamp(crate::core::persist::MIN_WINDOW_WIDTH, 3840.0);
     let wh = if s.win_h.is_finite() { s.win_h } else { 760.0 }.clamp(560.0, 2160.0);
     let mut out = format!(
-        "version=1\nactive_tab={}\ngroup_clones={}\ncompact_rows={}\nsort_col={}\nsort_asc={}\ncpu_show_grid={}\nmem_window_secs={}\ncpu_window_secs={}\nstorage_window_secs={}\nnetwork_window_secs={}\nnetwork_chart_mode={}\nnetwork_probe_enabled={}\nprocess_quick_filter={}\nsidebar_hidden={}\nclose_to_tray={}\nwin_w={:.1}\nwin_h={:.1}\n",
+        "version=1\nactive_tab={}\ngroup_clones={}\ncompact_rows={}\nsort_col={}\nsort_asc={}\ncpu_show_grid={}\nmem_window_secs={}\ncpu_window_secs={}\nstorage_window_secs={}\nnetwork_window_secs={}\nnetwork_chart_mode={}\nnetwork_probe_enabled={}\nprocess_quick_filter={}\nsidebar_hidden={}\nclose_to_tray={}\nwin_w={:.1}\nwin_h={:.1}\nmaximized={}\n",
         s.active_tab.min(5), b(s.group_clones), b(s.compact_rows), sort_col_str(s.sort_col),
         b(s.sort_asc), b(s.cpu_show_grid), s.mem_window_secs, s.cpu_window_secs,
         s.storage_window_secs, s.network_window_secs, s.network_chart_mode.min(2),
         b(s.network_probe_enabled), s.process_quick_filter.min(3), b(s.sidebar_hidden), b(s.close_to_tray), ww, wh,
+        b(s.maximized),
     );
     if let Some(w) = s.cpu_col_widths {
         out.push_str(&format!(
@@ -90,6 +91,7 @@ pub(crate) fn parse_kv(
             s.win_w = parse_f32(v, 1180.0, crate::core::persist::MIN_WINDOW_WIDTH, 3840.0, i)
         }
         "win_h" => s.win_h = parse_f32(v, 760.0, 560.0, 2160.0, i),
+        "maximized" => s.maximized = parse_bool(v, false, i),
         "cpu_col_widths" => s.cpu_col_widths = parse_col_widths(v, i),
         "global_hotkey_enabled" => s.global_hotkey_enabled = parse_bool(v, true, i),
         _ => *i += 1,

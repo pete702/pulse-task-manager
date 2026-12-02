@@ -3,6 +3,14 @@
 use super::*;
 
 #[test]
+fn window_size_is_persisted_only_after_it_settles() {
+    let now = std::time::Instant::now();
+    assert!(!size_is_settled(now, now), "a just-seen size is not trusted yet");
+    assert!(!size_is_settled(now, now + std::time::Duration::from_millis(249)));
+    assert!(size_is_settled(now, now + std::time::Duration::from_millis(250)));
+}
+
+#[test]
 fn persist_guard_rejects_hud_and_strip_dimensions() {
     assert_eq!(MINI_HUD_HEIGHT, 124.0);
     assert!(!should_persist_window_size(true, 1180.0, 760.0));
@@ -52,4 +60,12 @@ fn maximized_flag_survives_entering_the_mini_hud() {
     assert!(!may_clear_max(0, true), "the HUD itself must keep the maximized flag");
     assert!(may_clear_max(0, false), "a finished exit may clear it");
     assert!(!may_clear_max(1, false), "follow-ups of the restore keep it");
+}
+
+#[test]
+fn native_maximize_is_tracked_only_in_the_steady_main_view() {
+    assert!(tracks_native_maximized(false, 0), "steady main view records the real state");
+    assert!(!tracks_native_maximized(true, 0), "the HUD window must not record its own state");
+    assert!(!tracks_native_maximized(false, 2), "entry follow-ups are transient");
+    assert!(!tracks_native_maximized(false, 1), "restore follow-ups are transient");
 }

@@ -221,6 +221,7 @@ fn main() -> eframe::Result<()> {
         follow_system_theme: false,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([saved.win_w, saved.win_h])
+            .with_maximized(saved.maximized)
             .with_min_inner_size([app_persist::MIN_WINDOW_WIDTH, 560.0_f32])
             .with_title("\u{25B2} PULSE")
             .with_icon(build_pulse_icon()),

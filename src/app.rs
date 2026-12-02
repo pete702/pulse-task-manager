@@ -38,6 +38,8 @@ pub struct PulseApp {
     pub(crate) paused_pending_snapshot: Option<Arc<SystemSnapshot>>,
     pub(crate) worker: crate::core::TelemetryWorker,
     pub(crate) last_viewport_size: Option<egui::Vec2>,
+    /// A resize candidate plus the moment it first appeared; only settled sizes are persisted.
+    pub(crate) size_candidate: Option<(egui::Vec2, Instant)>,
     pub(crate) last_saved: persist::PersistedState,
     pub(crate) dirty_since: Option<Instant>,
     pub(crate) dirty_state_snapshot: Option<persist::PersistedState>,
@@ -79,6 +81,7 @@ impl PulseApp {
             paused_pending_snapshot: None,
             worker,
             last_viewport_size: None,
+            size_candidate: None,
             last_saved: persist::PersistedState::default(),
             dirty_since: None,
             dirty_state_snapshot: None,
@@ -172,14 +175,30 @@ impl eframe::App for PulseApp {
             self.prev_cpu_sub_view = self.cpu_sub_view;
         }
         let _ = &self.latency_probe;
+        // A maximized window reports screen-sized bounds; keeping them would
+        // overwrite the normal size that an unmaximized relaunch should use.
+        // The maximize flag can lag the resize event by one frame, so a size is
+        // committed only after it has stayed stable for a short settle window.
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         if let Some(rect) = ctx.input(|i| i.viewport().inner_rect.or(i.viewport().outer_rect)) {
             let size = rect.size();
-            if crate::ui::mini_hud::should_persist_window_size(
-                crate::platform::hotkey::is_mini_hud_active(),
-                size.x,
-                size.y,
-            ) {
-                self.last_viewport_size = Some(size);
+            if maximized
+                || !crate::ui::mini_hud::should_persist_window_size(
+                    crate::platform::hotkey::is_mini_hud_active(),
+                    size.x,
+                    size.y,
+                )
+            {
+                self.size_candidate = None;
+            } else {
+                let since = match self.size_candidate {
+                    Some((known, since)) if known == size => since,
+                    _ => Instant::now(),
+                };
+                self.size_candidate = Some((size, since));
+                if crate::app_persist::size_is_settled(since, Instant::now()) {
+                    self.last_viewport_size = Some(size);
+                }
             }
         }
         let latest_snapshot = self.latest_snapshot.clone();
