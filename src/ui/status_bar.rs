@@ -50,9 +50,11 @@ fn cached_status(active_processes: u32) -> Arc<str> {
 fn cached_diag(pulse_ram_mb: Option<f32>, last_ui_ms: f32) -> Arc<str> {
     let ram = pulse_ram_mb.filter(|v| v.is_finite()).map(|v| v.max(0.0));
     let ui_ms = if last_ui_ms.is_finite() { last_ui_ms.max(0.0) } else { 0.0 };
-    let ui_slot = (ui_ms / 10.0).round().max(0.0) as u64;
+    // Pack both values into one key without collision: the text shows 0.01 ms precision,
+    // so the slot must match it exactly, and RAM keeps the high 32 bits.
+    let ui_slot = (ui_ms * 100.0).round().min(u32::MAX as f32) as u32 as u64;
     let key = match ram {
-        Some(v) => ((v * 10.0).round().max(0.0) as u64) * 100_000 + ui_slot,
+        Some(v) => ((v * 10.0).round().max(0.0) as u64).min(u32::MAX as u64) << 32 | ui_slot,
         None => (1u64 << 63) | ui_slot,
     };
     cached_text(3, key, || {
@@ -270,6 +272,15 @@ mod tests {
         assert!(line.contains("PULSE: -- |"), "got {line}");
         let known = cached_diag(Some(12.34), 1.5);
         assert!(known.contains("PULSE: 12.3 MB |"), "got {known}");
+    }
+
+    #[test]
+    fn cached_diag_text_follows_display_precision() {
+        let a = cached_diag(Some(50.0), 7.65);
+        let b = cached_diag(Some(50.0), 12.34);
+        assert!(a.contains("7.65 ms"), "got {a}");
+        assert!(b.contains("12.34 ms"), "got {b}");
+        assert_ne!(&*a, &*b, "values in the old coarse bucket must not share text");
     }
 
     #[test]

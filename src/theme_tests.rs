@@ -3,7 +3,6 @@
 use crate::theme::{self, colors};
 use crate::theme_fonts::read_font_bounded;
 use eframe::egui;
-use std::io::Write;
 
 #[test]
 fn test_load_color_cyan_under_60() {
@@ -152,12 +151,21 @@ fn test_read_font_bounded_rejects_missing_empty_oversized() {
     assert!(read_font_bounded(&empty).is_none());
     let _ = std::fs::remove_file(&empty);
 
-    // valid small file succeeds
+    // A structurally valid minimal sfnt succeeds.
     let valid = dir.join("pulse_valid_font.ttf");
-    let mut f = std::fs::File::create(&valid).expect("create");
-    f.write_all(b"fontdata").expect("write");
+    let mut sfnt = vec![0u8; 12 + 16];
+    sfnt[0..4].copy_from_slice(&[0, 1, 0, 0]);
+    sfnt[4..6].copy_from_slice(&1u16.to_be_bytes());
+    sfnt[24..28].copy_from_slice(&4u32.to_be_bytes());
+    std::fs::write(&valid, &sfnt).expect("write");
     assert!(read_font_bounded(&valid).is_some());
     let _ = std::fs::remove_file(&valid);
+
+    // A readable file with a foreign payload must not reach egui.
+    let foreign = dir.join("pulse_foreign_font.ttf");
+    std::fs::write(&foreign, b"fontdata").expect("write");
+    assert!(read_font_bounded(&foreign).is_none());
+    let _ = std::fs::remove_file(&foreign);
 
     // oversized rejected via metadata length
     let oversized = dir.join("pulse_oversized_font.ttf");

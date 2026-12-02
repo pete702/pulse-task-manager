@@ -184,6 +184,7 @@ pub fn render_chrome(
     let mini_hud_active = crate::platform::hotkey::is_mini_hud_active();
     crate::ui::mini_hud::sync_viewport(ctx, mini_hud_active);
     if mini_hud_active {
+        crate::ui::command_palette::close();
         egui::CentralPanel::default()
             .frame(egui::Frame::none().inner_margin(egui::Margin::same(4.0)))
             .show(ctx, |ui| crate::ui::mini_hud::render_mini_hud(ui, snapshot, cmds, last_ui_ms));

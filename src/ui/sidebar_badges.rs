@@ -30,13 +30,14 @@ fn cached_formatted(kind: u8, key: u32, make: impl FnOnce() -> String) -> Arc<st
 
 pub fn cached_pct(pct: f32) -> Arc<str> {
     let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    let key = (pct * 10.0).round() as u32;
+    // Key by the rounded label, so every value that renders the same text shares one entry.
+    let key = pct.round() as u32;
     cached_formatted(0, key, || format!("{}%", pct.round() as u32))
 }
 
 pub fn cached_cpu_pct(pct: f32) -> Arc<str> {
     let pct = if pct.is_finite() { pct.clamp(0.0, 100.0) } else { 0.0 };
-    let key = (pct * 10.0).round() as u32;
+    let key = pct.round() as u32;
     cached_formatted(1, key, || format!("{}%", pct.round() as u32))
 }
 
@@ -217,6 +218,14 @@ mod tests {
         let mut st = false;
         assert!(!badge_active(f32::NAN, &mut st));
         assert!(!badge_active(f32::INFINITY, &mut st));
+    }
+
+    #[test]
+    fn badge_cache_key_matches_the_rendered_percent() {
+        let same = std::sync::Arc::ptr_eq;
+        assert!(same(&cached_pct(18.4), &cached_pct(18.44)), "same label reuses one entry");
+        assert!(!same(&cached_pct(18.4), &cached_pct(18.6)), "different label is separate");
+        assert!(!same(&cached_pct(18.4), &cached_cpu_pct(18.4)), "tab kinds stay apart");
     }
 
     #[test]

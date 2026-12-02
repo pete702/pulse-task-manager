@@ -46,6 +46,13 @@ pub fn toggle() {
 pub fn is_open() -> bool {
     state().lock().unwrap_or_else(|e| e.into_inner()).open
 }
+
+/// Closes the palette from outside the render path (for example when the
+/// Mini-HUD takes over the window and the palette would otherwise stay hidden).
+pub fn close() {
+    let mut guard = state().lock().unwrap_or_else(|e| e.into_inner());
+    close_state(&mut guard);
+}
 fn execute(
     action: PaletteAction,
     ctx: &egui::Context,

@@ -232,9 +232,6 @@ pub fn render_sidebar(
                     pending_focus = Some(pt);
                 }
             }
-            if pending_focus == Some(tab) {
-                response.request_focus();
-            }
             ui.add_space(5.0);
         }
         if let Some(target) = pending_focus {

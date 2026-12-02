@@ -1,6 +1,5 @@
 //! Top bar: brand, live readout, health pill and shell actions.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::app_cmd::AppCommand;
@@ -21,17 +20,10 @@ fn cached_version() -> &'static str {
         .as_str()
 }
 
-static LAST_SELF_RAM_X10: AtomicU32 = AtomicU32::new(0);
-
-fn cached_self_ram_mb(fresh: Option<f32>) -> Option<f32> {
-    if let Some(v) = fresh {
-        let clean = if v.is_finite() && v > 0.0 && v < 1_000_000.0 { v } else { 0.0 };
-        if clean > 0.0 {
-            LAST_SELF_RAM_X10.store((clean * 10.0).round() as u32, Ordering::Relaxed);
-        }
-    }
-    let x10 = LAST_SELF_RAM_X10.load(Ordering::Relaxed);
-    (x10 > 0).then_some(x10 as f32 / 10.0)
+/// PULSE's own working set. A missing or implausible sample renders as "--"
+/// instead of replaying a number from an older frame.
+fn self_ram_mb(fresh: Option<f32>) -> Option<f32> {
+    fresh.filter(|v| v.is_finite() && *v > 0.0 && *v < 1_000_000.0)
 }
 
 fn cached_format_uptime(uptime_secs: u64) -> Arc<str> {
@@ -100,7 +92,7 @@ pub fn render_top_panel(
         }
         _ => (0.0, 0.0),
     };
-    let ram_mb = cached_self_ram_mb(latest_snapshot.as_ref().and_then(|s| s.pulse_ram_mb));
+    let ram_mb = self_ram_mb(latest_snapshot.as_ref().and_then(|s| s.pulse_ram_mb));
     let ram_text = ram_mb.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB"));
     let slot_w = if bar_w >= 1400.0 { 310.0 } else { 186.0 };
     if bar_w >= 1200.0 {
@@ -262,5 +254,21 @@ fn render_health_pill(ui: &mut egui::Ui, snapshot: &Option<Arc<SystemSnapshot>>)
             tooltip.push_str(&storage_summary);
         }
         response.on_hover_text(tooltip);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::self_ram_mb;
+
+    #[test]
+    fn self_ram_sample_is_honest_about_missing_values() {
+        assert_eq!(self_ram_mb(Some(42.5)), Some(42.5));
+        assert_eq!(self_ram_mb(None), None, "no fresh sample must not replay an old one");
+        assert_eq!(self_ram_mb(Some(f32::NAN)), None);
+        assert_eq!(self_ram_mb(Some(f32::INFINITY)), None);
+        assert_eq!(self_ram_mb(Some(0.0)), None);
+        assert_eq!(self_ram_mb(Some(-1.0)), None);
+        assert_eq!(self_ram_mb(Some(1_000_000.0)), None);
     }
 }
