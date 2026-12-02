@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.28]
+- **audit**: one units source of truth (binary KB/MB/GB for memory/disk, decimal Mbps/Gbps for network), Pause stays in sync with its header button, and a relaunch restores the real maximized state without overwriting the normal window size.
+- **processes**: the palette freezes its candidate list on open and keeps `(pid, start_time)` identity through Enter and Pick Window, a busy worker no longer consumes Confirm Kill, and suspend/terminate summaries report partial failures instead of hiding them.
+- **processes**: forced scans collect a fresh CPU sample, EcoQoS overrides expire after the next applied scan, and tree links trust a parent only when it started no later than the child.
+- **reliability**: migrated seven-column widths scale into the limit instead of resetting, a wide NAME column survives a 4K relaunch, and failed suspend resumes keep the recovery registry on disk.
 ## [0.6.27]
 - **processor**: both top cards share one precision bar with the 85% threshold marker, and the number, bar and diagnostic now use the same 60/85 load colors.
 - **processor**: per-core tiles get a visible gauge track with muted idle values, the chart/grid switcher uses the same primary/secondary pills as the chart windows, and the CPU plot no longer shows the native `x`/`y` readout.
