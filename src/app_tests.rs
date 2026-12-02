@@ -229,3 +229,35 @@ fn test_resume_applies_pending_snapshot_without_memory() {
     assert_eq!(app.latest_snapshot.as_ref().unwrap().uptime_secs, 20);
     assert!(app.paused_pending_snapshot.is_none());
 }
+
+#[test]
+fn toggle_pause_drops_stale_pending_and_applies_a_newer_one() {
+    use crate::app::PulseApp;
+    use crate::core::persist::PersistedState;
+    use crate::core::{spawn_telemetry_worker, SystemSnapshot};
+    use std::sync::{mpsc, Arc};
+
+    let (worker, _rx) = spawn_telemetry_worker();
+    let (_tx, rx) = mpsc::sync_channel(8);
+    let mut app = PulseApp::with_worker_and_state(worker, rx, PersistedState::default());
+    let first = MemorySnapshot { snapshot_id: 1, ..Default::default() };
+    let frame = SystemSnapshot::new_with_jitter(10, 1.0, Some(first), None, 0);
+    assert!(app.ingest_snapshot(&Arc::new(frame)));
+
+    // A frame queued before the pause is stale and must be discarded.
+    let stale = MemorySnapshot { snapshot_id: 2, ..Default::default() };
+    app.paused_pending_snapshot =
+        Some(Arc::new(SystemSnapshot::new_with_jitter(20, 1.0, Some(stale), None, 0)));
+    app.toggle_pause();
+    assert!(app.telemetry_paused);
+    assert!(app.paused_pending_snapshot.is_none());
+
+    // A genuinely newer frame captured during the pause is applied on resume.
+    let newer = MemorySnapshot { snapshot_id: 3, sample_elapsed_secs: 30.0, ..Default::default() };
+    app.paused_pending_snapshot =
+        Some(Arc::new(SystemSnapshot::new_with_jitter(30, 1.0, Some(newer), None, 0)));
+    app.toggle_pause();
+    assert!(!app.telemetry_paused);
+    assert_eq!(app.latest_snapshot.as_ref().unwrap().uptime_secs, 30);
+    assert!(app.paused_pending_snapshot.is_none());
+}

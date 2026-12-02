@@ -96,7 +96,7 @@ pub fn handle_global_hotkeys(
     ctx: &egui::Context,
     active_tab: &mut ActiveTab,
     cpu_table_state: &mut CpuTableState,
-    telemetry_paused: &mut bool,
+    pause_toggle: &mut bool,
 ) -> bool {
     let (ctrl_f, esc, num_idx, f5, f10) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
@@ -119,11 +119,7 @@ pub fn handle_global_hotkeys(
         handled = true;
     }
     if f10 {
-        *telemetry_paused = !*telemetry_paused;
-        crate::core::worker_loop::set_worker_paused(*telemetry_paused);
-        if !*telemetry_paused {
-            crate::core::request_process_scan();
-        }
+        *pause_toggle = true;
         handled = true;
     }
     // Ctrl+F: Focus search in the master Processes tab

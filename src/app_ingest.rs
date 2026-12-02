@@ -81,4 +81,35 @@ impl PulseApp {
         }
         ingested
     }
+
+    /// Single pause transition shared by the F10 hotkey, the tray menu and the
+    /// top-bar button. Keeping the side effects here means every entry point
+    /// behaves the same, including while the window is minimized to the tray.
+    pub(crate) fn toggle_pause(&mut self) {
+        self.telemetry_paused = !self.telemetry_paused;
+        self.worker.set_paused(self.telemetry_paused);
+        if self.telemetry_paused {
+            // A frame captured before the pause must not resurface as "fresh".
+            self.paused_pending_snapshot = None;
+            return;
+        }
+        self.apply_pending_after_resume();
+        self.worker.request_process_scan();
+    }
+
+    /// Applies the newest paused snapshot only when it is genuinely newer than
+    /// the one already on screen; a stale or id-less frame is dropped.
+    fn apply_pending_after_resume(&mut self) {
+        let Some(pending) = self.paused_pending_snapshot.take() else { return };
+        let latest = self.latest_snapshot.as_ref();
+        let should_apply = crate::app_persist::should_apply_pending(
+            pending.uptime_secs,
+            pending.memory.as_ref().map(|m| m.snapshot_id),
+            latest.map(|s| s.uptime_secs),
+            latest.and_then(|s| s.memory.as_ref()).map(|m| m.snapshot_id),
+        );
+        if should_apply {
+            let _ = self.ingest_snapshot(&pending);
+        }
+    }
 }

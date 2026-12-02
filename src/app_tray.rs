@@ -63,7 +63,7 @@ impl PulseApp {
     pub fn apply_command(&mut self, cmd: AppCommand) {
         match cmd {
             AppCommand::SetTab(tab) => self.active_tab = tab,
-            AppCommand::TogglePause => self.telemetry_paused = !self.telemetry_paused,
+            AppCommand::TogglePause => self.toggle_pause(),
             AppCommand::RequestProcessScan => {
                 self.worker.request_process_scan();
             }

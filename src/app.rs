@@ -112,7 +112,6 @@ impl eframe::App for PulseApp {
         if self.startup_frames <= 3 {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
-        let paused_before = self.telemetry_paused;
         crate::app_tray::update(self, ctx);
         let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
         self.worker.set_minimized(is_minimized);
@@ -130,11 +129,12 @@ impl eframe::App for PulseApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(5));
             return;
         }
+        let mut pause_requested = false;
         if crate::app_tabs::handle_global_hotkeys(
             ctx,
             &mut self.active_tab,
             &mut self.cpu_table_state,
-            &mut self.telemetry_paused,
+            &mut pause_requested,
         ) || crate::app_tabs::handle_navigation_hotkeys(
             ctx,
             &mut self.active_tab,
@@ -142,27 +142,11 @@ impl eframe::App for PulseApp {
         ) {
             ctx.request_repaint();
         }
-        if !paused_before && self.telemetry_paused {
-            self.paused_pending_snapshot = None;
+        if pause_requested {
+            self.toggle_pause();
+            ctx.request_repaint();
         }
         let ingested = self.poll_snapshots();
-        if paused_before && !self.telemetry_paused {
-            if let Some(pending) = self.paused_pending_snapshot.take() {
-                let latest = self.latest_snapshot.as_ref();
-                let latest_uptime = latest.map(|s| s.uptime_secs);
-                let latest_id = latest.and_then(|s| s.memory.as_ref()).map(|m| m.snapshot_id);
-                let pending_id = pending.memory.as_ref().map(|m| m.snapshot_id);
-                if crate::app_persist::should_apply_pending(
-                    pending.uptime_secs,
-                    pending_id,
-                    latest_uptime,
-                    latest_id,
-                ) {
-                    let _ = self.ingest_snapshot(&pending);
-                }
-            }
-            self.worker.request_process_scan();
-        }
         if ingested {
             ctx.request_repaint();
         }

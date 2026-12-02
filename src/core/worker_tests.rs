@@ -3,12 +3,12 @@
 #[cfg(test)]
 mod tests {
     use crate::core::worker::spawn_telemetry_worker;
+    use crate::core::worker::WorkerControl;
     use crate::core::worker_io::{
         catch_collector_tick, catch_unwind_collector, compute_scheduler_overshoot_ms,
         panic_recoveries as io_panic_recoveries, recover_collector_panic, reset_panic_recoveries,
     };
     use crate::core::worker_io::{publish, PublishResult};
-    use crate::core::worker_loop::{set_worker_paused, worker_paused};
     use crate::core::worker_policy::{
         should_scan_processes, worker_tick_interval, WORKER_INTERVAL_MINIMIZED,
         WORKER_INTERVAL_VISIBLE,
@@ -153,14 +153,15 @@ mod tests {
 
     #[test]
     fn test_set_worker_paused_edge_transitions() {
-        set_worker_paused(false);
-        assert!(!worker_paused());
-        set_worker_paused(false);
-        assert!(!worker_paused());
-        set_worker_paused(true);
-        assert!(worker_paused());
-        set_worker_paused(false);
-        assert!(!worker_paused());
+        let control = WorkerControl::default();
+        control.set_paused(false);
+        assert!(!control.is_paused());
+        control.set_paused(false);
+        assert!(!control.is_paused());
+        control.set_paused(true);
+        assert!(control.is_paused());
+        control.set_paused(false);
+        assert!(!control.is_paused());
     }
 
     #[test]

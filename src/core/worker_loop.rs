@@ -34,15 +34,6 @@ fn primary_control() -> &'static Arc<WorkerControl> {
     PRIMARY_CONTROL.get_or_init(|| Arc::new(WorkerControl::default()))
 }
 
-#[cfg(test)]
-pub fn worker_paused() -> bool {
-    primary_control().is_paused()
-}
-
-pub fn set_worker_paused(paused: bool) {
-    primary_control().set_paused(paused);
-}
-
 /// Counts recovered collector panics (global).
 #[cfg(test)]
 pub fn panic_recoveries() -> u32 {
