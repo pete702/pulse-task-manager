@@ -7,16 +7,10 @@ pub(super) fn filetime_to_unix_secs(ft: u64) -> u64 {
     (ft / TICKS).saturating_sub(EPOCH)
 }
 
-/// Identity match: exact FILETIME when present, otherwise a +/-2s Unix-second fallback.
-pub(super) fn filetime_identity_matches(
-    expected_ct: Option<u64>,
-    live: u64,
-    start_unix: u64,
-) -> bool {
-    match expected_ct.filter(|&t| t != 0) {
-        Some(expected) => live == expected,
-        None => start_unix != 0 && filetime_to_unix_secs(live).abs_diff(start_unix) <= 2,
-    }
+/// True only when an exact, nonzero FILETIME matches. A missing or zero
+/// creation time can never confirm identity, no second-granularity fallback.
+pub(super) fn filetime_identity_matches(expected_ct: Option<u64>, live: u64) -> bool {
+    expected_ct.filter(|&t| t != 0).is_some_and(|expected| live == expected)
 }
 
 #[cfg(test)]
@@ -24,15 +18,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exact_filetime_beats_unix_second_window() {
+    fn only_an_exact_filetime_confirms_identity() {
         let live = (EPOCH + 3600) * TICKS;
-        let start = filetime_to_unix_secs(live);
-        assert!(filetime_identity_matches(Some(live), live, start));
-        assert!(!filetime_identity_matches(Some(live + 1), live, start), "exact wins");
-        assert!(filetime_identity_matches(None, live, start + 2));
-        assert!(!filetime_identity_matches(None, live, start + 3));
-        assert!(!filetime_identity_matches(None, live, 0), "no anchor must never match");
-        assert!(filetime_identity_matches(Some(0), live, start), "zero exact falls back");
+        assert!(filetime_identity_matches(Some(live), live));
+        assert!(!filetime_identity_matches(Some(live + 1), live), "exact wins");
+        assert!(!filetime_identity_matches(None, live), "unknown never matches");
+        assert!(
+            !filetime_identity_matches(None, live),
+            "the old +/-2s Unix window must not come back"
+        );
+        assert!(!filetime_identity_matches(Some(0), live), "zero is unknown, not identity");
     }
 
     #[test]

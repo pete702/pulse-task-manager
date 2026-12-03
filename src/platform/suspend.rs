@@ -153,7 +153,6 @@ pub fn is_suspend_blocklisted(name: &str, path: &str, pid: u32, self_pid: u32) -
 #[allow(unsafe_code)]
 fn passport(
     h: &crate::platform::handle::SafeHandle,
-    start: u64,
     expected_ct: Option<u64>,
     path: &str,
 ) -> Result<u64, &'static str> {
@@ -163,7 +162,7 @@ fn passport(
     use crate::platform::protected::{full_paths_match, normalize_process_name};
     use windows_sys::Win32::System::Threading::GetProcessId;
     let ft = query_process_creation_time(h).ok_or("creation time query failed")?;
-    if !filetime_identity_matches(expected_ct, ft, start) {
+    if !filetime_identity_matches(expected_ct, ft) {
         return Err("identity mismatch");
     }
     let pid = unsafe { GetProcessId(h.as_raw()) };
@@ -191,7 +190,6 @@ type Verified = (crate::platform::handle::SafeHandle, u64);
 #[cfg(target_os = "windows")]
 fn open_verified(
     pid: u32,
-    start: u64,
     expected_ct: Option<u64>,
     path: &str,
     action: &str,
@@ -199,14 +197,14 @@ fn open_verified(
     use crate::platform::handle::SafeHandle;
     let h = SafeHandle::open(SUSPEND_ACCESS, pid)
         .ok_or_else(|| ActionResult::failure(format!("{action} blocked: cannot open process")))?;
-    let ct = passport(&h, start, expected_ct, path)
+    let ct = passport(&h, expected_ct, path)
         .map_err(|r| ActionResult::failure(format!("{action} blocked: {r}")))?;
     Ok((h, ct))
 }
 /// Suspends a process only after the identity passport and blocklist pass. Idempotent per identity.
 pub fn suspend_process_verified(
     pid: u32,
-    start: u64,
+    _start: u64,
     creation_time: Option<u64>,
     path: &str,
     name: &str,
@@ -216,7 +214,7 @@ pub fn suspend_process_verified(
     }
     #[cfg(target_os = "windows")]
     {
-        let (h, ct) = match open_verified(pid, start, creation_time, path, "Suspend") {
+        let (h, ct) = match open_verified(pid, creation_time, path, "Suspend") {
             Ok(v) => v,
             Err(e) => return e,
         };
@@ -238,21 +236,21 @@ pub fn suspend_process_verified(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (pid, start, creation_time, path, name);
+        let _ = (pid, creation_time, path, name);
         ActionResult::failure("Suspend unavailable on this platform")
     }
 }
 /// Resumes only a process previously suspended by PULSE, with identity re-check.
 pub fn resume_process_verified(
     pid: u32,
-    start: u64,
+    _start: u64,
     creation_time: Option<u64>,
     path: &str,
     name: &str,
 ) -> ActionResult {
     #[cfg(target_os = "windows")]
     {
-        let (h, ct) = match open_verified(pid, start, creation_time, path, "Resume") {
+        let (h, ct) = match open_verified(pid, creation_time, path, "Resume") {
             Ok(v) => v,
             Err(e) => return e,
         };
@@ -270,7 +268,7 @@ pub fn resume_process_verified(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (pid, start, creation_time, path, name);
+        let _ = (pid, creation_time, path, name);
         ActionResult::failure("Resume unavailable on this platform")
     }
 }

@@ -109,6 +109,17 @@ pub(crate) fn open_raw_checked(access: u32, pid: u32) -> Result<SafeHandle, Trim
     SafeHandle::from_raw(raw).ok_or(TrimSkipReason::AccessDenied)
 }
 
+/// Fail closed: an unreadable live path can never be bypassed by an empty
+/// snapshot path. A known expected path must also match the live one.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn path_identity_allows(expected: Option<&str>, live: Option<&str>) -> bool {
+    let Some(live) = live else { return false };
+    match expected.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(exp) => crate::platform::protected::full_paths_match(exp, live),
+        None => true,
+    }
+}
+
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 pub(crate) fn verify_live_query_handle(
@@ -121,7 +132,6 @@ pub(crate) fn verify_live_query_handle(
     if query_process_creation_time(query) != Some(exp_ct) {
         return Err(TrimSkipReason::NotFoundOrMismatch);
     }
-    let live_path = query_process_image_path(query);
     if is_handle_critical(query) {
         return Err(TrimSkipReason::Protected);
     }
@@ -129,20 +139,14 @@ pub(crate) fn verify_live_query_handle(
     if pid == 0 {
         return Err(TrimSkipReason::NotFoundOrMismatch);
     }
-    let live_name = live_path
-        .as_deref()
-        .map(normalize_process_name)
-        .unwrap_or_else(|| normalize_process_name(&target.name));
-    if verify_pid_safety_gate_ex(pid, &live_name, live_path.as_deref()).is_err() {
-        return Err(TrimSkipReason::Protected);
+    let live_path = query_process_image_path(query);
+    if !path_identity_allows(target.exe_path.as_deref(), live_path.as_deref()) {
+        return Err(TrimSkipReason::NotFoundOrMismatch);
     }
-    if let Some(exp) = target.exe_path.as_deref().filter(|p| !p.trim().is_empty()) {
-        let Some(live) = live_path.as_deref() else {
-            return Err(TrimSkipReason::NotFoundOrMismatch);
-        };
-        if !crate::platform::protected::full_paths_match(exp, live) {
-            return Err(TrimSkipReason::NotFoundOrMismatch);
-        }
+    let live = live_path.as_deref().ok_or(TrimSkipReason::NotFoundOrMismatch)?;
+    let live_name = normalize_process_name(live);
+    if verify_pid_safety_gate_ex(pid, &live_name, Some(live)).is_err() {
+        return Err(TrimSkipReason::Protected);
     }
     Ok(())
 }
@@ -235,6 +239,16 @@ mod tests {
         let me = target(std::process::id());
         assert_eq!(pre_handle_check(&me), Err(TrimSkipReason::Protected));
         assert_eq!(pre_handle_check(&target(999_999_999)), Ok(()));
+    }
+
+    #[test]
+    fn path_identity_fails_closed_when_live_path_is_missing() {
+        assert!(!path_identity_allows(None, None));
+        assert!(!path_identity_allows(Some(r"C:\App\a.exe"), None));
+        assert!(path_identity_allows(None, Some(r"C:\App\a.exe")));
+        assert!(path_identity_allows(Some("  "), Some(r"C:\App\a.exe")));
+        assert!(path_identity_allows(Some(r"C:\App\a.exe"), Some(r"C:\App\a.exe")));
+        assert!(!path_identity_allows(Some(r"C:\App\a.exe"), Some(r"C:\Other\a.exe")));
     }
 
     #[cfg(target_os = "windows")]

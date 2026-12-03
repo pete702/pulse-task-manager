@@ -94,7 +94,7 @@ fn blocked(pid: u32, reason: &str) -> ActionResult {
 /// Rejects protected, critical, self, and identity-mismatched targets before pinning.
 pub fn set_process_affinity_verified(
     pid: u32,
-    expected_start_time: u64,
+    _expected_start_time: u64,
     expected_creation_time: Option<u64>,
     expected_exe_path: &str,
     mask: usize,
@@ -106,8 +106,7 @@ pub fn set_process_affinity_verified(
     {
         return blocked(pid, "protected process");
     }
-    let exact = expected_creation_time.filter(|&t| t != 0);
-    if exact.is_none() && expected_start_time == 0 {
+    if expected_creation_time.filter(|&t| t != 0).is_none() {
         return blocked(pid, "Identity unavailable");
     }
     #[cfg(target_os = "windows")]
@@ -122,11 +121,7 @@ pub fn set_process_affinity_verified(
         let Some(filetime) = query_process_creation_time(&handle) else {
             return blocked(pid, "no creation time");
         };
-        if !super::suspend_identity::filetime_identity_matches(
-            expected_creation_time,
-            filetime,
-            expected_start_time,
-        ) {
+        if !super::suspend_identity::filetime_identity_matches(expected_creation_time, filetime) {
             return blocked(pid, "start mismatch");
         }
         let Some(live_path) = query_process_image_path(&handle) else {
