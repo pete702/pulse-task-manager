@@ -179,6 +179,8 @@ pub fn run_headless_self_test() -> Result<(), String> {
         "empty executable path must be rejected before spawning Explorer"
     );
     let _ = TrimSkipReason::Protected;
+    crate::modules::fleet::run_selftest()?;
+    println!("[SelfTest] Fleet model: grouping, coverage and outlier rules OK");
     println!("[SelfTest] Memory Actions Engine & Safety Gate: API surface OK");
     println!("[SelfTest] SELF-TEST PASSED (HEADLESS CI)");
     Ok(())

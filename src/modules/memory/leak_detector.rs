@@ -120,6 +120,17 @@ pub fn leak_pairs() -> Vec<(u32, u64)> {
     map.iter().filter(|(_, s)| rate_for(s).is_some()).map(|(k, _)| *k).collect()
 }
 
+/// One-lock snapshot of every active leak as `(pid, identity, MB/min)`.
+/// Fleet build joins this once per scan instead of locking per member.
+pub fn leak_rates() -> Vec<(u32, u64, u32)> {
+    let map = history().lock().unwrap_or_else(|e| e.into_inner());
+    map.iter()
+        .filter_map(|((pid, identity), samples)| {
+            rate_for(samples).map(|rate| (*pid, *identity, rate))
+        })
+        .collect()
+}
+
 /// Strongest current leak as `(pid, MB/min)`, for the memory cockpit header.
 pub fn get_top_leak() -> Option<(u32, u32)> {
     let map = history().lock().unwrap_or_else(|e| e.into_inner());

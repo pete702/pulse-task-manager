@@ -1,0 +1,17 @@
+//! Fleets: applications as first-class units, with one outlier and coverage.
+pub mod build;
+pub mod model;
+mod outlier;
+mod selftest;
+
+pub use selftest::run_selftest;
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod build_tests;
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod model_tests;
+#[cfg(test)]
+#[path = "outlier_tests.rs"]
+mod outlier_tests;
