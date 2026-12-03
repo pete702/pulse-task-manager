@@ -1,5 +1,9 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.30]
+- **gpu counters**: adapter Dedicated/Shared now carry validity, so an unreadable counter renders `--` instead of `0%` and never enters session history.
+- **gpu consumers**: a sum that misses one adapter component is marked `*`; spill risk is decided per LUID, so an iGPU record no longer taints a dGPU row for the same PID.
+- **gpu engine**: LUID-less engine rows resolve through the PID's unique adapter, and chart history is tagged by scope so global-max and active-adapter samples never mix.
 ## [0.6.29]
 - **data truth**: memory spikes never blame a resident process or write `commit 0.00` when counters are unreadable; the first chart sample is kept; leak/delta state follows the exact FILETIME or the image change.
 - **storage**: a real zero disk counter is no longer replaced by exe-drive process I/O, so per-disk and total rates stop double-counting.
@@ -27,8 +31,6 @@ All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG
 - **charts**: Storage and Network now use the same chart frame, 1m/5m/15m header, legend, axes and hover scanner as the rest; traffic/latency/split and disk scope stay intact, and all five plots share the 1.5px stroke, 4% fill and honest-gap rules.
 ## [0.6.23]
 - **charts**: Processor and Memory now use the shared chart layer: matching frame, 1m/5m/15m header, 1.5px curves, clickable legend, one scanner and honest `NaN` gaps; the old duplicated HUD code is gone.
-## [0.6.22]
-- **charts**: one shared visual layer for the real-time plots, starting with System & GPU: matching substrate, 1px frame, 1.5px curves with 4% fill, unified 1m/5m/15m header, clickable legend and one hover scanner; GPU keeps its hybrid VRAM adapter, 15m history and STALE badge.
 ## [0.6.19]
 - **platform/ui**: `ERROR_NO_MORE_ITEMS` no longer marks Autostart partial, second launch restores a minimized window, Mini-HUD keeps the maximized state, `X` closes when the tray icon is missing, no ghost tray icon after Exit, and a repeat EcoQoS enable keeps the saved class.
 - **memory**: spike events survive when nothing grows, and history cutoff anchors no longer bridge pauses.

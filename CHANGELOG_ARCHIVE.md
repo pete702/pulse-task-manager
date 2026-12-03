@@ -2,6 +2,8 @@
 
 Archived entries from 0.1.x-0.5.x, plus 0.6.20-0.6.21. Recent entries live in CHANGELOG.md.
 
+## [0.6.22]
+- **charts**: one shared visual layer for the real-time plots, starting with System & GPU: matching substrate, 1px frame, 1.5px curves with 4% fill, unified 1m/5m/15m header, clickable legend and one hover scanner; GPU keeps its hybrid VRAM adapter, 15m history and STALE badge.
 ## [0.6.21]
 - **ui**: exact Obsidian Cyan design tokens, an 11-role type scale, vector icons, shared 1px-state buttons, a softer 4% sparkline fill, and one shared 1 Hz spark cache for the sidebar and KPI strips.
 ## [0.6.20]
