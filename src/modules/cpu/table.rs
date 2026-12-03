@@ -141,7 +141,7 @@ fn right_controls(
     raw_rows: &[RawProcessCpuRow],
     state: &mut CpuTableState,
 ) {
-    let purge_ok = !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
+    let purge_ok = !state.paused && !state.actions_busy() && !raw_rows.is_empty();
     if action_button(ui, purge_ok, "Purge RAM", colors::ACCENT_CYAN).clicked() {
         do_purge(raw_rows, state);
     }
@@ -203,7 +203,7 @@ fn render_toolbar(
                 egui::Layout::right_to_left(egui::Align::Center),
                 |ui| {
                     let purge_ok =
-                        !state.paused && state.action_rx.is_none() && !raw_rows.is_empty();
+                        !state.paused && !state.actions_busy() && !raw_rows.is_empty();
                     if action_button(ui, purge_ok, "Purge RAM", colors::ACCENT_CYAN)
                         .clicked()
                     {

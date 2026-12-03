@@ -114,14 +114,12 @@ fn pid_reuse_clears_selection() {
     assert!(state.selected_pid.is_none() && state.selected_start_time.is_none());
 }
 #[test]
-fn disconnected_action_channel_recovers() {
-    let mut state = CpuTableState::default();
-    let (tx, rx) = std::sync::mpsc::channel();
-    drop(tx);
-    state.action_rx = Some(rx);
-    state.poll_menu_action();
-    assert!(state.action_rx.is_none());
-    assert!(state.last_action_msg.as_ref().unwrap().0.contains("disconnected"));
+fn rejected_action_is_visible_and_does_not_queue() {
+    let mut state = CpuTableState { force_reject_actions: true, ..Default::default() };
+    let accepted = state.spawn_menu_action(|| ("ok".to_owned(), None, Vec::new()));
+    assert!(!accepted);
+    assert!(state.last_action_msg.as_ref().unwrap().0.contains("queue full"));
+    assert!(!state.actions_busy());
 }
 #[test]
 fn context_menu_kill_arms_confirmation_without_spawning() {
@@ -132,7 +130,7 @@ fn context_menu_kill_arms_confirmation_without_spawning() {
     item.start_time = 7;
     arm_context_menu_kill(&mut state, &item, true, &[]);
     assert_eq!(state.selected_pid, Some(42));
-    assert!(state.confirm_kill.is_some() && state.action_rx.is_none());
+    assert!(state.confirm_kill.is_some() && !state.actions_busy());
 }
 #[test]
 fn resolve_group_targets_collects_all_clones() {
@@ -216,12 +214,13 @@ fn dead_entries_pruned_from_ram_baseline() {
 #[test]
 fn a_busy_worker_keeps_the_armed_kill() {
     use crate::modules::cpu::table_menu_actions::spawn_kill;
-    let mut state = CpuTableState::default();
-    let (_tx, rx) = std::sync::mpsc::channel();
-    state.action_rx = Some(rx);
-    state.selected_pid = Some(42);
-    state.selected_start_time = Some(7);
-    state.confirm_kill = Some((42, Vec::new(), std::time::Instant::now()));
+    let mut state = CpuTableState {
+        force_reject_actions: true,
+        selected_pid: Some(42),
+        selected_start_time: Some(7),
+        confirm_kill: Some((42, Vec::new(), std::time::Instant::now())),
+        ..Default::default()
+    };
     spawn_kill(&mut state, Vec::new(), "app".to_owned());
     assert!(state.confirm_kill.is_some(), "a busy worker must not consume the confirmation");
     assert_eq!(state.selected_pid, Some(42), "the row stays selected for the retry");
@@ -233,7 +232,7 @@ fn eco_rollback_restores_prev_and_invalidates() {
     state.eco_overrides.insert((1, 0), EcoOverride { eco: true, generation: 0 });
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(("blocked".to_owned(), None, vec![((1, 0), None), ((2, 0), Some(false))])).unwrap();
-    state.action_rx = Some(rx);
+    state.test_action_rx = Some(rx);
     state.poll_menu_action();
     assert!(
         !state.eco_overrides.contains_key(&(1, 0))

@@ -1,53 +1,11 @@
-//! RAM delta computation for CpuTableState.
+//! RAM delta computation and the owned action-runner bridge for CpuTableState.
 use std::collections::{HashMap, HashSet};
-use std::sync::{mpsc, Mutex, OnceLock};
-use std::thread;
 use std::time::Instant;
 
+use crate::core::action::ActionService;
 use crate::modules::cpu::model::RawProcessCpuRow;
 
 use super::CpuTableState;
-
-type MenuJob = Box<dyn FnOnce() -> super::ActionMsg + Send>;
-type QueuedMenuJob = (MenuJob, mpsc::Sender<super::ActionMsg>);
-static ACTION_WORKER: OnceLock<Mutex<Option<mpsc::Sender<QueuedMenuJob>>>> = OnceLock::new();
-
-const PANIC_FALLBACK: &str = "Action failed (internal error)";
-
-fn failed_msg() -> super::ActionMsg {
-    (PANIC_FALLBACK.to_owned(), None, Vec::new())
-}
-
-fn worker_slot() -> &'static Mutex<Option<mpsc::Sender<QueuedMenuJob>>> {
-    ACTION_WORKER.get_or_init(|| Mutex::new(None))
-}
-
-/// Drops a dead sender so the next action respawns the worker instead of bricking.
-fn reset_action_worker() {
-    *worker_slot().lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-fn spawn_menu_worker() -> Option<mpsc::Sender<QueuedMenuJob>> {
-    let (tx, rx) = mpsc::channel::<QueuedMenuJob>();
-    let spawned = thread::Builder::new().name("pulse-menu-action".into()).spawn(move || {
-        while let Ok((job, done_tx)) = rx.recv() {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-            let _ = done_tx.send(result.unwrap_or_else(|_| failed_msg()));
-        }
-    });
-    // A failed spawn stores nothing, so the next action can try again.
-    spawned.ok().map(|_| tx)
-}
-
-fn action_worker() -> Option<mpsc::Sender<QueuedMenuJob>> {
-    let mut slot = worker_slot().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(tx) = slot.as_ref() {
-        return Some(tx.clone());
-    }
-    let tx = spawn_menu_worker()?;
-    *slot = Some(tx.clone());
-    Some(tx)
-}
 
 impl CpuTableState {
     pub(crate) fn compute_ram_deltas(
@@ -101,78 +59,64 @@ impl CpuTableState {
         self.baseline_scan_gen = scan_generation;
         deltas
     }
-    /// Queues a menu action. Returns false when the job was NOT accepted (busy or no worker),
-    /// so callers only apply optimistic UI state after real submission.
+
+    /// Queues a menu action through the owned runner. Returns false only when the
+    /// job was not accepted (full queue or dead worker), so callers apply optimistic
+    /// UI state only after a real submission.
     pub fn spawn_menu_action(
         &mut self,
         job: impl FnOnce() -> super::ActionMsg + Send + 'static,
     ) -> bool {
-        if self.action_rx.is_some() {
-            return false;
-        }
         self.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
-        let Some(worker) = action_worker() else {
-            self.last_action_msg =
-                Some(("Action failed (worker unavailable)".to_owned(), Instant::now()));
-            return false;
-        };
-        let (done_tx, done_rx) = mpsc::channel();
-        self.action_rx = Some(done_rx);
-        let wrapped: MenuJob = Box::new(job);
-        if worker.send((wrapped, done_tx)).is_err() {
-            reset_action_worker();
-            self.action_rx = None;
-            self.last_action_msg =
-                Some(("Action failed (worker disconnected)".to_owned(), Instant::now()));
+        #[cfg(test)]
+        if self.force_reject_actions {
+            self.last_action_msg = Some(("Action rejected: queue full".to_owned(), Instant::now()));
             return false;
         }
+        let svc = self.actions.get_or_insert_with(ActionService::new);
+        if !svc.submit(job) {
+            self.last_action_msg = Some(("Action rejected: queue full".to_owned(), Instant::now()));
+            return false;
+        }
+        self.pending_actions = self.pending_actions.saturating_add(1);
         true
     }
+
     pub fn poll_menu_action(&mut self) {
-        if let Some(rx) = self.action_rx.take() {
-            match rx.try_recv() {
-                Ok((msg, eco, rollbacks)) => {
-                    if let Some((pid, st, on)) = eco {
-                        self.record_eco_override(pid, st, on);
-                        crate::platform::qos::pending_insert((pid, st), Some(on));
-                        crate::core::request_process_scan();
-                    }
-                    if !rollbacks.is_empty() {
-                        self.apply_eco_rollbacks(&rollbacks);
-                    }
-                    self.last_action_msg = Some((msg, Instant::now()));
-                    self.dirty = true;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    self.action_rx = Some(rx);
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.action_rx = None;
-                    self.last_action_msg =
-                        Some(("Action failed (worker disconnected)".to_owned(), Instant::now()));
-                }
+        let collected = match self.actions.as_ref() {
+            Some(svc) => svc.poll(),
+            None => Vec::new(),
+        };
+        #[cfg(test)]
+        let messages = {
+            let mut messages = collected;
+            if let Some(rx) = self.test_action_rx.take() {
+                messages.extend(rx.try_iter());
             }
+            messages
+        };
+        #[cfg(not(test))]
+        let messages = collected;
+        if messages.is_empty() {
+            return;
+        }
+        for (msg, eco, rollbacks) in messages {
+            self.pending_actions = self.pending_actions.saturating_sub(1);
+            if let Some((pid, st, on)) = eco {
+                self.record_eco_override(pid, st, on);
+                crate::platform::qos::pending_insert((pid, st), Some(on));
+                crate::core::request_process_scan();
+            }
+            if !rollbacks.is_empty() {
+                self.apply_eco_rollbacks(&rollbacks);
+            }
+            self.last_action_msg = Some((msg, Instant::now()));
+            self.dirty = true;
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    #[test]
-    fn spawned_worker_runs_jobs_and_survives_a_panic() {
-        let tx = spawn_menu_worker().expect("menu worker must spawn");
-        let (done_tx, done_rx) = mpsc::channel();
-        tx.send((Box::new(|| ("ok".to_owned(), None, Vec::new())), done_tx)).unwrap();
-        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap().0, "ok");
-        let (done_tx, done_rx) = mpsc::channel();
-        tx.send((Box::new(|| -> super::super::ActionMsg { panic!("boom") }), done_tx)).unwrap();
-        assert_eq!(
-            done_rx.recv_timeout(Duration::from_secs(2)).unwrap().0,
-            PANIC_FALLBACK,
-            "a panicking job must not kill the worker"
-        );
+    /// True while at least one submitted action is still waiting for its result.
+    pub(crate) fn actions_busy(&self) -> bool {
+        self.pending_actions > 0
     }
 }

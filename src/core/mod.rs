@@ -1,5 +1,6 @@
 //! PULSE telemetry core: background worker, system snapshots, communication channels.
 
+pub mod action;
 pub mod blackbox;
 mod blackbox_export;
 pub mod downsampling;

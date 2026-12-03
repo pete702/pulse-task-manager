@@ -1,9 +1,10 @@
+pub(crate) use crate::core::action::ActionMsg;
+use crate::core::action::ActionService;
 use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
 use crate::modules::cpu::table_sort::{filter_group_and_sort, sort_slice};
 use crate::modules::cpu::table_tree::CpuViewMode;
 use std::collections::{HashMap, VecDeque};
 use std::{sync::Arc, time::Instant};
-pub(crate) type ActionMsg = (String, Option<(u32, u64, bool)>, Vec<((u32, u64), Option<bool>)>);
 /// Optimistic EcoQoS state bound to the scan generation it was recorded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EcoOverride {
@@ -41,7 +42,14 @@ pub struct CpuTableState {
     pub selected_exe_path: Option<String>,
     pub paused: bool,
     pub last_action_msg: Option<(String, Instant)>,
-    pub action_rx: Option<std::sync::mpsc::Receiver<ActionMsg>>,
+    /// Owned runner; created lazily on the first action.
+    actions: Option<ActionService>,
+    /// Number of submitted jobs whose result has not been polled yet.
+    pending_actions: usize,
+    #[cfg(test)]
+    pub(crate) test_action_rx: Option<std::sync::mpsc::Receiver<ActionMsg>>,
+    #[cfg(test)]
+    pub(crate) force_reject_actions: bool,
     pub eco_overrides: HashMap<(u32, u64), EcoOverride>,
     pub(crate) eco_override_order: VecDeque<(u32, u64)>,
     pub confirm_kill: Option<(u32, Vec<crate::modules::cpu::table_menu::GroupTarget>, Instant)>,
@@ -70,7 +78,12 @@ impl Default for CpuTableState {
             selected_exe_path: None,
             paused: false,
             last_action_msg: None,
-            action_rx: None,
+            actions: None,
+            pending_actions: 0,
+            #[cfg(test)]
+            test_action_rx: None,
+            #[cfg(test)]
+            force_reject_actions: false,
             eco_overrides: HashMap::new(),
             eco_override_order: VecDeque::new(),
             confirm_kill: None,

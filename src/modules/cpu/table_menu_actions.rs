@@ -180,7 +180,7 @@ pub(crate) fn render_bottom_action_bar(
     raw: &[RawProcessCpuRow],
     state: &mut CpuTableState,
 ) {
-    if state.action_rx.is_none()
+    if !state.actions_busy()
         && state.last_action_msg.as_ref().is_some_and(|(_, at)| at.elapsed().as_secs() >= 8)
     {
         state.last_action_msg = None;
