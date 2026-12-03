@@ -64,6 +64,50 @@ fn three_ticks_nonzero_baseline_session_and_rate() {
     assert_eq!(s3, 3_000_000);
 }
 #[test]
+fn vpn_tunnel_interfaces_are_recognized() {
+    assert!(is_vpn("TAP-Windows Adapter V9"));
+    assert!(is_vpn("OpenVPN Wintun"));
+    assert!(is_vpn("WireGuard Tunnel"));
+    assert!(is_vpn("Tailscale"));
+    assert!(is_vpn("ZeroTier One [abc]"));
+    assert!(is_vpn("PPP adapter"));
+    assert!(!is_vpn("Ethernet"));
+    assert!(!is_vpn("Wi-Fi"));
+    assert!(!is_vpn("Intel(R) Ethernet Connection I219-V"));
+}
+
+#[test]
+fn vpn_adapter_traffic_is_excluded_from_aggregate_totals() {
+    let eth = NetworkAdapterInfo {
+        name: Arc::from("Ethernet"),
+        is_vpn: false,
+        rx_mbps: 10.0,
+        tx_mbps: 5.0,
+        total_rx_bytes: 100,
+        total_tx_bytes: 50,
+    };
+    let vpn = NetworkAdapterInfo {
+        name: Arc::from("WireGuard Tunnel"),
+        is_vpn: true,
+        rx_mbps: 10.0,
+        tx_mbps: 5.0,
+        total_rx_bytes: 100,
+        total_tx_bytes: 50,
+    };
+    let adapters = [eth, vpn];
+    assert_eq!(
+        physical_rate_totals(&adapters),
+        (10.0, 5.0),
+        "the tunnel must not double the physical wire"
+    );
+    assert_eq!(
+        physical_session_totals(&adapters, (1, 2)),
+        (101, 52),
+        "retired bytes are kept, VPN session bytes are not"
+    );
+}
+
+#[test]
 fn mid_session_hot_plug_single_baseline() {
     // Existing adapter accumulates session via its own baseline.
     let (rx_mbps, rx_session) = rate_and_session(1_000, 0, 2_000, 1.0);

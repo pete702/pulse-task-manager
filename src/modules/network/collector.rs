@@ -42,6 +42,45 @@ fn is_virtual(name: &str) -> bool {
         || lower.contains("default switch")
 }
 
+/// True for VPN/TAP/tunnel interfaces. They are real adapters and stay visible,
+/// but their traffic duplicates the physical NIC and must not enter the totals.
+fn is_vpn(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("vpn")
+        || lower.contains("tap-")
+        || lower.starts_with("tap ")
+        || lower.starts_with("tun")
+        || lower.contains("tunnel")
+        || lower.contains("openvpn")
+        || lower.contains("wireguard")
+        || lower.contains("tailscale")
+        || lower.contains("zerotier")
+        || lower.contains("softether")
+        || lower.contains("wintun")
+        || lower.contains("l2tp")
+        || lower.contains("sstp")
+        || lower.contains("pptp")
+        || lower.starts_with("ppp")
+}
+
+/// Sums live counters of physical adapters only (VPN traffic is excluded).
+fn physical_rate_totals(adapters: &[NetworkAdapterInfo]) -> (f32, f32) {
+    adapters
+        .iter()
+        .filter(|a| !a.is_vpn)
+        .fold((0.0f32, 0.0f32), |(rx, tx), a| (rx + a.rx_mbps, tx + a.tx_mbps))
+}
+
+/// Session bytes of physical adapters plus bytes retired from unplugged ones.
+fn physical_session_totals(adapters: &[NetworkAdapterInfo], retired: (u64, u64)) -> (u64, u64) {
+    let (mut rx, mut tx) = retired;
+    for a in adapters.iter().filter(|a| !a.is_vpn) {
+        rx = rx.saturating_add(a.total_rx_bytes);
+        tx = tx.saturating_add(a.total_tx_bytes);
+    }
+    (rx, tx)
+}
+
 /// Probe-derived fields are only meaningful while the probe is enabled.
 fn mask_probe(
     enabled: bool,
@@ -83,7 +122,7 @@ fn retired_session_bytes(
     let mut rx = 0u64;
     let mut tx = 0u64;
     for (name, base) in baseline {
-        if live.contains_key(name) {
+        if live.contains_key(name) || is_vpn(name) {
             continue;
         }
         if let Some((rx_prev, tx_prev)) = prev.get(name) {
@@ -147,8 +186,7 @@ impl NetworkCollector {
             let (adapters, rx_total, tx_total) =
                 self.read_adapters(if first { 0.0 } else { elapsed });
             self.last_refresh = Some(now);
-            let rx_mbps: f32 = adapters.iter().map(|a| a.rx_mbps).sum();
-            let tx_mbps: f32 = adapters.iter().map(|a| a.tx_mbps).sum();
+            let (rx_mbps, tx_mbps) = physical_rate_totals(&adapters);
             let arc: Arc<[NetworkAdapterInfo]> = Arc::from(adapters);
             self.last_rates = Some((Arc::clone(&arc), rx_mbps, tx_mbps, rx_total, tx_total));
             (arc, rx_mbps, tx_mbps, rx_total, tx_total)
@@ -182,6 +220,7 @@ impl NetworkCollector {
             if is_virtual(name.as_str()) {
                 continue;
             }
+            let vpn = is_vpn(name.as_str());
             let rx_now = data.total_received();
             let tx_now = data.total_transmitted();
             let previous = self.prev.get(name.as_str()).copied().unwrap_or((rx_now, tx_now));
@@ -205,6 +244,7 @@ impl NetworkCollector {
             let (tx_mbps, tx_session) = rate_and_session(prev.1, base.1, tx_now, elapsed);
             adapters.push(NetworkAdapterInfo {
                 name: Arc::from(name.as_str()),
+                is_vpn: vpn,
                 rx_mbps: if elapsed > 0.0 { rx_mbps } else { 0.0 },
                 tx_mbps: if elapsed > 0.0 { tx_mbps } else { 0.0 },
                 total_rx_bytes: rx_session,
@@ -217,14 +257,8 @@ impl NetworkCollector {
             retired_session_bytes(&self.prev, &self.adapter_baseline, &self.scratch);
         self.retired_rx_bytes = self.retired_rx_bytes.saturating_add(retired_rx);
         self.retired_tx_bytes = self.retired_tx_bytes.saturating_add(retired_tx);
-        let rx_total = adapters
-            .iter()
-            .map(|a| a.total_rx_bytes)
-            .fold(self.retired_rx_bytes, u64::saturating_add);
-        let tx_total = adapters
-            .iter()
-            .map(|a| a.total_tx_bytes)
-            .fold(self.retired_tx_bytes, u64::saturating_add);
+        let (rx_total, tx_total) =
+            physical_session_totals(&adapters, (self.retired_rx_bytes, self.retired_tx_bytes));
         self.adapter_baseline.retain(|k, _| self.scratch.contains_key(k));
         std::mem::swap(&mut self.prev, &mut self.scratch);
         (adapters, rx_total, tx_total)

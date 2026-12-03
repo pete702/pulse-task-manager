@@ -112,6 +112,12 @@ fn render_adapter_card(
                     .size(12.0)
                     .color(colors::TEXT_PRIMARY),
             );
+            if adapter.is_vpn {
+                ui.label(
+                    egui::RichText::new("VPN").monospace().size(10.0).color(colors::ACCENT_AMBER),
+                )
+                .on_hover_text("Tunnel: shown separately, excluded from aggregate totals");
+            }
             if is_selected {
                 ui.label(
                     egui::RichText::new("SELECTED")

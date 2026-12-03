@@ -32,6 +32,8 @@ impl ConnectionGrade {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetworkAdapterInfo {
     pub name: Arc<str>,
+    /// VPN/TAP tunnel: shown as its own card, excluded from aggregate throughput.
+    pub is_vpn: bool,
     pub rx_mbps: f32,
     pub tx_mbps: f32,
     pub total_rx_bytes: u64,

@@ -16,7 +16,35 @@ pub(crate) fn per_disk_rates(
     prev_per_disk: &mut HashMap<u32, (i64, i64, Instant)>,
     last_per_disk_rates: &mut HashMap<u32, (f32, f32)>,
 ) -> (f32, f32, HashMap<u32, (f32, f32)>) {
-    let now = Instant::now();
+    per_disk_rates_with(
+        all,
+        raw_processes,
+        volumes,
+        agg_read,
+        agg_write,
+        prev_per_disk,
+        last_per_disk_rates,
+        physical_disk::perf_counters_for_mount,
+        Instant::now(),
+    )
+}
+
+/// Testable core with an injectable counter source and clock.
+#[allow(clippy::too_many_arguments)]
+fn per_disk_rates_with<F>(
+    all: &[(String, Option<u32>)],
+    raw_processes: &[RawProcessCpuRow],
+    volumes: &[DiskVolumeInfo],
+    agg_read: f32,
+    agg_write: f32,
+    prev_per_disk: &mut HashMap<u32, (i64, i64, Instant)>,
+    last_per_disk_rates: &mut HashMap<u32, (f32, f32)>,
+    counter_for: F,
+    now: Instant,
+) -> (f32, f32, HashMap<u32, (f32, f32)>)
+where
+    F: Fn(&str) -> Option<(i64, i64)>,
+{
     let mut per_disk: HashMap<u32, (f32, f32)> = HashMap::new();
     let mut sums: HashMap<u32, (i64, i64)> = HashMap::new();
     let mut visited: Vec<u32> = Vec::new();
@@ -29,8 +57,9 @@ pub(crate) fn per_disk_rates(
         if visited.contains(&disk) {
             continue;
         }
+        // A failed mount must not block a sibling volume on the same disk.
+        let Some((r, w)) = counter_for(mount) else { continue };
         visited.push(disk);
-        let Some((r, w)) = physical_disk::perf_counters_for_mount(mount) else { continue };
         let e = sums.entry(disk).or_insert((0, 0));
         e.0 += r;
         e.1 += w;
@@ -71,19 +100,16 @@ pub(crate) fn per_disk_rates(
             }
         }
     }
-    let fallback = aggregate_io_by_disk(raw_processes, volumes);
-    for (disk, fr_fw) in fallback {
-        let r = clamp_rate(fr_fw.0 as f32);
-        let w = clamp_rate(fr_fw.1 as f32);
-        if r + w <= 0.0 {
-            continue;
-        }
-        let need = match per_disk.get(&disk) {
-            None => true,
-            Some((hr, hw)) => *hr == 0.0 && *hw == 0.0,
-        };
-        if need {
-            per_disk.insert(disk, (r, w));
+    // Real per-disk counters are authoritative, even when they read zero. Process
+    // I/O is attributed by the executable's drive, so mixing it with counters
+    // counts the same bytes twice; only fall back when no disk exposed a counter.
+    if visited.is_empty() {
+        for (disk, fr_fw) in aggregate_io_by_disk(raw_processes, volumes) {
+            let r = clamp_rate(fr_fw.0 as f32);
+            let w = clamp_rate(fr_fw.1 as f32);
+            if r + w > 0.0 {
+                per_disk.insert(disk, (r, w));
+            }
         }
     }
     let by_letter = aggregate_io_by_letter(raw_processes);
@@ -113,5 +139,106 @@ pub(crate) fn per_disk_rates(
         (clamp_rate(sr), clamp_rate(sw), per_disk)
     } else {
         (agg_read, agg_write, per_disk)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::storage::model::DiskMediaKind;
+    use std::sync::Arc;
+
+    fn vol(mount: &str, disk: Option<u32>) -> DiskVolumeInfo {
+        let mut v = DiskVolumeInfo::new(
+            Arc::from(mount),
+            Arc::from(mount),
+            Arc::from("NTFS"),
+            DiskMediaKind::Ssd,
+            1 << 40,
+            1 << 39,
+        );
+        v.physical_disk = disk;
+        v
+    }
+
+    fn row(pid: u32, letter: u8, read: f32) -> RawProcessCpuRow {
+        RawProcessCpuRow {
+            pid,
+            drive_letter: Some(letter),
+            disk_read_mb_s: read,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn real_zero_counter_is_not_replaced_by_exe_attribution() {
+        let all = [("C:\\".to_string(), Some(1u32)), ("D:\\".to_string(), Some(2u32))];
+        let volumes = [vol("C:\\", Some(1)), vol("D:\\", Some(2))];
+        let mut prev = HashMap::new();
+        let mut last = HashMap::new();
+        let now = Instant::now();
+        let seed = |_m: &str| Some((0i64, 0i64));
+        let _ = per_disk_rates_with(
+            &all,
+            &[row(9, b'D', 50.0)],
+            &volumes,
+            50.0,
+            0.0,
+            &mut prev,
+            &mut last,
+            seed,
+            now,
+        );
+        let after = |m: &str| {
+            if m == "C:\\" {
+                Some((10 << 20, 0i64))
+            } else {
+                Some((0i64, 0i64))
+            }
+        };
+        let (r, _w, per) = per_disk_rates_with(
+            &all,
+            &[row(9, b'D', 50.0)],
+            &volumes,
+            50.0,
+            0.0,
+            &mut prev,
+            &mut last,
+            after,
+            now + std::time::Duration::from_secs(1),
+        );
+        assert_eq!(per.get(&1).copied(), Some((10.0, 0.0)));
+        assert_eq!(
+            per.get(&2).copied(),
+            Some((0.0, 0.0)),
+            "a real idle counter stays zero instead of inheriting exe I/O"
+        );
+        assert_eq!(r, 10.0, "the total must not include an exe-based duplicate");
+    }
+
+    #[test]
+    fn process_attribution_is_used_only_without_any_counter() {
+        let all = [("C:\\".to_string(), Some(1u32)), ("D:\\".to_string(), Some(2u32))];
+        let volumes = [vol("C:\\", Some(1)), vol("D:\\", Some(2))];
+        let mut prev = HashMap::new();
+        let mut last = HashMap::new();
+        let no_counters = |_m: &str| None;
+        let (r, _w, per) = per_disk_rates_with(
+            &all,
+            &[row(9, b'D', 50.0)],
+            &volumes,
+            50.0,
+            0.0,
+            &mut prev,
+            &mut last,
+            no_counters,
+            Instant::now(),
+        );
+        assert_eq!(
+            per.get(&2).copied(),
+            Some((50.0, 0.0)),
+            "without counters the process attribution is the only signal"
+        );
+        assert_eq!(r, 50.0, "the global total still comes from processes");
     }
 }
