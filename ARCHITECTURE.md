@@ -18,7 +18,7 @@ Current release: **0.6.27**.
 - **Source File Limit** (`MAX_RS_LINES = 450`): every `.rs` file under `src/` and `tests/` is checked by `tests/docs_guard.rs`.
 - **Strict ASCII Sources**: `tests/docs_guard.rs` asserts true `is_ascii()` on every `.rs` file and byte-level ASCII on `README.md`, `ARCHITECTURE.md`, `CHANGELOG.md`.
 - **Submodule Test Architecture**: unit tests in sibling `*_tests.rs` with `#[cfg(test)] #[path = ...] mod tests;`.
-- **Language & Documentation Guards**: zero Cyrillic, zero NUL bytes, docs at most 120 lines / 8192 bytes.
+- **Language & Documentation Guards**: zero Cyrillic, zero NUL bytes; README/ARCHITECTURE at most 120 lines / 8192 bytes, CHANGELOG at most 300 lines / 24 KB.
 - **Persisted State** (`persist.rs`): atomic write to a temp file, `sync_all`, then rename; blackbox receipts use the same paired-atomic pattern.
 
 ## 3. Module Boundaries (`src/`)

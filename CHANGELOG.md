@@ -1,14 +1,26 @@
 # Changelog
-All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.31]
+- **identity/safety**: exact FILETIME only; an unknown creation time fails closed for Freeze/Thaw, and affinity no longer accepts a +/-2s start-time guess.
+- **identity/safety**: Trim and Terminate require a readable live image path even when the snapshot path is empty; a failed path query performs zero mutations.
+- **fleets**: new headless model groups processes by normalized executable path and user (different paths or users never merge), joins memory, GPU, leak and suspend state, and reports coverage per metric.
+- **fleets**: one outlier per fleet in priority order leak -> growth -> RAM -> CPU -> disk; top two candidates are kept for `!2`, and a balanced fleet gets no invented culprit.
+- **internals**: one-lock `leak_rates()` batched leak snapshot, PID 0/4 filtered, 200 synthetic rows build in 0.31 ms, and the model runs in `--self-test`.
 ## [0.6.30]
-- **gpu counters**: adapter Dedicated/Shared now carry validity, so an unreadable counter renders `--` instead of `0%` and never enters session history.
-- **gpu consumers**: a sum that misses one adapter component is marked `*`; spill risk is decided per LUID, so an iGPU record no longer taints a dGPU row for the same PID.
-- **gpu engine**: LUID-less engine rows resolve through the PID's unique adapter, and chart history is tagged by scope so global-max and active-adapter samples never mix.
+- **gpu counters**: adapter Dedicated/Shared carry explicit validity; an unreadable counter renders `--` instead of `0%` and never enters session history.
+- **gpu consumers**: a sum missing one adapter component is marked `*`; spill risk is decided per LUID, so an iGPU record no longer taints a dGPU row for the same PID.
+- **gpu engine**: LUID-less engine rows resolve through the PID's unique adapter; chart history is tagged by scope, so global-max and active-adapter samples never mix.
+- **internals**: one generic LUID parser, per-field adapter usage, and tests for validity, partial sums, per-LUID spill and scope separation.
 ## [0.6.29]
-- **data truth**: memory spikes never blame a resident process or write `commit 0.00` when counters are unreadable; the first chart sample is kept; leak/delta state follows the exact FILETIME or the image change.
-- **storage**: a real zero disk counter is no longer replaced by exe-drive process I/O, so per-disk and total rates stop double-counting.
-- **network**: VPN/TAP tunnels stay visible as their own cards but never enter aggregate throughput, and packet loss is graded even while traffic flows.
-- **gpu/charts**: deterministic row ties, one active adapter for card/chart/header, frozen PDH renders `--`, a shared active-time base on every plot, and Gbps labels above one gigabit.
+- **persist**: tabs and column widths are keyed by stable slugs; legacy numeric and CSV config still reads.
+- **ui**: removed the dead i18n layer and `--lang`; the OS locale badge moved to platform with a safe buffer.
+- **theme/tree**: shared 70/85 load thresholds and dashed-line color, allocation-free CPU/GPU name sorting, and a cycle-safe tree fallback that keeps descendants attached.
+- **memory**: spike attribution distinguishes growth, flat, resident and unknown; a context process is never called a culprit, and an 85%+ spike survives an empty process list.
+- **memory**: unreadable Commit renders `--` (empty CSV / `null` JSON) instead of `commit 0.00`, and the first chart sample is kept.
+- **memory**: leak and delta state follow the exact FILETIME or an image change; EcoQoS pending is applied to the probe cache instead of rolling back.
+- **storage**: a real zero counter is never replaced by exe-drive process I/O, so per-disk and total rates stop double-counting; a failed mount does not hide a sibling volume.
+- **network**: VPN/TAP tunnels stay visible as separate cards but are excluded from aggregate throughput; packet loss is graded even while traffic flows.
+- **gpu/charts**: deterministic row ties, one active adapter for card/chart/header, frozen PDH renders `--`, one active-time base for all plots, and Gbps labels above one gigabit.
 ## [0.6.28]
 - **audit**: one units source (binary KB/MB/GB, decimal Mbps/Gbps), Pause in sync with its button, and a relaunch restores the real maximized state without overwriting the normal size.
 - **processes**: palette candidates freeze on open with `(pid, start_time)` identity, Pick Window keeps its start time, a busy worker keeps Confirm Kill armed, and suspend/terminate report partial failures.
@@ -29,8 +41,6 @@ All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG
 - **processes**: the toolbar wraps into three rows below 1500px, so `Compact`, row counts and `Freeze List` no longer overlap; the sidebar badge cache widened to `u32` for multi-gigabit rates.
 ## [0.6.24]
 - **charts**: Storage and Network now use the same chart frame, 1m/5m/15m header, legend, axes and hover scanner as the rest; traffic/latency/split and disk scope stay intact, and all five plots share the 1.5px stroke, 4% fill and honest-gap rules.
-## [0.6.23]
-- **charts**: Processor and Memory now use the shared chart layer: matching frame, 1m/5m/15m header, 1.5px curves, clickable legend, one scanner and honest `NaN` gaps; the old duplicated HUD code is gone.
 ## [0.6.19]
 - **platform/ui**: `ERROR_NO_MORE_ITEMS` no longer marks Autostart partial, second launch restores a minimized window, Mini-HUD keeps the maximized state, `X` closes when the tray icon is missing, no ghost tray icon after Exit, and a repeat EcoQoS enable keeps the saved class.
 - **memory**: spike events survive when nothing grows, and history cutoff anchors no longer bridge pauses.

@@ -1,7 +1,9 @@
-# Changelog Archive (0.1.x - 0.5.x)
+# Changelog Archive (0.1.x - 0.6.23)
 
-Archived entries from 0.1.x-0.5.x, plus 0.6.20-0.6.21. Recent entries live in CHANGELOG.md.
+Archived entries from 0.1.x-0.6.23. Recent entries live in CHANGELOG.md.
 
+## [0.6.23]
+- **charts**: Processor and Memory now use the shared chart layer: matching frame, 1m/5m/15m header, 1.5px curves, clickable legend, one scanner and honest `NaN` gaps; the old duplicated HUD code is gone.
 ## [0.6.22]
 - **charts**: one shared visual layer for the real-time plots, starting with System & GPU: matching substrate, 1px frame, 1.5px curves with 4% fill, unified 1m/5m/15m header, clickable legend and one hover scanner; GPU keeps its hybrid VRAM adapter, 15m history and STALE badge.
 ## [0.6.21]

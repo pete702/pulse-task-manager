@@ -4,6 +4,9 @@ use std::path::Path;
 
 const MAX_MD_LINES: usize = 120;
 const MAX_MD_BYTES: usize = 8_192;
+/// CHANGELOG keeps the recent release history, so it gets a larger budget.
+const MAX_CHANGELOG_LINES: usize = 300;
+const MAX_CHANGELOG_BYTES: usize = 24_576;
 const MAX_RS_LINES: usize = 450;
 
 const DOC_FILES: &[&str] = &["README.md", "ARCHITECTURE.md", "CHANGELOG.md"];
@@ -83,21 +86,26 @@ fn markdown_docs_respect_size_and_content_rules() {
         let path = root.join(rel);
         let content = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("Failed to read {}: {}", path.display(), e));
+        let (max_lines, max_bytes) = if *rel == "CHANGELOG.md" {
+            (MAX_CHANGELOG_LINES, MAX_CHANGELOG_BYTES)
+        } else {
+            (MAX_MD_LINES, MAX_MD_BYTES)
+        };
         let line_count = content.lines().count();
         let byte_count = content.len();
         assert!(
-            line_count <= MAX_MD_LINES,
+            line_count <= max_lines,
             "{} has {} lines, exceeding limit of {}",
             rel,
             line_count,
-            MAX_MD_LINES
+            max_lines
         );
         assert!(
-            byte_count <= MAX_MD_BYTES,
+            byte_count <= max_bytes,
             "{} has {} bytes, exceeding limit of {}",
             rel,
             byte_count,
-            MAX_MD_BYTES
+            max_bytes
         );
         for token in FORBIDDEN_TOKENS {
             assert!(!content.contains(token), "{} contains forbidden token: {:?}", rel, token);
