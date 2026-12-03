@@ -34,7 +34,12 @@ fn parses_adapter_luid_instance() {
         parse_adapter_luid("luid_0x00000001_0xDEADBEEF_phys_0"),
         Some(pack_luid(0xDEADBEEF, 1))
     );
-    assert_eq!(parse_adapter_luid("pid_1234_luid_0x0_0x1"), None);
+    assert_eq!(
+        parse_adapter_luid("pid_1234_luid_0x0_0x1"),
+        Some(pack_luid(1, 0)),
+        "engine instances resolve the same LUID token"
+    );
+    assert_eq!(parse_adapter_luid("pid_1234_engtype_3D_0"), None);
 }
 
 #[test]
@@ -179,6 +184,49 @@ fn engine_without_luid_segment_keeps_gpu_percent() {
     let snap = aggregate(rows, 2, 0);
     assert_eq!(snap.processes[&(1234, luid)].gpu_pct, Some(42.5));
     assert_eq!(snap.processes[&(1234, luid)].luid, Some(luid));
+}
+
+#[test]
+fn adapter_counter_validity_is_explicit() {
+    let luid = pack_luid(0x100, 0);
+    let adapter = format!("luid_0x00000000_0x{:08X}_phys_0", 0x100u32);
+    let snap = aggregate(
+        CounterRows { adapter_dedicated: vec![(adapter.clone(), 500.0)], ..CounterRows::default() },
+        1,
+        0,
+    );
+    let totals = &snap.adapters[&luid];
+    assert!(totals.dedicated_valid, "the Dedicated counter was readable");
+    assert!(!totals.shared_valid, "a missing Shared counter must not look like zero");
+    assert!(!totals.shared_is_spill);
+
+    let snap = aggregate(
+        CounterRows { adapter_shared: vec![(adapter, 700.0)], ..CounterRows::default() },
+        2,
+        0,
+    );
+    let totals = &snap.adapters[&luid];
+    assert!(totals.shared_valid);
+    assert!(!totals.dedicated_valid);
+}
+
+#[test]
+fn engine_totals_follow_the_resolved_pid_adapter() {
+    let (a, b) = (pack_luid(0x100, 0), pack_luid(0x200, 0));
+    let adapter = |low: u32| format!("luid_0x00000000_0x{low:08X}_phys_0");
+    let rows = CounterRows {
+        adapter_dedicated: vec![(adapter(0x100), 100.0), (adapter(0x200), 200.0)],
+        local: vec![("pid_9_luid_0x00000000_0x00000200_phys_0".to_string(), 50.0)],
+        engines: vec![("pid_9_engtype_3D_0".to_string(), 40.0)],
+        ..CounterRows::default()
+    };
+    let snap = aggregate(rows, 1, 0);
+    assert_eq!(
+        snap.engine_pct_by_luid.get(&b).copied(),
+        Some(40.0),
+        "the global engine total uses the PID's unique memory adapter"
+    );
+    assert!(!snap.engine_pct_by_luid.contains_key(&a));
 }
 
 #[test]

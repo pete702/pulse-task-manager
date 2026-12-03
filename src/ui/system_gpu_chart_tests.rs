@@ -42,14 +42,28 @@ fn stale_pdh_never_renders_as_live() {
     let mut snap = GpuTelemetrySnapshot::default();
     snap.adapters.insert(
         7,
-        AdapterMemoryTotals { luid: 7, dedicated_used_bytes: 500, ..Default::default() },
+        AdapterMemoryTotals {
+            luid: 7,
+            dedicated_used_bytes: 500,
+            dedicated_valid: true,
+            ..Default::default()
+        },
     );
     snap.engine_pct_by_luid.insert(7, 42.0);
-    assert_eq!(adapter_usage(&snap, 7), Some((500, 0)));
+    assert_eq!(adapter_usage(&snap, 7), Some((Some(500), None)));
     assert_eq!(total_gpu_pct(&snap, std::slice::from_ref(&cap)), Some(42.0));
     snap.stale = true;
     assert_eq!(adapter_usage(&snap, 7), None, "frozen VRAM must show --");
     assert_eq!(total_gpu_pct(&snap, &[cap]), None, "frozen engine must show --");
+}
+
+#[test]
+fn engine_percent_never_mixes_global_max_with_an_adapter_scope() {
+    let mut snap = GpuTelemetrySnapshot::default();
+    snap.engine_pct_by_luid.insert(1, 90.0);
+    assert_eq!(total_gpu_pct(&snap, &[]), None, "no adapter scope means unknown, not a global max");
+    let cap = adapter(1, false, 1000);
+    assert_eq!(total_gpu_pct(&snap, std::slice::from_ref(&cap)), Some(90.0));
 }
 
 #[test]
@@ -75,9 +89,41 @@ fn vram_percent_is_none_without_the_active_luid_totals() {
         None,
         "missing totals are --"
     );
-    snap.adapters
-        .insert(7, AdapterMemoryTotals { luid: 7, dedicated_used_bytes: 0, ..Default::default() });
+    snap.adapters.insert(
+        7,
+        AdapterMemoryTotals {
+            luid: 7,
+            dedicated_used_bytes: 0,
+            dedicated_valid: true,
+            ..Default::default()
+        },
+    );
     assert_eq!(vram_usage_percent(&snap, &[cap]), Some(0.0), "a real zero still renders 0%");
+}
+
+#[test]
+fn missing_dedicated_counter_is_unknown_not_zero_percent() {
+    let cap = adapter(7, false, 1000);
+    let mut snap = GpuTelemetrySnapshot::default();
+    snap.adapters.insert(
+        7,
+        AdapterMemoryTotals {
+            luid: 7,
+            dedicated_used_bytes: 500,
+            shared_valid: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        adapter_usage(&snap, 7),
+        Some((None, Some(0))),
+        "the unreadable Dedicated field stays a gap while Shared is real"
+    );
+    assert_eq!(
+        vram_usage_percent(&snap, std::slice::from_ref(&cap)),
+        None,
+        "a missing Dedicated counter must not render 0%"
+    );
 }
 
 #[test]
@@ -87,7 +133,12 @@ fn hybrid_laptop_uses_the_discrete_adapter_for_vram() {
     let mut snap = GpuTelemetrySnapshot::default();
     snap.adapters.insert(
         2,
-        AdapterMemoryTotals { luid: 2, dedicated_used_bytes: 1000, ..Default::default() },
+        AdapterMemoryTotals {
+            luid: 2,
+            dedicated_used_bytes: 1000,
+            dedicated_valid: true,
+            ..Default::default()
+        },
     );
     let caps = [igpu, dgpu];
     assert_eq!(vram_adapter(&caps).map(|a| a.luid), Some(2));

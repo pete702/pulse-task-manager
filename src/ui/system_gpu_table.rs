@@ -1,7 +1,7 @@
 //! Full-width sortable per-process GPU and VRAM consumer table.
 use super::system_gpu_table_rows::{
-    build_rows, filter_rows, flags_for, mib, sort_rows, GpuSortCol, COL_GPU, COL_LOCAL, COL_NAME,
-    COL_PAGED, COL_PID, COL_SHARED,
+    build_rows, filter_rows, flags_for, mib_partial, sort_rows, GpuSortCol, COL_GPU, COL_LOCAL,
+    COL_NAME, COL_PAGED, COL_PID, COL_SHARED,
 };
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
@@ -131,6 +131,16 @@ pub fn render_gpu_table(
                 )
                 .on_hover_text("PDH collection failed; values are the last successful sample");
             }
+            if rows.iter().any(|r| r.local_partial || r.shared_partial || r.paged_partial) {
+                ui.label(
+                    egui::RichText::new("* partial counter")
+                        .font(egui::FontId::monospace(10.0))
+                        .color(colors::TEXT_SECONDARY),
+                )
+                .on_hover_text(
+                    "At least one adapter counter was unreadable; * marks a partial sum",
+                );
+            }
         });
         let height = ui.available_height().max(200.0);
         egui::ScrollArea::vertical().max_height(height).auto_shrink([false, false]).show(
@@ -195,10 +205,18 @@ pub fn render_gpu_table(
                                 .font(egui::FontId::monospace(10.0))
                                 .color(gc),
                         );
-                        for bytes in [r.local, r.shared, r.paged] {
-                            ui.label(
-                                egui::RichText::new(mib(bytes)).font(egui::FontId::monospace(10.0)),
+                        for (bytes, partial) in [
+                            (r.local, r.local_partial),
+                            (r.shared, r.shared_partial),
+                            (r.paged, r.paged_partial),
+                        ] {
+                            let resp = ui.label(
+                                egui::RichText::new(mib_partial(bytes, partial))
+                                    .font(egui::FontId::monospace(10.0)),
                             );
+                            if partial {
+                                resp.on_hover_text("Partial: a per-adapter counter was unreadable");
+                            }
                         }
                         let flag = flags_for(r);
                         if flag.is_empty() {

@@ -34,7 +34,8 @@ impl PulseApp {
         let snapshot_id = snap.memory.as_ref().map_or(0, |m| m.snapshot_id);
         let chart_now =
             snap.memory.as_ref().map_or(snap.uptime_secs as f64, |m| m.sample_elapsed_secs);
-        gpu_chart::push_sample(chart_now, snapshot_id, gpu_pct, vram_pct);
+        let scope = gpu_chart::active_luid(&adapters);
+        gpu_chart::push_sample(chart_now, snapshot_id, scope, gpu_pct, vram_pct);
         self.latest_snapshot = Some(Arc::clone(snap));
         true
     }

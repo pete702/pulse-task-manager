@@ -153,10 +153,11 @@ fn render_adapter_card(
             )
             .on_hover_text("The last PDH sample failed; frozen numbers are shown as --");
         }
-        // Usage is scoped to this adapter's exact LUID; a missing LUID shows `--`.
-        let usage = system_gpu_chart::adapter_usage(snap, a.luid);
-        solid_bar(ui, "DEDICATED VRAM", usage.map(|u| u.0), a.dedicated_limit_bytes);
-        solid_bar(ui, "SHARED RAM", usage.map(|u| u.1), a.shared_limit_bytes);
+        // Usage is scoped to this adapter's exact LUID; an unreadable counter shows `--`.
+        let (dedicated, shared) =
+            system_gpu_chart::adapter_usage(snap, a.luid).unwrap_or((None, None));
+        solid_bar(ui, "DEDICATED VRAM", dedicated, a.dedicated_limit_bytes);
+        solid_bar(ui, "SHARED RAM", shared, a.shared_limit_bytes);
         let engine = system_gpu_chart::total_gpu_pct(snap, adapters)
             .map_or_else(|| "GPU ENGINE: --".to_owned(), |g| format!("GPU ENGINE: {g:.1}%"));
         ui.add_space(4.0);

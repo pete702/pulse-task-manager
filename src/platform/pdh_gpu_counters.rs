@@ -29,6 +29,10 @@ pub struct AdapterMemoryTotals {
     pub luid: u64,
     pub dedicated_used_bytes: u64,
     pub shared_used_bytes: u64,
+    /// False means the adapter Dedicated counter was unavailable, not zero.
+    pub dedicated_valid: bool,
+    /// False means the adapter Shared counter was unavailable, not zero.
+    pub shared_valid: bool,
     pub shared_is_spill: bool,
 }
 /// Cached snapshot of all GPU telemetry for one successful collection tick.
@@ -102,10 +106,13 @@ impl CounterRows {
         )
     }
 }
-/// Parses `luid_0x00000000_0x0000E9B0_phys_0` into a packed u64 LUID.
+/// Finds a `luid_0xHIGH_0xLOW` token anywhere in an instance name, so both
+/// adapter rows and per-engine rows resolve the same way.
 #[cfg(any(target_os = "windows", test))]
 pub fn parse_adapter_luid(instance: &str) -> Option<u64> {
-    let (high_s, rest) = instance.strip_prefix("luid_0x")?.split_once('_')?;
+    let start = instance.find("luid_")? + "luid_".len();
+    let rest = instance[start..].strip_prefix("0x")?;
+    let (high_s, rest) = rest.split_once('_')?;
     let low_s = rest.split('_').next()?.trim_start_matches("0x");
     let (high, low) = (u32::from_str_radix(high_s, 16).ok()?, u32::from_str_radix(low_s, 16).ok()?);
     Some(pack_luid(low, high as i32))
@@ -200,17 +207,23 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
     let mut adapters: HashMap<u64, AdapterMemoryTotals> = HashMap::new();
     for (name, value) in rows.adapter_dedicated {
         if let Some(luid) = parse_adapter_luid(&name) {
-            adapters.entry(luid).or_default().dedicated_used_bytes += positive(value);
+            let totals = adapters.entry(luid).or_default();
+            totals.dedicated_used_bytes =
+                totals.dedicated_used_bytes.saturating_add(positive(value));
+            totals.dedicated_valid = true;
         }
     }
     for (name, value) in rows.adapter_shared {
         if let Some(luid) = parse_adapter_luid(&name) {
-            adapters.entry(luid).or_default().shared_used_bytes += positive(value);
+            let totals = adapters.entry(luid).or_default();
+            totals.shared_used_bytes = totals.shared_used_bytes.saturating_add(positive(value));
+            totals.shared_valid = true;
         }
     }
     for (luid, totals) in adapters.iter_mut() {
         totals.luid = *luid;
-        totals.shared_is_spill = is_vram_spill(totals.shared_used_bytes);
+        // An unreadable Shared counter is unknown, not zero, so it cannot be spill.
+        totals.shared_is_spill = totals.shared_valid && is_vram_spill(totals.shared_used_bytes);
     }
     let mut processes: HashMap<(u32, u64), ProcessGpuTelemetry> = HashMap::new();
     accumulate_pid(rows.local, &mut processes, |r, v| {
@@ -249,18 +262,30 @@ pub fn aggregate(rows: CounterRows, epoch: u64, _history_len: usize) -> GpuTelem
         }
     }
     let solo_luid = if adapters.len() == 1 { *adapters.keys().next().unwrap_or(&0) } else { 0 };
-    let engine_pct_by_luid = crate::platform::pdh_gpu::engine_pct_by_luid(&rows.engines, solo_luid);
-    // Resolve engine LUIDs before mutating `processes`, so the lookup sees all memory rows.
+    // Engine rows may omit the LUID. Resolve each one against the PID's memory
+    // rows first, so adapter totals and the per-process row share one attribution.
+    let mut engine_pct_by_luid: HashMap<u64, f32> = HashMap::new();
     let mut engines: Vec<(u32, u64, f32)> = Vec::new();
     for (name, value) in rows.engines {
-        if let Some((pid, raw_luid)) = pid_key(&name) {
-            if let Some(pct) = clean_engine_pct(value) {
-                engines.push((pid, raw_luid, pct));
-            }
+        let Some(pct) = clean_engine_pct(value) else { continue };
+        let pid = parse_pdh_gpu_instance_pid(&name);
+        let raw_luid = parse_adapter_luid(&name).unwrap_or(0);
+        let luid = match pid {
+            Some(pid) => resolve_engine_luid(pid, raw_luid, solo_luid, &processes),
+            None if raw_luid != 0 => raw_luid,
+            None => solo_luid,
+        };
+        if luid != 0 {
+            *engine_pct_by_luid.entry(luid).or_insert(0.0) += pct;
+        }
+        if let Some(pid) = pid {
+            engines.push((pid, luid, pct));
         }
     }
-    for (pid, raw_luid, pct) in engines {
-        let luid = resolve_engine_luid(pid, raw_luid, solo_luid, &processes);
+    for value in engine_pct_by_luid.values_mut() {
+        *value = value.clamp(0.0, 100.0);
+    }
+    for (pid, luid, pct) in engines {
         let row = processes.entry((pid, luid)).or_default();
         row.gpu_pct = Some(row.gpu_pct.map_or(pct, |old| old.max(pct)));
     }

@@ -3,8 +3,8 @@
 use super::pdh_gpu_counters::{aggregate, read_wide, wide, CounterRows};
 pub use super::pdh_gpu_counters::{detect_ai_model_tag, is_vram_spill, GpuTelemetrySnapshot};
 #[cfg(target_os = "windows")]
-pub use super::pdh_gpu_counters::{AdapterMemoryTotals, GpuHistoryRing, GpuHistorySample};
-#[cfg(any(target_os = "windows", test))]
+pub use super::pdh_gpu_counters::{GpuHistoryRing, GpuHistorySample};
+#[cfg(test)]
 use std::collections::HashMap;
 #[cfg(target_os = "windows")]
 use std::time::{Duration, Instant};
@@ -20,21 +20,6 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(900);
 const INITIAL_BACKOFF_SECS: u64 = 5;
 #[cfg(any(target_os = "windows", test))]
 const MAX_BACKOFF_SECS: u64 = 60;
-/// Sums engine utilization rows per adapter LUID, clamped to 0..=100.
-#[cfg(any(target_os = "windows", test))]
-pub fn engine_pct_by_luid(engines: &[(String, f64)], solo: u64) -> HashMap<u64, f32> {
-    use super::pdh_gpu_counters::*;
-    let mut out = HashMap::new();
-    for (name, raw) in engines {
-        let Some(pct) = clean_engine_pct(*raw) else { continue };
-        let luid = parse_engine_pid_luid(name)
-            .or_else(|| parse_pdh_gpu_instance_pid(name).map(|p| (p, 0)))
-            .map_or(solo, |(_, l)| if l == 0 { solo } else { l });
-        *out.entry(luid).or_insert(0.0) += pct;
-    }
-    out.values_mut().for_each(|v| *v = (*v).clamp(0.0, 100.0));
-    out
-}
 /// True when PdhCollectQueryData succeeded or returned benign PDH_NO_DATA.
 #[cfg(any(target_os = "windows", test))]
 pub fn collect_status_ok(status: i32) -> bool {
@@ -211,13 +196,19 @@ static HISTORY: std::sync::OnceLock<std::sync::Mutex<GpuHistoryRing>> = std::syn
 fn push_history(snap: &GpuTelemetrySnapshot) {
     let lock = HISTORY.get_or_init(|| std::sync::Mutex::new(GpuHistoryRing::with_cap(120)));
     let mut ring = lock.lock().unwrap_or_else(|err| err.into_inner());
-    let sum = |f: fn(&AdapterMemoryTotals) -> u64| {
-        snap.adapters.values().fold(0u64, |a, t| a.saturating_add(f(t)))
-    };
+    // Unknown counters never contribute a fake zero to the session history.
     ring.push(GpuHistorySample {
         epoch: snap.epoch,
-        dedicated_used_bytes: sum(|t| t.dedicated_used_bytes),
-        shared_used_bytes: sum(|t| t.shared_used_bytes),
+        dedicated_used_bytes: snap
+            .adapters
+            .values()
+            .filter(|t| t.dedicated_valid)
+            .fold(0u64, |acc, t| acc.saturating_add(t.dedicated_used_bytes)),
+        shared_used_bytes: snap
+            .adapters
+            .values()
+            .filter(|t| t.shared_valid)
+            .fold(0u64, |acc, t| acc.saturating_add(t.shared_used_bytes)),
         busiest_gpu_pct: snap.processes.values().filter_map(|p| p.gpu_pct).fold(0.0f32, f32::max),
     });
 }

@@ -19,6 +19,8 @@ const CAP: usize = 1024;
 #[derive(Clone, Copy)]
 struct GpuPoint {
     t: f64,
+    /// Adapter LUID this reading belongs to; samples from different scopes never mix.
+    scope: Option<u64>,
     vram_pct: Option<f32>,
     gpu_pct: Option<f32>,
 }
@@ -51,42 +53,48 @@ pub fn gpu_context() -> Arc<str> {
     Arc::clone(&chart_state().lock().unwrap_or_else(|e| e.into_inner()).context)
 }
 
-/// Total GPU engine utilization for the active adapter; None when PDH has no engine rows.
+/// Total GPU engine utilization for the active adapter; None when PDH has no
+/// engine row for that exact adapter. Never falls back to a global max: that
+/// would silently mix adapters between frames.
 pub fn total_gpu_pct(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -> Option<f32> {
-    if snap.stale || snap.engine_pct_by_luid.is_empty() {
+    if snap.stale {
         return None;
     }
-    let active = vram_adapter(adapters).or_else(|| adapters.first()).map(|a| a.luid);
-    let value = match active {
-        Some(luid) => snap.engine_pct_by_luid.get(&luid).copied(),
-        None => snap.engine_pct_by_luid.values().copied().max_by(f32::total_cmp),
-    };
-    value.map(|v| v.clamp(0.0, 100.0))
+    let luid = active_luid(adapters)?;
+    snap.engine_pct_by_luid.get(&luid).copied().map(|v| v.clamp(0.0, 100.0))
+}
+
+fn recent_series(limit: usize, pick: fn(&GpuPoint) -> Option<f32>) -> Vec<Option<f32>> {
+    let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(scope) = st.points.back().map(|p| p.scope) else { return Vec::new() };
+    let mut out: Vec<Option<f32>> =
+        st.points.iter().rev().take_while(|p| p.scope == scope).take(limit).map(pick).collect();
+    out.reverse();
+    out
 }
 
 /// Last GPU engine percentages as an Option tail: missing samples stay gaps.
 pub fn recent_gpu_series(limit: usize) -> Vec<Option<f32>> {
-    let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
-    let mut out: Vec<Option<f32>> = st.points.iter().rev().take(limit).map(|p| p.gpu_pct).collect();
-    out.reverse();
-    out
+    recent_series(limit, |p| p.gpu_pct)
 }
 
 /// Last VRAM percentages as an Option tail; mirrors the engine series shape.
 pub fn recent_vram_series(limit: usize) -> Vec<Option<f32>> {
-    let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
-    let mut out: Vec<Option<f32>> =
-        st.points.iter().rev().take(limit).map(|p| p.vram_pct).collect();
-    out.reverse();
-    out
+    recent_series(limit, |p| p.vram_pct)
 }
 
-/// Usage bytes for one exact adapter LUID; `None` when PDH has no totals for it.
-pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(u64, u64)> {
+/// Usage bytes for one exact adapter LUID; each field is `None` when that PDH
+/// counter was unreadable, so a missing Shared is never a fake zero.
+pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(Option<u64>, Option<u64>)> {
     if snap.stale {
         return None;
     }
-    snap.adapters.get(&luid).map(|t| (t.dedicated_used_bytes, t.shared_used_bytes))
+    snap.adapters.get(&luid).map(|t| {
+        (
+            t.dedicated_valid.then_some(t.dedicated_used_bytes),
+            t.shared_valid.then_some(t.shared_used_bytes),
+        )
+    })
 }
 
 /// Adapter that owns the real VRAM budget: the largest dedicated limit on hybrids.
@@ -94,10 +102,19 @@ pub fn vram_adapter(adapters: &[DxgiGpuAdapter]) -> Option<&DxgiGpuAdapter> {
     adapters.iter().filter(|a| a.dedicated_limit_bytes > 0).max_by_key(|a| a.dedicated_limit_bytes)
 }
 
+/// One active adapter for the card, chart and header.
+pub fn active_luid(adapters: &[DxgiGpuAdapter]) -> Option<u64> {
+    vram_adapter(adapters).or_else(|| adapters.first()).map(|a| a.luid)
+}
+
 /// Dedicated VRAM percentage for the active adapter; `--` when its telemetry is missing.
 pub fn vram_usage_percent(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -> Option<f32> {
-    let a = vram_adapter(adapters)?;
+    let a = vram_adapter(adapters).or_else(|| adapters.first())?;
+    if a.dedicated_limit_bytes == 0 {
+        return None;
+    }
     let (used, _) = adapter_usage(snap, a.luid)?;
+    let used = used?;
     Some((used as f64 / a.dedicated_limit_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
 }
 
@@ -107,7 +124,13 @@ fn sample_key(now_secs: f64, snapshot_id: u64) -> (u64, u64) {
 
 /// Records one point per worker tick; dedups by sample time + snapshot sequence.
 /// The time base is the same active-time clock used by the CPU/Memory/Storage charts.
-pub fn push_sample(now_secs: f64, snapshot_id: u64, gpu_pct: Option<f32>, vram_pct: Option<f32>) {
+pub fn push_sample(
+    now_secs: f64,
+    snapshot_id: u64,
+    scope: Option<u64>,
+    gpu_pct: Option<f32>,
+    vram_pct: Option<f32>,
+) {
     let key = sample_key(now_secs, snapshot_id);
     let mut st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
     if st.last_key == Some(key) {
@@ -117,7 +140,7 @@ pub fn push_sample(now_secs: f64, snapshot_id: u64, gpu_pct: Option<f32>, vram_p
     if st.points.len() == CAP {
         st.points.pop_front();
     }
-    st.points.push_back(GpuPoint { t: now_secs, vram_pct, gpu_pct });
+    st.points.push_back(GpuPoint { t: now_secs, scope, vram_pct, gpu_pct });
     st.badge = vram_pct
         .map_or_else(|| Arc::from("GPU"), |v| Arc::from(format!("{}% VRAM", v.round() as u32)));
     st.context = match (vram_pct, gpu_pct) {
@@ -149,7 +172,14 @@ pub fn render_gpu_chart(
     let gpu_now = total_gpu_pct(snap, adapters);
     let rows: Vec<data::GpuRow> = {
         let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
-        st.points.iter().map(|p| ((now_secs - p.t).max(0.0), p.vram_pct, p.gpu_pct)).collect()
+        // Keep only the current adapter's samples; old global-max or previous-adapter
+        // points must never be stitched into the same line.
+        let scope = active_luid(adapters).or_else(|| st.points.back().and_then(|p| p.scope));
+        st.points
+            .iter()
+            .filter(|p| scope.is_some_and(|s| p.scope == Some(s)))
+            .map(|p| ((now_secs - p.t).max(0.0), p.vram_pct, p.gpu_pct))
+            .collect()
     };
     let mut window = selected_window(ui.ctx());
     let span_min = window.seconds() as f64 / 60.0;

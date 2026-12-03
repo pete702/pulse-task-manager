@@ -25,7 +25,12 @@ pub(crate) struct GpuRow {
     pub local: Option<u64>,
     pub shared: Option<u64>,
     pub paged: Option<u64>,
-    pub discrete: bool,
+    /// At least one contributing LUID had an unreadable counter: the sum is partial.
+    pub local_partial: bool,
+    pub shared_partial: bool,
+    pub paged_partial: bool,
+    /// Spill is decided per LUID, never on a cross-adapter sum.
+    pub spill: bool,
     pub flag: String,
 }
 
@@ -34,9 +39,14 @@ pub(crate) fn mib(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| "--".to_owned(), |b| format!("{:.1} MB", b as f64 / MIB))
 }
 
-/// Adds bytes only when the underlying PDH counter was readable.
-fn add_valid(acc: Option<u64>, valid: bool, bytes: u64) -> Option<u64> {
-    valid.then(|| acc.unwrap_or(0).saturating_add(bytes)).or(acc)
+/// Same as [`mib`], but marks a sum that is missing some adapter components.
+pub(crate) fn mib_partial(bytes: Option<u64>, partial: bool) -> String {
+    let text = mib(bytes);
+    if bytes.is_some() && partial {
+        format!("{text}*")
+    } else {
+        text
+    }
 }
 
 pub(crate) fn is_active(r: &GpuRow) -> bool {
@@ -59,9 +69,9 @@ pub(crate) fn build_rows(
     let by_pid: std::collections::HashMap<u32, &RawProcessCpuRow> =
         ps.iter().map(|p| (p.pid, p)).collect();
     let mut map: std::collections::HashMap<u32, GpuRow> = std::collections::HashMap::new();
-    for t in snap.processes.values() {
-        let Some(p) = by_pid.get(&t.pid) else { continue };
-        let e = map.entry(t.pid).or_insert_with(|| {
+    for (&(pid, luid), t) in snap.processes.iter() {
+        let Some(p) = by_pid.get(&pid) else { continue };
+        let e = map.entry(pid).or_insert_with(|| {
             let flag = detect_ai_model_tag(&p.name, p.command_line.as_deref().unwrap_or(""))
                 .unwrap_or_default();
             GpuRow {
@@ -72,10 +82,28 @@ pub(crate) fn build_rows(
                 ..GpuRow::default()
             }
         });
-        e.local = add_valid(e.local, t.local_valid, t.local_bytes);
-        e.shared = add_valid(e.shared, t.non_local_valid, t.non_local_bytes);
-        e.paged = add_valid(e.paged, t.paged_valid, t.paged_est_bytes);
-        e.discrete |= discrete_for_luid(t.luid, ad);
+        if t.local_valid {
+            e.local = Some(e.local.unwrap_or(0).saturating_add(t.local_bytes));
+        } else {
+            e.local_partial = true;
+        }
+        if t.non_local_valid {
+            e.shared = Some(e.shared.unwrap_or(0).saturating_add(t.non_local_bytes));
+            // Per-LUID decision: an iGPU record must not make a dGPU spill.
+            if crate::platform::dxgi_gpu::adapter_shared_is_spill(
+                !discrete_for_luid(Some(luid), ad),
+                t.non_local_bytes,
+            ) {
+                e.spill = true;
+            }
+        } else {
+            e.shared_partial = true;
+        }
+        if t.paged_valid {
+            e.paged = Some(e.paged.unwrap_or(0).saturating_add(t.paged_est_bytes));
+        } else {
+            e.paged_partial = true;
+        }
         e.gpu = match (e.gpu, t.gpu_pct) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
@@ -85,8 +113,7 @@ pub(crate) fn build_rows(
 }
 
 pub(crate) fn spill_risk(r: &GpuRow) -> bool {
-    // `integrated == !discrete`: only discrete-GPU consumers can spill VRAM into RAM.
-    r.shared.is_some_and(|b| crate::platform::dxgi_gpu::adapter_shared_is_spill(!r.discrete, b))
+    r.spill
 }
 
 pub(crate) fn flags_for(r: &GpuRow) -> String {
@@ -180,12 +207,12 @@ mod tests {
             gpu: Some(1.0),
             local: Some(4 * MIB as u64),
             shared: Some(200 * MIB as u64),
-            discrete: true,
+            spill: true,
             ..Default::default()
         };
         assert!(flags_for(&base).contains("Spill Risk"));
-        assert!(!flags_for(&GpuRow { discrete: false, ..base.clone() }).contains("Spill"));
-        assert_eq!(flags_for(&GpuRow { gpu: None, discrete: false, ..base }), "");
+        assert!(!flags_for(&GpuRow { spill: false, ..base.clone() }).contains("Spill"));
+        assert_eq!(flags_for(&GpuRow { gpu: None, spill: false, ..base }), "");
         assert!(is_vram_spill(150 * MIB as u64) && !is_vram_spill(MIB as u64));
     }
 
@@ -231,6 +258,90 @@ mod tests {
         let rows = build_rows(&[proc], &snap, &[]);
         assert_eq!(rows.len(), 1, "one row per process");
         assert_eq!(rows[0].local, Some(15));
+    }
+
+    #[test]
+    fn partial_counter_sums_are_marked_and_never_invented() {
+        assert_eq!(mib_partial(None, true), "--", "no data beats a partial label");
+        assert_eq!(mib_partial(Some(3 * MIB as u64), false), "3.0 MB");
+        assert_eq!(mib_partial(Some(3 * MIB as u64), true), "3.0 MB*");
+        let proc = RawProcessCpuRow { pid: 5, name: "p5.exe".into(), ..Default::default() };
+        let mut snap = GpuTelemetrySnapshot::default();
+        snap.processes.insert(
+            (5, 1),
+            ProcessGpuTelemetry {
+                pid: 5,
+                local_valid: true,
+                local_bytes: 3 * MIB as u64,
+                ..Default::default()
+            },
+        );
+        snap.processes.insert(
+            (5, 2),
+            ProcessGpuTelemetry {
+                pid: 5,
+                local_valid: false,
+                local_bytes: 9 * MIB as u64,
+                ..Default::default()
+            },
+        );
+        let rows = build_rows(&[proc], &snap, &[]);
+        assert_eq!(rows[0].local, Some(3 * MIB as u64), "only readable components are summed");
+        assert!(rows[0].local_partial, "the missing component is disclosed");
+        assert_eq!(mib_partial(rows[0].local, rows[0].local_partial), "3.0 MB*");
+    }
+
+    #[test]
+    fn igpu_shared_is_not_spill_just_because_the_pid_uses_a_dgpu() {
+        use crate::platform::dxgi_gpu::DxgiGpuAdapter;
+        let mk = |luid: u64, integrated: bool| DxgiGpuAdapter {
+            name: format!("GPU {luid}"),
+            luid,
+            vendor_id: if integrated { 0x8086 } else { 0x10DE },
+            device_id: 1,
+            adapter_kind: "",
+            integrated,
+            dedicated_limit_bytes: if integrated { 0 } else { 8 << 30 },
+            shared_limit_bytes: 1 << 30,
+            dedicated_budget_bytes: 0,
+        };
+        let proc = RawProcessCpuRow { pid: 42, name: "p42.exe".into(), ..Default::default() };
+        let mut snap = GpuTelemetrySnapshot::default();
+        snap.processes.insert(
+            (42, 1),
+            ProcessGpuTelemetry {
+                pid: 42,
+                non_local_valid: true,
+                non_local_bytes: 200 * MIB as u64,
+                ..Default::default()
+            },
+        );
+        snap.processes.insert(
+            (42, 2),
+            ProcessGpuTelemetry {
+                pid: 42,
+                local_valid: true,
+                local_bytes: 50 * MIB as u64,
+                ..Default::default()
+            },
+        );
+        let rows = build_rows(std::slice::from_ref(&proc), &snap, &[mk(1, true), mk(2, false)]);
+        assert_eq!(rows[0].shared, Some(200 * MIB as u64));
+        assert!(!rows[0].spill, "iGPU shared memory is not a dGPU spill");
+        assert!(!flags_for(&rows[0]).contains("Spill"));
+
+        let mut dgpu_only = GpuTelemetrySnapshot::default();
+        dgpu_only.processes.insert(
+            (42, 2),
+            ProcessGpuTelemetry {
+                pid: 42,
+                non_local_valid: true,
+                non_local_bytes: 200 * MIB as u64,
+                ..Default::default()
+            },
+        );
+        let rows = build_rows(&[proc], &dgpu_only, &[mk(1, true), mk(2, false)]);
+        assert!(rows[0].spill, "a discrete adapter above the threshold is a real spill");
     }
 
     #[test]
