@@ -46,11 +46,22 @@ pub fn draw_percent_y(ui: &egui::Ui, plot_rect: Rect) {
     }
 }
 
+/// Network axes switch to Gbps above 1000 Mbps; other units pass through.
+fn value_axis_scale(ceiling: f64, unit: &str) -> (f64, &str) {
+    if unit == "Mbps" && ceiling >= 1000.0 {
+        (1000.0, "Gbps")
+    } else {
+        (1.0, unit)
+    }
+}
+
 /// Draws dynamic value labels (MB/s, Mbps, ms) on the right edge.
 pub fn draw_value_y(ui: &egui::Ui, plot_rect: Rect, ceiling: f64, unit: &str) {
     if ceiling <= 0.0 || !ceiling.is_finite() {
         return;
     }
+    let (scale, unit) = value_axis_scale(ceiling, unit);
+    let ceiling = ceiling / scale;
     let painter = ui.painter();
     let color = with_alpha(colors::TEXT_SECONDARY, 135);
     draw_label_bg(
@@ -94,5 +105,19 @@ pub fn draw_time_x(ui: &egui::Ui, plot_rect: Rect, window_secs: usize) {
             (egui::Align2::CENTER_BOTTOM, x)
         };
         draw_label_bg(painter, egui::pos2(x_adj, y), align, &label, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::value_axis_scale;
+
+    #[test]
+    fn network_axis_switches_to_gbps_only_above_one_gigabit() {
+        assert_eq!(value_axis_scale(10_000.0, "Mbps"), (1000.0, "Gbps"));
+        assert_eq!(value_axis_scale(1_000.0, "Mbps"), (1000.0, "Gbps"));
+        assert_eq!(value_axis_scale(999.0, "Mbps"), (1.0, "Mbps"));
+        assert_eq!(value_axis_scale(300.0, "MB/s"), (1.0, "MB/s"));
+        assert_eq!(value_axis_scale(50.0, "ms"), (1.0, "ms"));
     }
 }

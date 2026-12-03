@@ -104,18 +104,21 @@ pub(crate) fn flags_for(r: &GpuRow) -> String {
 }
 
 pub(crate) fn sort_rows(rows: &mut [GpuRow], col: GpuSortCol, asc: bool) {
-    rows.sort_unstable_by(|a, b| match col {
-        COL_PID => a.pid.cmp(&b.pid),
-        COL_NAME => a.name_lower.cmp(&b.name_lower),
-        COL_GPU => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
-        COL_LOCAL => a.local.cmp(&b.local),
-        COL_SHARED => a.shared.cmp(&b.shared),
-        COL_PAGED => a.paged.cmp(&b.paged),
-        _ => a.pid.cmp(&b.pid),
+    rows.sort_by(|a, b| {
+        let primary = match col {
+            COL_PID => a.pid.cmp(&b.pid),
+            COL_NAME => a.name_lower.cmp(&b.name_lower),
+            COL_GPU => a.gpu.unwrap_or(-1.0).total_cmp(&b.gpu.unwrap_or(-1.0)),
+            COL_LOCAL => a.local.cmp(&b.local),
+            COL_SHARED => a.shared.cmp(&b.shared),
+            COL_PAGED => a.paged.cmp(&b.paged),
+            _ => a.pid.cmp(&b.pid),
+        };
+        let primary = if asc { primary } else { primary.reverse() };
+        // A total order keeps equal rows from swapping between frames, so a click
+        // can never land on a different PID after a repaint.
+        primary.then_with(|| a.name_lower.cmp(&b.name_lower)).then_with(|| a.pid.cmp(&b.pid))
     });
-    if !asc {
-        rows.reverse();
-    }
 }
 
 pub(crate) fn filter_rows(mut rows: Vec<GpuRow>, active_only: bool, search: &str) -> Vec<GpuRow> {
@@ -140,6 +143,25 @@ mod tests {
             local: Some(local),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn equal_rows_keep_a_stable_order_in_both_directions() {
+        let row = |pid: u32, name: &str| GpuRow {
+            pid,
+            name: name.into(),
+            name_lower: name.into(),
+            gpu: Some(1.0),
+            ..Default::default()
+        };
+        let mut rows = vec![row(30, "c.exe"), row(10, "a.exe"), row(20, "b.exe")];
+        sort_rows(&mut rows, COL_GPU, false);
+        let order = |r: &[GpuRow]| r.iter().map(|x| x.pid).collect::<Vec<_>>();
+        assert_eq!(order(&rows), vec![10, 20, 30], "equal GPU values tie-break by name");
+        sort_rows(&mut rows, COL_GPU, false);
+        assert_eq!(order(&rows), vec![10, 20, 30], "a repeated sort never reshuffles");
+        sort_rows(&mut rows, COL_GPU, true);
+        assert_eq!(order(&rows), vec![10, 20, 30], "ties stay name-ascending when reversed");
     }
 
     #[test]

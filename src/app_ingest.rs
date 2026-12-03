@@ -32,7 +32,9 @@ impl PulseApp {
         let vram_pct = gpu.and_then(|g| gpu_chart::vram_usage_percent(g, &adapters));
         let gpu_pct = gpu.and_then(|g| gpu_chart::total_gpu_pct(g, &adapters));
         let snapshot_id = snap.memory.as_ref().map_or(0, |m| m.snapshot_id);
-        gpu_chart::push_sample(snap.uptime_secs, snapshot_id, gpu_pct, vram_pct);
+        let chart_now =
+            snap.memory.as_ref().map_or(snap.uptime_secs as f64, |m| m.sample_elapsed_secs);
+        gpu_chart::push_sample(chart_now, snapshot_id, gpu_pct, vram_pct);
         self.latest_snapshot = Some(Arc::clone(snap));
         true
     }

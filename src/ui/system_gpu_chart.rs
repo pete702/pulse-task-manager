@@ -53,10 +53,10 @@ pub fn gpu_context() -> Arc<str> {
 
 /// Total GPU engine utilization for the active adapter; None when PDH has no engine rows.
 pub fn total_gpu_pct(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapter]) -> Option<f32> {
-    if snap.engine_pct_by_luid.is_empty() {
+    if snap.stale || snap.engine_pct_by_luid.is_empty() {
         return None;
     }
-    let active = adapters.first().map(|a| a.luid);
+    let active = vram_adapter(adapters).or_else(|| adapters.first()).map(|a| a.luid);
     let value = match active {
         Some(luid) => snap.engine_pct_by_luid.get(&luid).copied(),
         None => snap.engine_pct_by_luid.values().copied().max_by(f32::total_cmp),
@@ -83,6 +83,9 @@ pub fn recent_vram_series(limit: usize) -> Vec<Option<f32>> {
 
 /// Usage bytes for one exact adapter LUID; `None` when PDH has no totals for it.
 pub fn adapter_usage(snap: &GpuTelemetrySnapshot, luid: u64) -> Option<(u64, u64)> {
+    if snap.stale {
+        return None;
+    }
     snap.adapters.get(&luid).map(|t| (t.dedicated_used_bytes, t.shared_used_bytes))
 }
 
@@ -98,18 +101,14 @@ pub fn vram_usage_percent(snap: &GpuTelemetrySnapshot, adapters: &[DxgiGpuAdapte
     Some((used as f64 / a.dedicated_limit_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32)
 }
 
-fn sample_key(uptime_secs: u64, snapshot_id: u64) -> (u64, u64) {
-    (uptime_secs, snapshot_id)
+fn sample_key(now_secs: f64, snapshot_id: u64) -> (u64, u64) {
+    ((now_secs.max(0.0) * 1000.0) as u64, snapshot_id)
 }
 
-/// Records one point per worker tick; dedups by snapshot sequence, never by PDH epoch.
-pub fn push_sample(
-    uptime_secs: u64,
-    snapshot_id: u64,
-    gpu_pct: Option<f32>,
-    vram_pct: Option<f32>,
-) {
-    let key = sample_key(uptime_secs, snapshot_id);
+/// Records one point per worker tick; dedups by sample time + snapshot sequence.
+/// The time base is the same active-time clock used by the CPU/Memory/Storage charts.
+pub fn push_sample(now_secs: f64, snapshot_id: u64, gpu_pct: Option<f32>, vram_pct: Option<f32>) {
+    let key = sample_key(now_secs, snapshot_id);
     let mut st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
     if st.last_key == Some(key) {
         return;
@@ -118,7 +117,7 @@ pub fn push_sample(
     if st.points.len() == CAP {
         st.points.pop_front();
     }
-    st.points.push_back(GpuPoint { t: uptime_secs as f64, vram_pct, gpu_pct });
+    st.points.push_back(GpuPoint { t: now_secs, vram_pct, gpu_pct });
     st.badge = vram_pct
         .map_or_else(|| Arc::from("GPU"), |v| Arc::from(format!("{}% VRAM", v.round() as u32)));
     st.context = match (vram_pct, gpu_pct) {
@@ -143,17 +142,14 @@ pub fn render_gpu_chart(
     ui: &mut egui::Ui,
     adapters: &[DxgiGpuAdapter],
     snap: &GpuTelemetrySnapshot,
-    uptime_secs: u64,
+    now_secs: f64,
 ) {
     let has_vram = vram_adapter(adapters).is_some();
     let vram_now = vram_usage_percent(snap, adapters);
     let gpu_now = total_gpu_pct(snap, adapters);
     let rows: Vec<data::GpuRow> = {
         let st = chart_state().lock().unwrap_or_else(|e| e.into_inner());
-        st.points
-            .iter()
-            .map(|p| ((uptime_secs as f64 - p.t).max(0.0), p.vram_pct, p.gpu_pct))
-            .collect()
+        st.points.iter().map(|p| ((now_secs - p.t).max(0.0), p.vram_pct, p.gpu_pct)).collect()
     };
     let mut window = selected_window(ui.ctx());
     let span_min = window.seconds() as f64 / 60.0;

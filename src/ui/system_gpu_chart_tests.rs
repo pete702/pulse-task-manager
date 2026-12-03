@@ -25,15 +25,45 @@ fn default_window_is_one_minute() {
 
 #[test]
 fn sample_key_dedups_repeated_epoch_but_keeps_progressing() {
-    let key = sample_key(10, 7);
-    assert_eq!(key, sample_key(10, 7));
-    assert_ne!(key, sample_key(10, 8));
-    assert_ne!(key, sample_key(11, 7));
+    let key = sample_key(10.0, 7);
+    assert_eq!(key, sample_key(10.0, 7));
+    assert_ne!(key, sample_key(10.5, 7));
+    assert_ne!(key, sample_key(10.0, 8));
 }
 
 #[test]
 fn total_gpu_pct_is_none_without_engine_rows() {
     assert_eq!(total_gpu_pct(&GpuTelemetrySnapshot::default(), &[]), None);
+}
+
+#[test]
+fn stale_pdh_never_renders_as_live() {
+    let cap = adapter(7, false, 1000);
+    let mut snap = GpuTelemetrySnapshot::default();
+    snap.adapters.insert(
+        7,
+        AdapterMemoryTotals { luid: 7, dedicated_used_bytes: 500, ..Default::default() },
+    );
+    snap.engine_pct_by_luid.insert(7, 42.0);
+    assert_eq!(adapter_usage(&snap, 7), Some((500, 0)));
+    assert_eq!(total_gpu_pct(&snap, std::slice::from_ref(&cap)), Some(42.0));
+    snap.stale = true;
+    assert_eq!(adapter_usage(&snap, 7), None, "frozen VRAM must show --");
+    assert_eq!(total_gpu_pct(&snap, &[cap]), None, "frozen engine must show --");
+}
+
+#[test]
+fn engine_total_uses_the_same_active_adapter_as_vram() {
+    let igpu = adapter(1, true, 0);
+    let dgpu = adapter(2, false, 2000);
+    let mut snap = GpuTelemetrySnapshot::default();
+    snap.engine_pct_by_luid.insert(1, 90.0);
+    snap.engine_pct_by_luid.insert(2, 20.0);
+    assert_eq!(
+        total_gpu_pct(&snap, &[igpu, dgpu]),
+        Some(20.0),
+        "the dGPU is the VRAM owner, so its engine must be shown"
+    );
 }
 
 #[test]

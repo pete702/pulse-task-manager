@@ -107,7 +107,7 @@ fn render_adapter_card(
     card_frame().show(ui, |ui| {
         ui.set_min_height(UPPER_H - 18.0);
         crate::ui::primitives::pill_badge(ui, "GPU & VRAM", colors::ACCENT_CYAN);
-        let Some(a) = adapters.first() else {
+        let Some(a) = system_gpu_chart::vram_adapter(adapters).or_else(|| adapters.first()) else {
             ui.label(
                 egui::RichText::new("No hardware GPU adapter reported")
                     .color(colors::TEXT_SECONDARY),
@@ -145,6 +145,14 @@ fn render_adapter_card(
             .color(colors::TEXT_SECONDARY),
         );
         ui.add_space(4.0);
+        if snap.stale {
+            ui.label(
+                egui::RichText::new("STALE - WAITING FOR PDH")
+                    .font(egui::FontId::monospace(10.0))
+                    .color(colors::ACCENT_AMBER),
+            )
+            .on_hover_text("The last PDH sample failed; frozen numbers are shown as --");
+        }
         // Usage is scoped to this adapter's exact LUID; a missing LUID shows `--`.
         let usage = system_gpu_chart::adapter_usage(snap, a.luid);
         solid_bar(ui, "DEDICATED VRAM", usage.map(|u| u.0), a.dedicated_limit_bytes);
@@ -157,11 +165,14 @@ fn render_adapter_card(
                 .font(egui::FontId::monospace(10.0))
                 .color(colors::ACCENT_CYAN),
         );
-        let top = snap
-            .processes
-            .values()
-            .filter(|p| p.luid == Some(a.luid) && p.local_bytes > 0)
-            .max_by_key(|p| p.local_bytes);
+        let top = if snap.stale {
+            None
+        } else {
+            snap.processes
+                .values()
+                .filter(|p| p.luid == Some(a.luid) && p.local_bytes > 0)
+                .max_by_key(|p| p.local_bytes)
+        };
         if let Some(top) = top {
             let name =
                 raw.iter().find(|p| p.pid == top.pid).map(|p| p.name.as_ref()).unwrap_or("unknown");
@@ -196,7 +207,12 @@ pub fn render_system_gpu_tab(
         SystemViewMode::GpuVram => {
             let adapters = background_adapters();
             let snap = snapshot.as_ref().and_then(|s| s.gpu.clone()).unwrap_or_default();
-            let uptime_secs = snapshot.as_ref().map_or(0, |s| s.uptime_secs);
+            // Same active-time base as the CPU/Memory/Storage charts, so F10 pause
+            // and tray-hide compress time identically on every page.
+            let chart_now = snapshot
+                .as_ref()
+                .and_then(|s| s.memory.as_ref().map(|m| m.sample_elapsed_secs))
+                .unwrap_or_else(|| snapshot.as_ref().map_or(0.0, |s| s.uptime_secs as f64));
             let (left, right) =
                 upper_column_widths(ui.available_width(), ui.spacing().item_spacing.x);
             // Force top_down: allocate_ui inside horizontal inherits the row layout.
@@ -209,7 +225,7 @@ pub fn render_system_gpu_tab(
                 ui.allocate_ui_with_layout(
                     egui::vec2(right, UPPER_H),
                     egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| system_gpu_chart::render_gpu_chart(ui, &adapters, &snap, uptime_secs),
+                    |ui| system_gpu_chart::render_gpu_chart(ui, &adapters, &snap, chart_now),
                 );
             });
             ui.add_space(6.0);
