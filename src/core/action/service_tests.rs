@@ -88,6 +88,69 @@ fn unexpected_platform_error_is_a_failure_not_a_skip() {
 }
 
 #[test]
+fn trim_sums_reclaimed_bytes_and_keeps_per_member_statuses() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Trim, 1, FakeReply::OkReclaim(1024));
+    fake.set(ActionVerb::Trim, 2, FakeReply::OkReclaim(2048));
+    fake.set(ActionVerb::Trim, 3, FakeReply::Err("Process not found".to_owned()));
+    fake.set(ActionVerb::Trim, 4, FakeReply::Err("Trim failed".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Trim, &[1, 2, 3, 4], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!((report.total, report.ok, report.skipped, report.failed), (4, 2, 1, 1));
+    assert_eq!(report.reclaimed_bytes, 3072);
+    assert_eq!(report.outcomes[0].reclaimed_bytes, Some(1024));
+    assert_eq!(report.outcomes[1].reclaimed_bytes, Some(2048));
+    assert_eq!(report.outcomes[2].reclaimed_bytes, None);
+    assert_eq!(report.outcomes[3].reclaimed_bytes, None);
+    let statuses: Vec<_> = report.outcomes.iter().map(|o| o.status.clone()).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ActionStatus::Ok,
+            ActionStatus::Ok,
+            ActionStatus::Skipped(SkipReason::Exited),
+            ActionStatus::Failed("Trim failed".to_owned()),
+        ]
+    );
+    assert!(report.summary.contains("2/4 ok"));
+    assert!(report.summary.contains("3072 bytes reclaimed"));
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn end_reports_each_member_status() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::End, 1, FakeReply::Ok);
+    fake.set(ActionVerb::End, 2, FakeReply::Err("Access denied".to_owned()));
+    fake.set(ActionVerb::End, 3, FakeReply::Err("Terminate failed".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::End, &[1, 2, 3], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!(report.verb, ActionVerb::End);
+    assert_eq!((report.total, report.ok, report.skipped, report.failed), (3, 1, 1, 1));
+    assert_eq!(report.reclaimed_bytes, 0);
+    let statuses: Vec<_> = report.outcomes.iter().map(|o| o.status.clone()).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ActionStatus::Ok,
+            ActionStatus::Skipped(SkipReason::AccessDenied),
+            ActionStatus::Failed("Terminate failed".to_owned()),
+        ]
+    );
+    let pids: Vec<_> = report.outcomes.iter().map(|o| o.target.pid).collect();
+    assert_eq!(pids, vec![1, 2, 3]);
+    svc.shutdown_and_join();
+}
+
+#[test]
 fn freeze_undo_submits_thaw_for_successful_targets() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Access denied".to_owned()));

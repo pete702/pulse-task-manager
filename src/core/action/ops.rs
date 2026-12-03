@@ -1,6 +1,8 @@
 //! Platform operations behind the action runner, plus a fake for deterministic tests.
 use crate::platform::qos;
 use crate::platform::suspend::{resume_process_verified, suspend_process_verified, ActionResult};
+use crate::platform::target::ProcessTarget;
+use crate::platform::trim::{trim_single_pid, TrimSkipReason};
 
 #[cfg(test)]
 use super::model::ActionVerb;
@@ -23,13 +25,16 @@ pub struct RealOps;
 
 impl ProcessOps for RealOps {
     fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, String> {
-        qos::trim_process_working_set(
-            target.pid,
-            &target.name,
-            target.creation_time,
-            exe_string(target),
-        )
-        .map(|()| None)
+        if qos::is_system_process(&target.name) {
+            return Err("System process is protected".to_owned());
+        }
+        let process = ProcessTarget {
+            pid: target.pid,
+            creation_time: target.creation_time,
+            name: target.name.to_string(),
+            exe_path: target.exe_path.as_deref().map(str::to_owned),
+        };
+        trim_single_pid(&process).map(Some).map_err(trim_error)
     }
 
     fn freeze(&self, target: &ActionTarget) -> Result<(), String> {
@@ -86,6 +91,17 @@ fn map_suspend(result: ActionResult) -> Result<(), String> {
         Ok(())
     } else {
         Err(result.message)
+    }
+}
+
+fn trim_error(reason: TrimSkipReason) -> String {
+    match reason {
+        TrimSkipReason::Protected => "Protected process".to_owned(),
+        TrimSkipReason::AccessDenied => "Access denied".to_owned(),
+        #[cfg(target_os = "windows")]
+        TrimSkipReason::NotFoundOrMismatch => "Process identity mismatch or exited".to_owned(),
+        #[cfg(target_os = "windows")]
+        TrimSkipReason::Other => "Trim failed".to_owned(),
     }
 }
 

@@ -1,11 +1,13 @@
 //! Bottom action bar and grouped process actions (split from table_menu.rs).
-use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
+use crate::core::action::model::{ActionRequest, ActionScope, ActionTarget, ActionVerb};
+use crate::modules::cpu::model::{ProcessCpuItem, ProcessId, RawProcessCpuRow};
 use crate::modules::cpu::table_menu::{action_button, resolve_group_targets, GroupTarget};
 pub(crate) use crate::modules::cpu::table_menu_affinity::spawn_affinity;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::platform::qos as q;
 use crate::theme::colors;
 use eframe::egui;
+use std::sync::Arc;
 use std::time::Instant;
 
 fn wk(state: &mut CpuTableState) {
@@ -15,41 +17,30 @@ fn ct_ok(t: &GroupTarget) -> bool {
     t.creation_time
         .is_none_or(|ct| crate::modules::memory::query_creation_time_by_pid(t.pid) == Some(ct))
 }
-pub(crate) fn spawn_trim(state: &mut CpuTableState, targets: Vec<GroupTarget>, name: String) {
-    let total = targets.len();
-    wk(state);
-    state.spawn_menu_action(move || {
-        let (mut ok, mut last) = (0, String::new());
-        for (idx, t) in targets.into_iter().enumerate() {
-            if idx == 0 && !ct_ok(&t) {
-                last = "identity mismatch".to_owned();
-                continue;
-            }
-            let _pid = t.pid;
-            let _ct = t.creation_time;
-            match q::trim_process_working_set(t.pid, &t.name, t.creation_time, t.exe_path) {
-                Ok(()) => {
-                    if _ct.is_none_or(|c| {
-                        crate::modules::memory::query_creation_time_by_pid(_pid) == Some(c)
-                    }) {
-                        ok += 1;
-                    } else {
-                        last = "identity mismatch".to_owned();
-                    }
-                }
-                Err(e) => last = e,
-            }
-        }
-        let m = if total == 1 {
-            if ok == 1 {
-                "Working set trimmed".to_owned()
-            } else {
-                format!("Trim blocked: {last}")
-            }
-        } else {
-            format!("Trimmed RAM for {ok}/{total} processes in {name} group")
-        };
-        (m, None, Vec::new())
+fn action_target(t: &GroupTarget) -> ActionTarget {
+    ActionTarget {
+        id: ProcessId::new(t.pid, t.start_time),
+        pid: t.pid,
+        name: Arc::from(t.name.as_str()),
+        creation_time: t.creation_time,
+        exe_path: t.exe_path.as_deref().map(Arc::from),
+    }
+}
+fn member_scope(state: &CpuTableState, targets: &[GroupTarget]) -> ActionScope {
+    let id = targets.first().map_or_else(
+        || ProcessId::new(state.selected_pid.unwrap_or(0), state.selected_start_time.unwrap_or(0)),
+        |t| ProcessId::new(t.pid, t.start_time),
+    );
+    ActionScope::Member(id)
+}
+pub(crate) fn spawn_trim(state: &mut CpuTableState, targets: Vec<GroupTarget>, _name: String) {
+    let scope = member_scope(state, &targets);
+    let action_targets = targets.iter().map(action_target).collect();
+    state.submit_action_request(ActionRequest {
+        verb: ActionVerb::Trim,
+        scope,
+        targets: action_targets,
+        prev_eco: Vec::new(),
     });
 }
 pub(crate) fn spawn_eco(
@@ -127,43 +118,14 @@ pub(crate) fn spawn_open(state: &mut CpuTableState, targets: Vec<GroupTarget>) {
         (m, None, Vec::new())
     });
 }
-pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, name: String) {
-    let total = targets.len();
-    wk(state);
-    let submitted = state.spawn_menu_action(move || {
-        let (mut ok, mut last) = (0, String::new());
-        let mut skipped_protected = 0usize;
-        let mut leader_checked = false;
-        for t in targets {
-            if crate::modules::cpu::kill_modal::is_protected_pid(t.pid) {
-                skipped_protected += 1;
-                continue;
-            }
-            if !leader_checked {
-                leader_checked = true;
-                if !ct_ok(&t) {
-                    last = "identity mismatch".to_owned();
-                    continue;
-                }
-            }
-            // TerminateProcess success is final: a still-closing handle is not a mismatch.
-            match q::terminate_process(t.pid, &t.name, t.creation_time, t.exe_path) {
-                Ok(()) => ok += 1,
-                Err(e) => last = e,
-            }
-        }
-        let m = if total == 1 {
-            crate::modules::cpu::kill_modal::termination_status(ok, total, skipped_protected, &last)
-        } else {
-            crate::modules::cpu::kill_modal::group_termination_status(
-                ok,
-                total,
-                skipped_protected,
-                &name,
-                &last,
-            )
-        };
-        (m, None, Vec::new())
+pub(crate) fn spawn_kill(state: &mut CpuTableState, targets: Vec<GroupTarget>, _name: String) {
+    let scope = member_scope(state, &targets);
+    let action_targets = targets.iter().map(action_target).collect();
+    let submitted = state.submit_action_request(ActionRequest {
+        verb: ActionVerb::End,
+        scope,
+        targets: action_targets,
+        prev_eco: Vec::new(),
     });
     // Clear selection/kill state only once the job was actually accepted.
     if submitted {

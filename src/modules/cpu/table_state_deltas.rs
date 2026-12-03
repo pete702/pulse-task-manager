@@ -61,7 +61,6 @@ impl CpuTableState {
     }
 
     /// Queues a structured request and counts it until its report arrives.
-    #[cfg(test)]
     pub fn submit_action_request(
         &mut self,
         request: crate::core::action::model::ActionRequest,

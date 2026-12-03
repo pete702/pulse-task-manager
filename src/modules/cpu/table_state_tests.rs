@@ -220,7 +220,39 @@ fn dead_entries_pruned_from_ram_baseline() {
     assert!(state.ram_baseline.is_empty());
 }
 #[test]
-fn a_busy_worker_keeps_the_armed_kill() {
+fn rejected_structured_request_does_not_count_pending() {
+    use crate::core::action::model::{ActionRequest, ActionScope, ActionVerb};
+    use crate::modules::cpu::model::ProcessId;
+    let mut state = CpuTableState { force_reject_actions: true, ..Default::default() };
+    let request = ActionRequest {
+        verb: ActionVerb::Trim,
+        scope: ActionScope::Member(ProcessId::new(0, 0)),
+        targets: Vec::new(),
+        prev_eco: Vec::new(),
+    };
+    assert!(!state.submit_action_request(request));
+    assert!(state.last_action_msg.as_ref().unwrap().0.contains("queue full"));
+    assert!(!state.actions_busy());
+}
+
+#[test]
+fn unavailable_structured_request_does_not_count_pending() {
+    use crate::core::action::model::{ActionRequest, ActionScope, ActionVerb};
+    use crate::modules::cpu::model::ProcessId;
+    let mut state = CpuTableState { force_unavailable_actions: true, ..Default::default() };
+    let request = ActionRequest {
+        verb: ActionVerb::End,
+        scope: ActionScope::Member(ProcessId::new(0, 0)),
+        targets: Vec::new(),
+        prev_eco: Vec::new(),
+    };
+    assert!(!state.submit_action_request(request));
+    assert!(state.last_action_msg.as_ref().unwrap().0.contains("worker unavailable"));
+    assert!(!state.actions_busy());
+}
+
+#[test]
+fn queue_full_does_not_clear_the_armed_kill() {
     use crate::modules::cpu::table_menu_actions::spawn_kill;
     let mut state = CpuTableState {
         force_reject_actions: true,
@@ -232,6 +264,35 @@ fn a_busy_worker_keeps_the_armed_kill() {
     spawn_kill(&mut state, Vec::new(), "app".to_owned());
     assert!(state.confirm_kill.is_some(), "a busy worker must not consume the confirmation");
     assert_eq!(state.selected_pid, Some(42), "the row stays selected for the retry");
+}
+
+#[test]
+fn accepted_end_clears_the_armed_kill() {
+    use crate::core::action::ops::FakeOps;
+    use crate::core::action::ActionService;
+    use crate::modules::cpu::table_menu::GroupTarget;
+    use crate::modules::cpu::table_menu_actions::spawn_kill;
+
+    let fake = std::sync::Arc::new(FakeOps::new());
+    let mut state = CpuTableState {
+        selected_pid: Some(42),
+        selected_start_time: Some(7),
+        selected_name: Some("app.exe".to_owned()),
+        confirm_kill: Some((42, Vec::new(), std::time::Instant::now())),
+        actions: Some(ActionService::with_ops(fake)),
+        ..Default::default()
+    };
+    let target = GroupTarget {
+        pid: 42,
+        name: "app.exe".to_owned(),
+        start_time: 7,
+        creation_time: Some(10),
+        exe_path: None,
+    };
+    spawn_kill(&mut state, vec![target], "app".to_owned());
+    assert!(state.confirm_kill.is_none(), "accepted End must consume the confirmation");
+    assert!(state.selected_pid.is_none(), "accepted End must clear the selection");
+    assert!(state.actions_busy());
 }
 
 #[test]
@@ -247,6 +308,7 @@ fn structured_request_is_counted_until_its_report_arrives() {
     };
     assert!(state.submit_action_request(request));
     assert!(state.actions_busy());
+    assert_eq!(state.pending_actions, 1, "an accepted request must be counted");
     for _ in 0..200 {
         state.poll_menu_action();
         if !state.actions_busy() {
@@ -255,6 +317,7 @@ fn structured_request_is_counted_until_its_report_arrives() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!state.actions_busy(), "the report must clear the pending counter");
+    assert_eq!(state.pending_actions, 0);
 }
 
 #[test]
