@@ -235,6 +235,29 @@ fn a_busy_worker_keeps_the_armed_kill() {
 }
 
 #[test]
+fn structured_request_is_counted_until_its_report_arrives() {
+    use crate::core::action::model::{ActionRequest, ActionScope, ActionVerb};
+    use crate::modules::cpu::model::ProcessId;
+    let mut state = CpuTableState::default();
+    let request = ActionRequest {
+        verb: ActionVerb::Trim,
+        scope: ActionScope::Member(ProcessId::new(1, 1)),
+        targets: Vec::new(),
+        prev_eco: Vec::new(),
+    };
+    assert!(state.submit_action_request(request));
+    assert!(state.actions_busy());
+    for _ in 0..200 {
+        state.poll_menu_action();
+        if !state.actions_busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!state.actions_busy(), "the report must clear the pending counter");
+}
+
+#[test]
 fn eco_rollback_restores_prev_and_invalidates() {
     let mut state = CpuTableState::default();
     state.eco_overrides.insert((1, 0), EcoOverride { eco: true, generation: 0 });

@@ -60,6 +60,43 @@ impl CpuTableState {
         deltas
     }
 
+    /// Queues a structured request and counts it until its report arrives.
+    #[cfg(test)]
+    pub fn submit_action_request(
+        &mut self,
+        request: crate::core::action::model::ActionRequest,
+    ) -> bool {
+        self.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
+        #[cfg(test)]
+        if self.force_unavailable_actions {
+            self.last_action_msg =
+                Some(("Action rejected: worker unavailable".to_owned(), Instant::now()));
+            return false;
+        }
+        #[cfg(test)]
+        if self.force_reject_actions {
+            self.last_action_msg = Some(("Action rejected: queue full".to_owned(), Instant::now()));
+            return false;
+        }
+        let svc = self.actions.get_or_insert_with(ActionService::new);
+        match svc.submit_request(request) {
+            Ok(()) => {
+                self.pending_actions = self.pending_actions.saturating_add(1);
+                true
+            }
+            Err(SubmitError::QueueFull) => {
+                self.last_action_msg =
+                    Some(("Action rejected: queue full".to_owned(), Instant::now()));
+                false
+            }
+            Err(SubmitError::Unavailable) => {
+                self.last_action_msg =
+                    Some(("Action rejected: worker unavailable".to_owned(), Instant::now()));
+                false
+            }
+        }
+    }
+
     /// Queues a menu action through the owned runner. Returns false only when the
     /// job was not accepted (full queue or dead worker), so callers apply optimistic
     /// UI state only after a real submission.
@@ -129,8 +166,10 @@ impl CpuTableState {
             self.dirty = true;
         }
         for report in reports {
+            self.pending_actions = self.pending_actions.saturating_sub(1);
             self.last_action_msg = Some((report.summary, Instant::now()));
             self.dirty = true;
+            crate::core::request_process_scan();
         }
     }
 
