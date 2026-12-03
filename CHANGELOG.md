@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG_ARCHIVE.md.
+## [0.6.29]
+- **data truth**: memory spikes never blame a resident process or write `commit 0.00` when counters are unreadable; the first chart sample is kept; leak/delta state follows the exact FILETIME or the image change.
+- **storage**: a real zero disk counter is no longer replaced by exe-drive process I/O, so per-disk and total rates stop double-counting.
+- **network**: VPN/TAP tunnels stay visible as their own cards but never enter aggregate throughput, and packet loss is graded even while traffic flows.
+- **gpu/charts**: deterministic row ties, one active adapter for card/chart/header, frozen PDH renders `--`, a shared active-time base on every plot, and Gbps labels above one gigabit.
 ## [0.6.28]
 - **audit**: one units source (binary KB/MB/GB, decimal Mbps/Gbps), Pause in sync with its button, and a relaunch restores the real maximized state without overwriting the normal size.
 - **processes**: palette candidates freeze on open with `(pid, start_time)` identity, Pick Window keeps its start time, a busy worker keeps Confirm Kill armed, and suspend/terminate report partial failures.
@@ -24,13 +29,6 @@ All notable PULSE changes are in this file. Entries up to 0.5.x are in CHANGELOG
 - **charts**: Processor and Memory now use the shared chart layer: matching frame, 1m/5m/15m header, 1.5px curves, clickable legend, one scanner and honest `NaN` gaps; the old duplicated HUD code is gone.
 ## [0.6.22]
 - **charts**: one shared visual layer for the real-time plots, starting with System & GPU: matching substrate, 1px frame, 1.5px curves with 4% fill, unified 1m/5m/15m header, clickable legend and one hover scanner; GPU keeps its hybrid VRAM adapter, 15m history and STALE badge.
-## [0.6.21]
-- **ui**: exact Obsidian Cyan design tokens, an 11-role type scale, vector icons, shared 1px-state buttons, a softer 4% sparkline fill, and one shared 1 Hz spark cache for the sidebar and KPI strips.
-## [0.6.20]
-- **gpu**: hybrid laptops report the discrete VRAM, stale PDH shows `STALE`/`--` instead of frozen numbers, fallback counters no longer fake `Paged (est)`, AI tags scan the whole command line, and the consumer table indexes telemetry once per frame.
-- **storage/network**: the sidebar sparkline and the tab chart keep separate caches, so both stop rebuilding every frame; long pauses no longer draw a flat stale line across the cutoff.
-- **cpu**: the row menu snapshots its clone group and suspended state, clone selection follows the executable path, dragging a column keeps the last valid pointer position, and core tooltips are built only on hover.
-- **network**: probe shutdown uses an atomic flag, so a full command queue can no longer leave the worker running.
 ## [0.6.19]
 - **platform/ui**: `ERROR_NO_MORE_ITEMS` no longer marks Autostart partial, second launch restores a minimized window, Mini-HUD keeps the maximized state, `X` closes when the tray icon is missing, no ghost tray icon after Exit, and a repeat EcoQoS enable keeps the saved class.
 - **memory**: spike events survive when nothing grows, and history cutoff anchors no longer bridge pauses.

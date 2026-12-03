@@ -1,7 +1,14 @@
 # Changelog Archive (0.1.x - 0.5.x)
 
-Archived entries from 0.1.x-0.5.x. Recent entries live in CHANGELOG.md.
+Archived entries from 0.1.x-0.5.x, plus 0.6.20-0.6.21. Recent entries live in CHANGELOG.md.
 
+## [0.6.21]
+- **ui**: exact Obsidian Cyan design tokens, an 11-role type scale, vector icons, shared 1px-state buttons, a softer 4% sparkline fill, and one shared 1 Hz spark cache for the sidebar and KPI strips.
+## [0.6.20]
+- **gpu**: hybrid laptops report the discrete VRAM, stale PDH shows `STALE`/`--` instead of frozen numbers, fallback counters no longer fake `Paged (est)`, AI tags scan the whole command line, and the consumer table indexes telemetry once per frame.
+- **storage/network**: the sidebar sparkline and the tab chart keep separate caches, so both stop rebuilding every frame; long pauses no longer draw a flat stale line across the cutoff.
+- **cpu**: the row menu snapshots its clone group and suspended state, clone selection follows the executable path, dragging a column keeps the last valid pointer position, and core tooltips are built only on hover.
+- **network**: probe shutdown uses an atomic flag, so a full command queue can no longer leave the worker running.
 ## [0.5.42] - 2026-11-23
 - **pdh/storage**: LUID-less engine %, real probe traffic, disk rate once, CSV/UI/instance fixes.
 ## [0.5.41] - 2026-11-23
