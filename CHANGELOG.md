@@ -1,5 +1,9 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.32]
+- **actions**: one owned action runner replaces the global worker; the bounded queue rejects visibly, a panicking job cannot kill the worker, and shutdown joins it.
+- **actions**: every process action returns per-member ok/skipped/failed with reclaimed bytes; Trim, End, Freeze/Thaw and Quiet/Unquiet now use structured requests.
+- **actions**: session undo resumes frozen processes and restores mixed EcoQoS state in one report, skipping members whose previous state is unknown; Ctrl+Z triggers it.
 ## [0.6.31]
 - **identity/safety**: exact FILETIME only; an unknown creation time fails closed for Freeze/Thaw, and affinity no longer accepts a +/-2s start-time guess.
 - **identity/safety**: Trim and Terminate require a readable live image path even when the snapshot path is empty; a failed path query performs zero mutations.

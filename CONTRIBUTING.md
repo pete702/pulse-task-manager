@@ -82,7 +82,7 @@ as `$env:NAME`; never interpolate `${{ ... }}` inside a shell string.
 - Integration tests in `tests/` (`docs_guard`)
 - `docs_guard` enforces the 450-line limit, true ASCII on all `.rs` files, forbidden tokens,
   doc size caps, and README release-link freshness
-- All 660 automated checks (652 unit + 8 docs_guard) must pass on Windows x64 MSVC
+- All 683 automated checks (675 unit + 8 docs_guard) must pass on Windows x64 MSVC
 
 ## Legal
 
