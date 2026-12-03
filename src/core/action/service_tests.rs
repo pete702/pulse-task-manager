@@ -1,0 +1,296 @@
+//! Structured request execution, undo journal and rejection reason tests.
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::*;
+use crate::core::action::ops::{FakeOps, FakeReply, ProcessOps};
+
+fn target(pid: u32) -> ActionTarget {
+    ActionTarget {
+        id: crate::modules::cpu::model::ProcessId::new(pid, 10),
+        pid,
+        name: Arc::from("app.exe"),
+        creation_time: Some(10),
+        exe_path: None,
+    }
+}
+
+fn request(verb: ActionVerb, pids: &[u32], prev_eco: Vec<Option<bool>>) -> ActionRequest {
+    let targets: Vec<_> = pids.iter().copied().map(target).collect();
+    ActionRequest { verb, scope: ActionScope::Member(targets[0].id), targets, prev_eco }
+}
+
+fn wait_reports(svc: &ActionService, wanted: usize) -> Vec<ActionReport> {
+    let mut reports = Vec::new();
+    for _ in 0..500 {
+        reports.extend(svc.poll_reports());
+        if reports.len() >= wanted {
+            return reports;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("expected {wanted} report(s), got {}", reports.len());
+}
+
+fn fake_service(fake: &Arc<FakeOps>) -> ActionService {
+    let ops: Arc<dyn ProcessOps> = fake.clone();
+    ActionService::with_ops(ops)
+}
+
+#[test]
+fn partial_trim_reports_each_target_and_reclaimed_bytes() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Trim, 1, FakeReply::OkReclaim(100));
+    fake.set(ActionVerb::Trim, 2, FakeReply::Err("Process identity mismatch".to_owned()));
+    fake.set(ActionVerb::Trim, 3, FakeReply::Err("System process is protected".to_owned()));
+    fake.set(ActionVerb::Trim, 4, FakeReply::Err("Access denied while opening process".to_owned()));
+    fake.set(ActionVerb::Trim, 5, FakeReply::Err("Process not found".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Trim, &[1, 2, 3, 4, 5], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!(report.total, 5);
+    assert_eq!(report.ok, 1);
+    assert_eq!(report.skipped, 4);
+    assert_eq!(report.failed, 0);
+    assert_eq!(report.reclaimed_bytes, 100);
+    let statuses: Vec<_> = report.outcomes.iter().map(|o| o.status.clone()).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ActionStatus::Ok,
+            ActionStatus::Skipped(SkipReason::IdentityMismatch),
+            ActionStatus::Skipped(SkipReason::Protected),
+            ActionStatus::Skipped(SkipReason::AccessDenied),
+            ActionStatus::Skipped(SkipReason::Exited),
+        ]
+    );
+    assert_eq!(report.outcomes[0].reclaimed_bytes, Some(100));
+    assert!(report.summary.contains("1/5 ok"));
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn unexpected_platform_error_is_a_failure_not_a_skip() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Trim, 7, FakeReply::Err("Trim failed".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Trim, &[7], Vec::new())).expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!((report.ok, report.skipped, report.failed), (0, 0, 1));
+    assert_eq!(report.outcomes[0].status, ActionStatus::Failed("Trim failed".to_owned()));
+    assert!(report.summary.contains("1 failed"));
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn freeze_undo_submits_thaw_for_successful_targets() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Access denied".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Freeze, &[1, 2], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let undo = reports[0].undo.clone().expect("freeze must be undoable");
+    assert_eq!(undo, UndoToken::Resume(vec![target(1)]));
+
+    svc.undo_last().expect("undo must queue");
+    let undos = wait_reports(&svc, 1);
+    assert_eq!(undos[0].verb, ActionVerb::Thaw);
+    assert_eq!(undos[0].scope, ActionScope::Member(target(1).id));
+    assert_eq!((undos[0].total, undos[0].ok), (1, 1));
+    assert_eq!(
+        fake.calls(),
+        vec![(ActionVerb::Freeze, 1), (ActionVerb::Freeze, 2), (ActionVerb::Thaw, 1)]
+    );
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn quiet_undo_restores_previous_eco_state() {
+    let fake = Arc::new(FakeOps::new());
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Quiet, &[1, 2], vec![Some(false), Some(true)]))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let undo = reports[0].undo.clone().expect("quiet must be undoable");
+    assert_eq!(
+        undo,
+        UndoToken::RestoreEco(vec![(target(1), Some(false)), (target(2), Some(true))])
+    );
+
+    svc.undo_last().expect("undo must queue");
+    let undos = wait_reports(&svc, 2);
+    assert_eq!(undos.iter().map(|r| r.ok).sum::<usize>(), 2);
+    assert!(undos.iter().all(|r| r.total == 1));
+    assert!(undos.iter().any(|r| r.verb == ActionVerb::Quiet));
+    assert!(undos.iter().any(|r| r.verb == ActionVerb::Unquiet));
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn journal_keeps_only_the_last_eight_undo_tokens() {
+    let fake = Arc::new(FakeOps::new());
+    let mut svc = fake_service(&fake);
+    for pid in 0..10 {
+        svc.submit_request(request(ActionVerb::Quiet, &[pid], vec![Some(false)]))
+            .expect("request must queue");
+        wait_reports(&svc, 1);
+    }
+    {
+        let journal = svc.journal.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(journal.len(), UNDO_JOURNAL_CAP);
+        let first = journal.front().expect("journal must not be empty");
+        let UndoToken::RestoreEco(pairs) = first else { panic!("expected restore token") };
+        assert_eq!(pairs[0].0.pid, 2, "oldest two entries must be evicted");
+    }
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn queue_full_and_unavailable_are_distinct() {
+    let mut svc = ActionService::new();
+    let (started_tx, started_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    svc.submit(move || -> ActionMsg {
+        let _ = started_tx.send(());
+        let _ = release_rx.recv();
+        ("released".to_owned(), None, Vec::new())
+    });
+    started_rx.recv_timeout(Duration::from_secs(1)).expect("worker must start");
+    for _ in 0..ACTION_QUEUE_CAP {
+        assert!(svc.submit(|| ("queued".to_owned(), None, Vec::new())));
+    }
+    assert_eq!(
+        svc.submit_request(request(ActionVerb::Trim, &[1], Vec::new())),
+        Err(SubmitError::QueueFull)
+    );
+    let _ = release_tx.send(());
+    svc.shutdown_and_join();
+    assert_eq!(
+        svc.submit_request(request(ActionVerb::Trim, &[1], Vec::new())),
+        Err(SubmitError::Unavailable)
+    );
+    assert_eq!(
+        svc.submit_job(|| ("late".to_owned(), None, Vec::new())),
+        Err(SubmitError::Unavailable)
+    );
+
+    let unavailable = ActionService::without_worker();
+    assert_eq!(
+        unavailable.submit_request(request(ActionVerb::Trim, &[1], Vec::new())),
+        Err(SubmitError::Unavailable)
+    );
+}
+
+struct PanicOps;
+
+impl ProcessOps for PanicOps {
+    fn trim(&self, _: &ActionTarget) -> Result<Option<u64>, String> {
+        panic!("ops panic")
+    }
+    fn freeze(&self, _: &ActionTarget) -> Result<(), String> {
+        Ok(())
+    }
+    fn thaw(&self, _: &ActionTarget) -> Result<(), String> {
+        Ok(())
+    }
+    fn quiet(&self, _: &ActionTarget) -> Result<(), String> {
+        Ok(())
+    }
+    fn unquiet(&self, _: &ActionTarget) -> Result<(), String> {
+        Ok(())
+    }
+    fn end(&self, _: &ActionTarget) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn request_panic_is_reported_and_worker_survives() {
+    let mut svc = ActionService::with_ops(Arc::new(PanicOps));
+    svc.submit_request(request(ActionVerb::Trim, &[1, 2], Vec::new())).expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    assert_eq!(reports[0].failed, 2);
+    assert!(reports[0]
+        .outcomes
+        .iter()
+        .all(|o| o.status == ActionStatus::Failed(PANIC_FALLBACK.to_owned())));
+
+    assert!(svc.submit(|| ("alive".to_owned(), None, Vec::new())));
+    let mut legacy = Vec::new();
+    for _ in 0..200 {
+        legacy = svc.poll();
+        if !legacy.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(legacy[0].0, "alive");
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn worker_runs_jobs_and_survives_a_panic() {
+    let mut svc = ActionService::new();
+    assert!(svc.submit(|| ("ok".to_owned(), None, Vec::new())));
+    let mut got = Vec::new();
+    for _ in 0..100 {
+        got = svc.poll();
+        if !got.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(got[0].0, "ok");
+
+    assert!(svc.submit(|| -> ActionMsg { panic!("boom") }));
+    let mut got = Vec::new();
+    for _ in 0..100 {
+        got = svc.poll();
+        if !got.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(got[0].0, PANIC_FALLBACK);
+    svc.shutdown_and_join();
+}
+
+#[test]
+fn full_queue_is_rejected_instead_of_dropped_silently() {
+    let svc = ActionService::new();
+    let (started_tx, started_rx) = mpsc::channel::<()>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let blocker = move || -> ActionMsg {
+        let _ = started_tx.send(());
+        let _ = release_rx.recv();
+        ("released".to_owned(), None, Vec::new())
+    };
+    assert!(svc.submit(blocker), "the worker must take the blocker");
+    started_rx.recv_timeout(Duration::from_secs(1)).expect("worker must start the blocker");
+    for _ in 0..ACTION_QUEUE_CAP {
+        assert!(svc.submit(|| ("queued".to_owned(), None, Vec::new())));
+    }
+    assert_eq!(
+        svc.submit_job(|| ("overflow".to_owned(), None, Vec::new())),
+        Err(SubmitError::QueueFull),
+        "the ninth job must be rejected visibly"
+    );
+    let _ = release_tx.send(());
+}
+
+#[test]
+fn shutdown_is_idempotent_and_joins() {
+    let mut svc = ActionService::new();
+    assert!(svc.submit(|| ("done".to_owned(), None, Vec::new())));
+    svc.shutdown_and_join();
+    svc.shutdown_and_join();
+    assert!(!svc.submit(|| ("late".to_owned(), None, Vec::new())));
+}

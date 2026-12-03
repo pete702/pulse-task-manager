@@ -97,7 +97,7 @@ pub fn handle_global_hotkeys(
     cpu_table_state: &mut CpuTableState,
     pause_toggle: &mut bool,
 ) -> bool {
-    let (ctrl_f, esc, num_idx, f5, f10) = ctx.input(|i| {
+    let (ctrl_f, ctrl_z, esc, num_idx, f5, f10) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         let keys = [
             egui::Key::Num1,
@@ -110,7 +110,14 @@ pub fn handle_global_hotkeys(
         let num_idx = if ctrl { keys.iter().position(|k| i.key_pressed(*k)) } else { None };
         let f5 = i.key_pressed(egui::Key::F5);
         let f10 = i.key_pressed(egui::Key::F10);
-        (ctrl && i.key_pressed(egui::Key::F), i.key_pressed(egui::Key::Escape), num_idx, f5, f10)
+        (
+            ctrl && i.key_pressed(egui::Key::F),
+            ctrl && i.key_pressed(egui::Key::Z),
+            i.key_pressed(egui::Key::Escape),
+            num_idx,
+            f5,
+            f10,
+        )
     });
     let mut handled = false;
     if f5 {
@@ -125,6 +132,12 @@ pub fn handle_global_hotkeys(
     if ctrl_f {
         *active_tab = ActiveTab::Processes;
         cpu_table_state.focus_search_next_frame = true;
+        ctx.request_repaint();
+        handled = true;
+    }
+    // Ctrl+Z: undo the most recent reversible action while no text field is focused.
+    if ctrl_z && !ctx.wants_keyboard_input() {
+        let _ = cpu_table_state.undo_last_action();
         ctx.request_repaint();
         handled = true;
     }

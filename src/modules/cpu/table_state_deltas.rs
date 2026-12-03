@@ -2,7 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use crate::core::action::ActionService;
+use crate::core::action::{ActionService, SubmitError};
 use crate::modules::cpu::model::RawProcessCpuRow;
 
 use super::CpuTableState;
@@ -69,23 +69,38 @@ impl CpuTableState {
     ) -> bool {
         self.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
         #[cfg(test)]
+        if self.force_unavailable_actions {
+            self.last_action_msg =
+                Some(("Action rejected: worker unavailable".to_owned(), Instant::now()));
+            return false;
+        }
+        #[cfg(test)]
         if self.force_reject_actions {
             self.last_action_msg = Some(("Action rejected: queue full".to_owned(), Instant::now()));
             return false;
         }
         let svc = self.actions.get_or_insert_with(ActionService::new);
-        if !svc.submit(job) {
-            self.last_action_msg = Some(("Action rejected: queue full".to_owned(), Instant::now()));
-            return false;
+        if svc.submit(job) {
+            self.pending_actions = self.pending_actions.saturating_add(1);
+            return true;
         }
-        self.pending_actions = self.pending_actions.saturating_add(1);
-        true
+        match svc.last_submit_error().unwrap_or(SubmitError::QueueFull) {
+            SubmitError::QueueFull => {
+                self.last_action_msg =
+                    Some(("Action rejected: queue full".to_owned(), Instant::now()));
+            }
+            SubmitError::Unavailable => {
+                self.last_action_msg =
+                    Some(("Action rejected: worker unavailable".to_owned(), Instant::now()));
+            }
+        }
+        false
     }
 
     pub fn poll_menu_action(&mut self) {
-        let collected = match self.actions.as_ref() {
-            Some(svc) => svc.poll(),
-            None => Vec::new(),
+        let (collected, reports) = match self.actions.as_ref() {
+            Some(svc) => (svc.poll(), svc.poll_reports()),
+            None => (Vec::new(), Vec::new()),
         };
         #[cfg(test)]
         let messages = {
@@ -97,7 +112,7 @@ impl CpuTableState {
         };
         #[cfg(not(test))]
         let messages = collected;
-        if messages.is_empty() {
+        if messages.is_empty() && reports.is_empty() {
             return;
         }
         for (msg, eco, rollbacks) in messages {
@@ -112,6 +127,41 @@ impl CpuTableState {
             }
             self.last_action_msg = Some((msg, Instant::now()));
             self.dirty = true;
+        }
+        for report in reports {
+            self.last_action_msg = Some((report.summary, Instant::now()));
+            self.dirty = true;
+        }
+    }
+
+    /// Queues the inverse of the most recent reversible report.
+    pub fn undo_last_action(&mut self) -> Result<(), SubmitError> {
+        let Some(svc) = self.actions.as_ref() else {
+            self.last_action_msg =
+                Some(("Undo unavailable: worker unavailable".to_owned(), Instant::now()));
+            return Err(SubmitError::Unavailable);
+        };
+        let had_undo = svc.has_undo();
+        let result = svc.undo_last();
+        match result {
+            Ok(()) if had_undo => {
+                self.last_action_msg = Some(("Undo queued".to_owned(), Instant::now()));
+                Ok(())
+            }
+            Ok(()) => {
+                self.last_action_msg = Some(("Nothing to undo".to_owned(), Instant::now()));
+                Ok(())
+            }
+            Err(SubmitError::QueueFull) => {
+                self.last_action_msg =
+                    Some(("Undo rejected: queue full".to_owned(), Instant::now()));
+                Err(SubmitError::QueueFull)
+            }
+            Err(SubmitError::Unavailable) => {
+                self.last_action_msg =
+                    Some(("Undo unavailable: worker unavailable".to_owned(), Instant::now()));
+                Err(SubmitError::Unavailable)
+            }
         }
     }
 

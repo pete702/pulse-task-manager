@@ -122,6 +122,14 @@ fn rejected_action_is_visible_and_does_not_queue() {
     assert!(!state.actions_busy());
 }
 #[test]
+fn unavailable_action_is_visible_and_does_not_queue() {
+    let mut state = CpuTableState { force_unavailable_actions: true, ..Default::default() };
+    let accepted = state.spawn_menu_action(|| ("ok".to_owned(), None, Vec::new()));
+    assert!(!accepted);
+    assert!(state.last_action_msg.as_ref().unwrap().0.contains("worker unavailable"));
+    assert!(!state.actions_busy());
+}
+#[test]
 fn context_menu_kill_arms_confirmation_without_spawning() {
     use crate::modules::cpu::model::ProcessCpuItem;
     use crate::modules::cpu::table_menu::arm_context_menu_kill;
