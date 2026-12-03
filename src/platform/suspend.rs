@@ -223,7 +223,7 @@ pub fn suspend_process_verified(
         }
         #[allow(unsafe_code)]
         let status = unsafe { NtSuspendProcess(h.as_raw()) };
-        if status != 0 {
+        if !nt_success(status) {
             return ActionResult::failure(format!("Suspend failed (NT status 0x{status:x})"));
         }
         let mut reg = lock();
@@ -259,7 +259,7 @@ pub fn resume_process_verified(
         }
         #[allow(unsafe_code)]
         let status = unsafe { NtResumeProcess(h.as_raw()) };
-        if status != 0 {
+        if !nt_success(status) {
             return ActionResult::failure(format!("Resume failed (NT status 0x{status:x})"));
         }
         lock().retain(|e| !(e.pid == pid && e.creation_time == ct));
@@ -272,9 +272,13 @@ pub fn resume_process_verified(
         ActionResult::failure("Resume unavailable on this platform")
     }
 }
-/// NT_SUCCESS is `status >= 0`; an already exited process needs no resume call.
+/// NT_SUCCESS is `status >= 0`; one policy for interactive actions and cleanup.
+pub(crate) fn nt_success(status: i32) -> bool {
+    status >= 0
+}
+/// A confirmed exit or a successful NT status drops the record.
 pub(crate) fn should_remove_entry(st: Option<i32>, exited: bool) -> bool {
-    exited || st.is_some_and(|s| s >= 0)
+    exited || st.is_some_and(nt_success)
 }
 /// Pure per-entry decision: only confirmed exit or PID reuse drops a record.
 pub(crate) fn resume_disposition(
@@ -298,7 +302,7 @@ pub(crate) type Probe = (SuspendedEntry, Option<u64>, Option<i32>, bool);
 pub(crate) fn apply_results(r: &[Probe]) -> (usize, usize) {
     let removed: Vec<_> =
         r.iter().filter(|(e, live, st, ex)| resume_disposition(e, *live, *st, *ex)).collect();
-    let resumed = removed.iter().filter(|(_, _, st, _)| st.is_some_and(|s| s >= 0)).count();
+    let resumed = removed.iter().filter(|(_, _, st, _)| st.is_some_and(nt_success)).count();
     lock().retain(|e| {
         !removed.iter().any(|(x, _, _, _)| x.pid == e.pid && x.creation_time == e.creation_time)
     });

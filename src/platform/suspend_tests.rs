@@ -1,7 +1,7 @@
 //! Unit tests for the (pid, creation_time) suspend registry and NTSTATUS gating.
 use super::suspend::{
     apply_results, entry_present, is_process_suspended, is_suspend_blocklisted, keep_registry_file,
-    lock, matches_suspended_entry, parse_registry, reset_registry, resume_disposition,
+    lock, matches_suspended_entry, nt_success, parse_registry, reset_registry, resume_disposition,
     should_remove_entry, ActionResult, SuspendedEntry,
 };
 use std::sync::Mutex;
@@ -97,6 +97,28 @@ fn zero_creation_time_never_confirms_identity_but_keeps_record() {
     seed(7201, 222);
     assert!(!is_process_suspended(7201, 0));
     assert!(contains(7201, 222), "unknown identity must not forget a frozen process");
+}
+
+#[test]
+fn nt_success_accepts_non_negative_statuses_only() {
+    assert!(nt_success(0), "STATUS_SUCCESS");
+    assert!(nt_success(1), "a positive informational status is success");
+    assert!(nt_success(0x0000_0103), "STATUS_PENDING is still success");
+    assert!(!nt_success(-1), "STATUS_UNSUCCESSFUL");
+    assert!(!nt_success(-1073741822), "STATUS_ACCESS_DENIED");
+}
+
+#[test]
+fn positive_informational_status_removes_entry_without_duplicating_it() {
+    let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    reset_registry();
+    let entry = seed(7801, 1234);
+    let counts = apply_results(&[(entry.clone(), Some(1234), Some(0x0000_0103), false)]);
+    assert_eq!(counts, (1, 0), "a positive NTSTATUS must count as resumed");
+    assert!(!contains(7801, 1234), "the resolved entry must be dropped");
+    assert!(lock().is_empty(), "no extra registry record may be left behind");
+    assert!(should_remove_entry(Some(0x0000_0103), false));
+    assert!(resume_disposition(&entry, Some(1234), Some(0x0000_0103), false));
 }
 
 #[test]

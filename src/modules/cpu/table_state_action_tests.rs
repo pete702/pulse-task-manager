@@ -77,3 +77,28 @@ fn queue_full_preserves_optimistic_eco_state_and_accepted_submit_applies_it() {
     );
     wait_for_report(&mut accepted);
 }
+
+#[test]
+fn shutdown_actions_is_idempotent_and_rejects_later_submits() {
+    let fake = std::sync::Arc::new(FakeOps::new());
+    let mut state =
+        CpuTableState { actions: Some(ActionService::with_ops(fake)), ..Default::default() };
+
+    state.shutdown_actions();
+    state.shutdown_actions();
+
+    spawn_eco(&mut state, vec![gt(7, 70)], "app".to_owned(), true);
+    assert_eq!(state.eco_override(7, 70), None, "a stopped runner must reject the submission");
+    assert!(!state.actions_busy(), "a rejected submission must not be counted");
+    assert_eq!(
+        state.last_action_msg.as_ref().map(|(m, _)| m.as_str()),
+        Some("Action rejected: worker unavailable")
+    );
+}
+
+#[test]
+fn shutdown_actions_without_a_service_is_a_safe_no_op() {
+    let mut state = CpuTableState::default();
+    state.shutdown_actions();
+    state.shutdown_actions();
+}

@@ -244,6 +244,9 @@ impl eframe::App for PulseApp {
         }));
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Drain the action worker first: an in-flight Suspend must finish and
+        // register its target before cleanup resumes frozen processes.
+        self.cpu_table_state.shutdown_actions();
         self.save_state_on_exit();
         let (resumed, failed) = crate::platform::suspend::resume_all_suspended();
         if failed > 0 {

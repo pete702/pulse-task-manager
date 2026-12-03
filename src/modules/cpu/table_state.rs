@@ -259,6 +259,14 @@ impl CpuTableState {
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
     }
+    /// Stops the owned action runner so an in-flight Suspend finishes and registers
+    /// its target before exit-time cleanup resumes frozen processes. Safe to repeat;
+    /// a later submission is rejected by the drained service.
+    pub(crate) fn shutdown_actions(&mut self) {
+        if let Some(svc) = self.actions.as_mut() {
+            svc.shutdown_and_join();
+        }
+    }
     pub(crate) fn record_eco_override(&mut self, pid: u32, start_time: u64, eco: bool) {
         crate::util::insert_capped_fifo(
             &mut self.eco_overrides,
