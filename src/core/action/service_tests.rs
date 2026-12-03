@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::*;
+use crate::core::action::model::{ActionScope, ActionStatus, SkipReason};
 use crate::core::action::ops::{FakeOps, FakeReply, ProcessOps};
 
 fn target(pid: u32) -> ActionTarget {
@@ -151,6 +152,51 @@ fn end_reports_each_member_status() {
 }
 
 #[test]
+fn freeze_and_thaw_report_each_member_status() {
+    let fake = Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Freeze, 1, FakeReply::Ok);
+    fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Suspend blocked: critical".to_owned()));
+    fake.set(ActionVerb::Freeze, 3, FakeReply::Err("Suspend failed (NT status 0x1)".to_owned()));
+    let mut svc = fake_service(&fake);
+
+    svc.submit_request(request(ActionVerb::Freeze, &[1, 2, 3], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!((report.total, report.ok, report.skipped, report.failed), (3, 1, 1, 1));
+    assert_eq!(report.eco_enable, None);
+    assert!(report.outcomes.iter().all(|o| o.eco_prev.is_none()));
+    let statuses: Vec<_> = report.outcomes.iter().map(|o| o.status.clone()).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ActionStatus::Ok,
+            ActionStatus::Skipped(SkipReason::Protected),
+            ActionStatus::Failed("Suspend failed (NT status 0x1)".to_owned()),
+        ]
+    );
+
+    fake.set(ActionVerb::Thaw, 4, FakeReply::Ok);
+    fake.set(ActionVerb::Thaw, 5, FakeReply::Err("Resume blocked: not suspended".to_owned()));
+    fake.set(ActionVerb::Thaw, 6, FakeReply::Err("Resume failed (NT status 0x1)".to_owned()));
+    svc.submit_request(request(ActionVerb::Thaw, &[4, 5, 6], Vec::new()))
+        .expect("request must queue");
+    let reports = wait_reports(&svc, 1);
+    let report = &reports[0];
+    assert_eq!((report.total, report.ok, report.skipped, report.failed), (3, 1, 1, 1));
+    let statuses: Vec<_> = report.outcomes.iter().map(|o| o.status.clone()).collect();
+    assert_eq!(
+        statuses,
+        vec![
+            ActionStatus::Ok,
+            ActionStatus::Skipped(SkipReason::NotSuspended),
+            ActionStatus::Failed("Resume failed (NT status 0x1)".to_owned()),
+        ]
+    );
+    svc.shutdown_and_join();
+}
+
+#[test]
 fn freeze_undo_submits_thaw_for_successful_targets() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Access denied".to_owned()));
@@ -175,25 +221,53 @@ fn freeze_undo_submits_thaw_for_successful_targets() {
 }
 
 #[test]
-fn quiet_undo_restores_previous_eco_state() {
+fn quiet_undo_restores_previous_eco_state_in_one_report_and_skips_unknown() {
     let fake = Arc::new(FakeOps::new());
     let mut svc = fake_service(&fake);
 
-    svc.submit_request(request(ActionVerb::Quiet, &[1, 2], vec![Some(false), Some(true)]))
+    svc.submit_request(request(ActionVerb::Quiet, &[1, 2, 3], vec![Some(false), Some(true), None]))
         .expect("request must queue");
     let reports = wait_reports(&svc, 1);
+    assert_eq!(reports[0].eco_enable, Some(true));
+    assert_eq!(reports[0].outcomes[0].eco_prev, Some(false));
+    assert_eq!(reports[0].outcomes[1].eco_prev, Some(true));
+    assert_eq!(reports[0].outcomes[2].eco_prev, None);
     let undo = reports[0].undo.clone().expect("quiet must be undoable");
     assert_eq!(
         undo,
-        UndoToken::RestoreEco(vec![(target(1), Some(false)), (target(2), Some(true))])
+        UndoToken::RestoreEco(vec![
+            (target(1), Some(false)),
+            (target(2), Some(true)),
+            (target(3), None),
+        ])
     );
 
     svc.undo_last().expect("undo must queue");
-    let undos = wait_reports(&svc, 2);
-    assert_eq!(undos.iter().map(|r| r.ok).sum::<usize>(), 2);
-    assert!(undos.iter().all(|r| r.total == 1));
-    assert!(undos.iter().any(|r| r.verb == ActionVerb::Quiet));
-    assert!(undos.iter().any(|r| r.verb == ActionVerb::Unquiet));
+    let undos = wait_reports(&svc, 1);
+    assert_eq!(undos.len(), 1, "a mixed EcoQoS undo is one job and one report");
+    let undo_report = &undos[0];
+    assert_eq!(undo_report.verb, ActionVerb::Quiet);
+    assert_eq!(undo_report.eco_enable, None, "mixed restore has no single direction");
+    assert_eq!(
+        (undo_report.total, undo_report.ok, undo_report.skipped, undo_report.failed),
+        (3, 2, 1, 0)
+    );
+    assert_eq!(undo_report.outcomes[0].eco_prev, Some(false));
+    assert_eq!(undo_report.outcomes[1].eco_prev, Some(true));
+    assert_eq!(undo_report.outcomes[2].status, ActionStatus::Skipped(SkipReason::Other));
+    assert_eq!(undo_report.outcomes[2].eco_prev, None);
+    assert!(undo_report.undo.is_none(), "an undo report is not journaled again");
+    assert_eq!(
+        fake.calls(),
+        vec![
+            (ActionVerb::Quiet, 1),
+            (ActionVerb::Quiet, 2),
+            (ActionVerb::Quiet, 3),
+            (ActionVerb::Unquiet, 1),
+            (ActionVerb::Quiet, 2),
+        ],
+        "known previous states are restored, unknown ones are never guessed"
+    );
     svc.shutdown_and_join();
 }
 

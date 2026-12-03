@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+use crate::core::action::model::{ActionReport, ActionStatus, ActionVerb};
 use crate::core::action::{ActionService, SubmitError};
 use crate::modules::cpu::model::RawProcessCpuRow;
 
@@ -166,9 +167,41 @@ impl CpuTableState {
         }
         for report in reports {
             self.pending_actions = self.pending_actions.saturating_sub(1);
+            self.apply_action_report(&report);
             self.last_action_msg = Some((report.summary, Instant::now()));
             self.dirty = true;
             crate::core::request_process_scan();
+        }
+    }
+
+    /// Applies the EcoQoS half of a structured report without guessing a direction.
+    fn apply_action_report(&mut self, report: &ActionReport) {
+        if !matches!(report.verb, ActionVerb::Quiet | ActionVerb::Unquiet) {
+            return;
+        }
+        for outcome in &report.outcomes {
+            let key = (outcome.target.pid, outcome.target.id.start_time);
+            match (&outcome.status, report.eco_enable) {
+                (ActionStatus::Ok, Some(enable)) => {
+                    self.record_eco_override(key.0, key.1, enable);
+                    if enable {
+                        crate::platform::qos::pending_insert(key, Some(true));
+                    }
+                }
+                (ActionStatus::Ok, None) => {
+                    // A mixed restore has no single report-wide value; its per-target
+                    // previous state is the value that was just applied.
+                    if let Some(prev) = outcome.eco_prev {
+                        self.record_eco_override(key.0, key.1, prev);
+                        if prev {
+                            crate::platform::qos::pending_insert(key, Some(true));
+                        }
+                    } else {
+                        self.apply_eco_rollbacks(&[(key, None)]);
+                    }
+                }
+                (_, _) => self.apply_eco_rollbacks(&[(key, outcome.eco_prev)]),
+            }
         }
     }
 

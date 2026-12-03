@@ -101,6 +101,8 @@ pub struct ActionOutcome {
     pub status: ActionStatus,
     pub detail: String,
     pub reclaimed_bytes: Option<u64>,
+    /// EcoQoS state observed before the action; None when unknown or not an eco action.
+    pub eco_prev: Option<bool>,
 }
 
 /// Enough information to reverse the successful half of an action.
@@ -122,6 +124,8 @@ pub struct ActionReport {
     pub reclaimed_bytes: u64,
     pub outcomes: Vec<ActionOutcome>,
     pub undo: Option<UndoToken>,
+    /// EcoQoS value applied by Quiet/Unquiet; None for other verbs and mixed restores.
+    pub eco_enable: Option<bool>,
     pub summary: String,
 }
 

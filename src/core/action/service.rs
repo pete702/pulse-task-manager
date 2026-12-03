@@ -4,11 +4,14 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use super::model::{
-    ActionOutcome, ActionReport, ActionRequest, ActionScope, ActionStatus, ActionTarget,
-    ActionVerb, SkipReason, UndoToken,
+use self::service_exec::{
+    execute_request, execute_restore, panic_request_report, panic_restore_report, scope_for,
 };
-use super::ops::{classify_error, ProcessOps, RealOps};
+use super::model::{ActionReport, ActionRequest, ActionTarget, ActionVerb, UndoToken};
+use super::ops::{ProcessOps, RealOps};
+
+#[path = "service_exec.rs"]
+mod service_exec;
 
 /// Legacy UI message: summary, optional single EcoQoS update, rollback pairs.
 pub(crate) type ActionMsg = (String, Option<(u32, u64, bool)>, Vec<((u32, u64), Option<bool>)>);
@@ -18,6 +21,7 @@ type LegacyJob = Box<dyn FnOnce() -> ActionMsg + Send + 'static>;
 enum JobKind {
     Legacy(LegacyJob),
     Request(ActionRequest),
+    RestoreEco(Vec<(ActionTarget, Option<bool>)>),
 }
 
 /// Queue depth: enough to absorb a burst, small enough to reject visibly.
@@ -180,28 +184,12 @@ impl ActionService {
         })
     }
 
+    /// A mixed EcoQoS undo stays one job so every target is restored by one report.
     fn submit_restore(&self, pairs: &[(ActionTarget, Option<bool>)]) -> Result<(), SubmitError> {
-        let mut enable = Vec::new();
-        let mut disable = Vec::new();
-        for (target, prev) in pairs {
-            if *prev == Some(true) {
-                enable.push(target.clone());
-            } else {
-                disable.push(target.clone());
-            }
+        if pairs.is_empty() {
+            return Ok(());
         }
-        if !enable.is_empty() {
-            self.submit_eco(ActionVerb::Quiet, enable)?;
-        }
-        if !disable.is_empty() {
-            self.submit_eco(ActionVerb::Unquiet, disable)?;
-        }
-        Ok(())
-    }
-
-    fn submit_eco(&self, verb: ActionVerb, targets: Vec<ActionTarget>) -> Result<(), SubmitError> {
-        let prev_eco = vec![None; targets.len()];
-        self.submit_request(ActionRequest { verb, scope: scope_for(&targets), targets, prev_eco })
+        self.enqueue(JobKind::RestoreEco(pairs.to_vec()))
     }
 
     /// Stops accepting work and joins the worker; safe to call more than once.
@@ -234,10 +222,20 @@ fn worker_loop(
                 let executed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     execute_request(ops.as_ref(), request)
                 }));
-                let report = executed.unwrap_or_else(|_| panic_report(fallback));
+                let report = executed.unwrap_or_else(|_| panic_request_report(fallback));
                 if let Some(token) = report.undo.clone() {
                     push_journal(&journal, token);
                 }
+                if report_tx.send(report).is_err() {
+                    break;
+                }
+            }
+            JobKind::RestoreEco(pairs) => {
+                let fallback = pairs.clone();
+                let executed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    execute_restore(ops.as_ref(), pairs)
+                }));
+                let report = executed.unwrap_or_else(|_| panic_restore_report(fallback));
                 if report_tx.send(report).is_err() {
                     break;
                 }
@@ -252,163 +250,6 @@ fn push_journal(journal: &Journal, token: UndoToken) {
     while guard.len() > UNDO_JOURNAL_CAP {
         guard.pop_front();
     }
-}
-
-fn execute_request(ops: &dyn ProcessOps, request: ActionRequest) -> ActionReport {
-    validate_request(&request);
-    let mut outcomes = Vec::with_capacity(request.targets.len());
-    let mut ok = 0usize;
-    let mut skipped = 0usize;
-    let mut failed = 0usize;
-    let mut reclaimed_bytes = 0u64;
-    let mut frozen = Vec::new();
-    let mut quieted: Vec<(ActionTarget, Option<bool>)> = Vec::new();
-
-    for (index, target) in request.targets.iter().enumerate() {
-        let prev = request.prev_eco.get(index).copied().flatten();
-        match run_one(ops, request.verb, target) {
-            Ok(reclaimed) => {
-                ok += 1;
-                if let Some(bytes) = reclaimed {
-                    reclaimed_bytes = reclaimed_bytes.saturating_add(bytes);
-                }
-                if request.verb == ActionVerb::Freeze {
-                    frozen.push(target.clone());
-                }
-                if request.verb == ActionVerb::Quiet {
-                    quieted.push((target.clone(), prev));
-                }
-                outcomes.push(ActionOutcome {
-                    target: target.clone(),
-                    status: ActionStatus::Ok,
-                    detail: success_detail(request.verb, target, reclaimed),
-                    reclaimed_bytes: reclaimed,
-                });
-            }
-            Err(message) => {
-                let reason = classify_error(&message);
-                let status = if reason == SkipReason::Other {
-                    failed += 1;
-                    ActionStatus::Failed(message.clone())
-                } else {
-                    skipped += 1;
-                    ActionStatus::Skipped(reason)
-                };
-                outcomes.push(ActionOutcome {
-                    target: target.clone(),
-                    status,
-                    detail: format!("{}: {message}", reason.label()),
-                    reclaimed_bytes: None,
-                });
-            }
-        }
-    }
-
-    let undo = match request.verb {
-        ActionVerb::Freeze if !frozen.is_empty() => Some(UndoToken::Resume(frozen)),
-        ActionVerb::Quiet if !quieted.is_empty() => Some(UndoToken::RestoreEco(quieted)),
-        _ => None,
-    };
-    let summary =
-        build_summary(request.verb, request.targets.len(), ok, skipped, failed, reclaimed_bytes);
-    ActionReport {
-        verb: request.verb,
-        scope: request.scope,
-        total: request.targets.len(),
-        ok,
-        skipped,
-        failed,
-        reclaimed_bytes,
-        outcomes,
-        undo,
-        summary,
-    }
-}
-
-fn validate_request(request: &ActionRequest) {
-    debug_assert!(ActionVerb::ALL.contains(&request.verb));
-    if let Some(first) = request.targets.first() {
-        debug_assert_eq!(request.scope.primary(), first.id);
-    }
-    debug_assert!(request.prev_eco.is_empty() || request.prev_eco.len() == request.targets.len());
-}
-
-fn run_one(
-    ops: &dyn ProcessOps,
-    verb: ActionVerb,
-    target: &ActionTarget,
-) -> Result<Option<u64>, String> {
-    match verb {
-        ActionVerb::Trim => ops.trim(target),
-        ActionVerb::Freeze => ops.freeze(target).map(|()| None),
-        ActionVerb::Thaw => ops.thaw(target).map(|()| None),
-        ActionVerb::Quiet => ops.quiet(target).map(|()| None),
-        ActionVerb::Unquiet => ops.unquiet(target).map(|()| None),
-        ActionVerb::End => ops.end(target).map(|()| None),
-    }
-}
-
-fn success_detail(verb: ActionVerb, target: &ActionTarget, reclaimed: Option<u64>) -> String {
-    match (verb, reclaimed) {
-        (ActionVerb::Trim, Some(bytes)) => {
-            format!("Trimmed {} ({} bytes reclaimed)", target.name, bytes)
-        }
-        _ => format!("{} {} (PID {})", verb.label(), target.name, target.pid),
-    }
-}
-
-fn panic_report(request: ActionRequest) -> ActionReport {
-    let total = request.targets.len();
-    let outcomes = request
-        .targets
-        .iter()
-        .map(|target| ActionOutcome {
-            target: target.clone(),
-            status: ActionStatus::Failed(PANIC_FALLBACK.to_owned()),
-            detail: PANIC_FALLBACK.to_owned(),
-            reclaimed_bytes: None,
-        })
-        .collect();
-    ActionReport {
-        verb: request.verb,
-        scope: request.scope,
-        total,
-        ok: 0,
-        skipped: 0,
-        failed: total,
-        reclaimed_bytes: 0,
-        outcomes,
-        undo: None,
-        summary: build_summary(request.verb, total, 0, 0, total, 0),
-    }
-}
-
-fn build_summary(
-    verb: ActionVerb,
-    total: usize,
-    ok: usize,
-    skipped: usize,
-    failed: usize,
-    reclaimed: u64,
-) -> String {
-    let mut summary = format!("{}: {}/{} ok", verb.label(), ok, total);
-    if skipped > 0 {
-        summary.push_str(&format!(", {skipped} skipped"));
-    }
-    if failed > 0 {
-        summary.push_str(&format!(", {failed} failed"));
-    }
-    if reclaimed > 0 {
-        summary.push_str(&format!(", {reclaimed} bytes reclaimed"));
-    }
-    summary
-}
-
-fn scope_for(targets: &[ActionTarget]) -> ActionScope {
-    let id = targets
-        .first()
-        .map_or_else(|| crate::modules::cpu::model::ProcessId::new(0, 0), |target| target.id);
-    ActionScope::Member(id)
 }
 
 impl Drop for ActionService {

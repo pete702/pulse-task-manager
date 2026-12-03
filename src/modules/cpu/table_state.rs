@@ -304,6 +304,9 @@ impl CpuTableState {
         self.dirty = true;
     }
 }
+#[cfg(test)]
+#[path = "table_state_action_tests.rs"]
+mod table_state_action_tests;
 #[path = "table_state_deltas.rs"]
 mod table_state_deltas;
 #[cfg(test)]

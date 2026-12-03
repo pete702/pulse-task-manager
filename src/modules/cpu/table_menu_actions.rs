@@ -17,7 +17,7 @@ fn ct_ok(t: &GroupTarget) -> bool {
     t.creation_time
         .is_none_or(|ct| crate::modules::memory::query_creation_time_by_pid(t.pid) == Some(ct))
 }
-fn action_target(t: &GroupTarget) -> ActionTarget {
+pub(crate) fn action_target(t: &GroupTarget) -> ActionTarget {
     ActionTarget {
         id: ProcessId::new(t.pid, t.start_time),
         pid: t.pid,
@@ -26,7 +26,7 @@ fn action_target(t: &GroupTarget) -> ActionTarget {
         exe_path: t.exe_path.as_deref().map(Arc::from),
     }
 }
-fn member_scope(state: &CpuTableState, targets: &[GroupTarget]) -> ActionScope {
+pub(crate) fn member_scope(state: &CpuTableState, targets: &[GroupTarget]) -> ActionScope {
     let id = targets.first().map_or_else(
         || ProcessId::new(state.selected_pid.unwrap_or(0), state.selected_start_time.unwrap_or(0)),
         |t| ProcessId::new(t.pid, t.start_time),
@@ -46,53 +46,22 @@ pub(crate) fn spawn_trim(state: &mut CpuTableState, targets: Vec<GroupTarget>, _
 pub(crate) fn spawn_eco(
     state: &mut CpuTableState,
     targets: Vec<GroupTarget>,
-    name: String,
+    _name: String,
     enable: bool,
 ) {
-    let keys: Vec<(u32, u64)> = targets.iter().map(|t| (t.pid, t.start_time)).collect();
-    let prevs: Vec<Option<bool>> =
+    let scope = member_scope(state, &targets);
+    let prev_eco: Vec<Option<bool>> =
         targets.iter().map(|t| state.eco_override(t.pid, t.start_time)).collect();
-    let total = targets.len();
-    let (lead, lst) = (targets[0].pid, targets[0].start_time);
-    let pairs: Vec<(GroupTarget, Option<bool>)> = targets.into_iter().zip(prevs).collect();
-    wk(state);
-    let submitted = state.spawn_menu_action(move || {
-        let (mut ok, mut last) = (0, String::new());
-        let mut rollbacks: Vec<((u32, u64), Option<bool>)> = Vec::new();
-        for (idx, (t, prev)) in pairs.into_iter().enumerate() {
-            if idx == 0 && !ct_ok(&t) {
-                last = "identity mismatch".to_owned();
-                rollbacks.push(((t.pid, t.start_time), prev));
-                continue;
-            }
-            let _pid = t.pid;
-            let _ct = t.creation_time;
-            match q::set_process_eco_qos(t.pid, &t.name, t.creation_time, t.exe_path, enable) {
-                Ok(()) => {
-                    if _ct.is_none_or(|c| {
-                        crate::modules::memory::query_creation_time_by_pid(_pid) == Some(c)
-                    }) {
-                        ok += 1;
-                    } else {
-                        last = "identity mismatch".to_owned();
-                        rollbacks.push(((t.pid, t.start_time), prev));
-                    }
-                }
-                Err(e) => {
-                    last = e;
-                    rollbacks.push(((t.pid, t.start_time), prev));
-                }
-            }
-        }
-        let v = if enable { "enabled" } else { "disabled" };
-        if total == 1 {
-            let m = if ok == 1 { format!("EcoQoS {v}") } else { format!("EcoQoS blocked: {last}") };
-            (m, (ok == 1).then_some((lead, lst, enable)), rollbacks)
-        } else {
-            (format!("EcoQoS {v} for {ok}/{total} processes in {name} group"), None, rollbacks)
-        }
+    let keys: Vec<(u32, u64)> = targets.iter().map(|t| (t.pid, t.start_time)).collect();
+    let action_targets: Vec<ActionTarget> = targets.iter().map(action_target).collect();
+    let verb = if enable { ActionVerb::Quiet } else { ActionVerb::Unquiet };
+    let submitted = state.submit_action_request(ActionRequest {
+        verb,
+        scope,
+        targets: action_targets,
+        prev_eco,
     });
-    // Optimistic override only after the job really reached the worker.
+    // Optimistic override only after the request really reached the worker.
     if submitted {
         for (pid, st) in keys {
             state.record_eco_override(pid, st, enable);
