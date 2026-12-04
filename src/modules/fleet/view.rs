@@ -2,11 +2,13 @@
 //! Rendering only; all selection, filter and sort logic lives in `view_state`.
 use eframe::egui;
 
+use crate::modules::cpu::table_state::CpuTableState;
 use crate::theme::colors;
 use crate::theme::typography::TextRole;
 use crate::ui::pill::{self, ButtonKind};
 
 use super::model::{FleetMember, FleetRow};
+use super::view_action_ui::render_action_bar;
 use super::view_row::{
     coverage_text, gib_text, member_disk_text, member_name_text, outlier_chip, pct_text, rate_text,
     FleetCols,
@@ -35,9 +37,16 @@ pub fn render_mode_toggle(ui: &mut egui::Ui, state: &mut FleetsViewState) {
     });
 }
 
-/// Header, filters and the vertically scrolling fleet list.
-pub fn render_fleets(ui: &mut egui::Ui, fleets: &[FleetRow], state: &mut FleetsViewState) {
+/// Header, filters, action bar and the vertically scrolling fleet list.
+pub fn render_fleets(
+    ui: &mut egui::Ui,
+    fleets: &[FleetRow],
+    state: &mut FleetsViewState,
+    cpu_state: &mut CpuTableState,
+) {
     render_controls(ui, fleets, state);
+    ui.add_space(4.0);
+    render_action_bar(ui, fleets, state, cpu_state);
     ui.add_space(4.0);
     let mut sorted = fleets.to_vec();
     sort_fleets(&mut sorted, state.sort, state.sort_asc);

@@ -67,6 +67,7 @@ impl CpuTableState {
         request: crate::core::action::model::ActionRequest,
     ) -> bool {
         self.last_action_msg = Some(("Working...".to_owned(), Instant::now()));
+        self.last_action_report = None;
         #[cfg(test)]
         if self.force_unavailable_actions {
             self.last_action_msg =
@@ -175,6 +176,7 @@ impl CpuTableState {
         }
         for report in reports {
             self.pending_actions = self.pending_actions.saturating_sub(1);
+            self.last_action_report = Some(report.clone());
             self.apply_action_report(&report);
             if report.verb == ActionVerb::Trim
                 && self.memory_trim_scope == Some(report.scope.primary())
@@ -257,5 +259,10 @@ impl CpuTableState {
     /// True while at least one submitted action is still waiting for its result.
     pub(crate) fn actions_busy(&self) -> bool {
         self.pending_actions > 0
+    }
+
+    /// True when the action runner retains a reversible report.
+    pub fn action_undo_available(&self) -> bool {
+        self.actions.as_ref().is_some_and(|svc| svc.has_undo())
     }
 }

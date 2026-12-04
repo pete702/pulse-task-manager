@@ -1,3 +1,4 @@
+use crate::core::action::model::ActionReport;
 pub(crate) use crate::core::action::ActionMsg;
 use crate::core::action::ActionService;
 use crate::modules::cpu::model::{ProcessCpuItem, ProcessId, RawProcessCpuRow};
@@ -42,6 +43,8 @@ pub struct CpuTableState {
     pub selected_exe_path: Option<String>,
     pub paused: bool,
     pub last_action_msg: Option<(String, Instant)>,
+    /// Most recent structured report, kept for the Fleet action result strip.
+    pub last_action_report: Option<ActionReport>,
     /// Memory-tab trim status, kept separate from the process-table action line.
     pub(crate) memory_trim_msg: Option<String>,
     /// Scope of the in-flight Memory-tab trim, used to match its report.
@@ -90,6 +93,7 @@ impl Default for CpuTableState {
             selected_exe_path: None,
             paused: false,
             last_action_msg: None,
+            last_action_report: None,
             memory_trim_msg: None,
             memory_trim_scope: None,
             memory_deep_clean_msg: None,

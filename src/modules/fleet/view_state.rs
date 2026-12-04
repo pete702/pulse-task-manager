@@ -2,9 +2,11 @@
 //! No egui and no snapshots: everything here is testable in isolation.
 use std::collections::HashSet;
 
+use crate::core::action::model::ActionTarget;
 use crate::modules::cpu::model::ProcessId;
 
 use super::model::{FleetKey, FleetRow};
+use super::view_actions::FleetScope;
 
 /// Column a fleet row can be sorted by. GPU is intentionally absent until the
 /// coverage story is as solid as the other metrics.
@@ -41,6 +43,12 @@ pub struct FleetsViewState {
     pub filter: FleetFilter,
     pub search: String,
     pub compact: bool,
+    /// Scope used by the action bar for the current selection.
+    pub scope: FleetScope,
+    /// Whether the bounded per-process outcome list is expanded.
+    pub details_open: bool,
+    /// Targets waiting in the End confirmation modal.
+    pub pending_end: Option<Vec<ActionTarget>>,
     /// Temporary switch back to the old PID table while parity is incomplete.
     pub show_table: bool,
 }
@@ -55,6 +63,9 @@ impl Default for FleetsViewState {
             filter: FleetFilter::All,
             search: String::new(),
             compact: true,
+            scope: FleetScope::Fleet,
+            details_open: false,
+            pending_end: None,
             show_table: false,
         }
     }

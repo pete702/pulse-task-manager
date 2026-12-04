@@ -51,7 +51,7 @@ pub fn render_central_panel(
             ui.add_space(4.0);
             if !fleets_view.show_table {
                 let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
-                return fleet_view::render_fleets(ui, rows, fleets_view);
+                return fleet_view::render_fleets(ui, rows, fleets_view, cpu_table_state);
             }
             let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
             let Some((snap, cpu)) = pair else { return render_awaiting(ui) };

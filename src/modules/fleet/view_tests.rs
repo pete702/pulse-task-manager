@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::modules::cpu::model::ProcessId;
 
 use super::model::{FleetCoverage, FleetKey, FleetMember, FleetRow, Outlier, OutlierKind};
+use super::view_actions::FleetScope;
 use super::view_row::{
     coverage_text, gib_text, member_disk_text, outlier_chip, pct_text, rate_text,
 };
@@ -96,6 +97,9 @@ fn defaults_keep_the_read_only_screen_compact_and_fleet_first() {
     assert!(!state.show_table);
     assert!(state.expanded.is_empty());
     assert!(state.selected.is_none());
+    assert_eq!(state.scope, FleetScope::Fleet);
+    assert!(!state.details_open);
+    assert!(state.pending_end.is_none());
 }
 
 #[test]

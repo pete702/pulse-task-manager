@@ -4,6 +4,8 @@ pub mod model;
 mod outlier;
 mod selftest;
 pub mod view;
+mod view_action_ui;
+pub mod view_actions;
 mod view_row;
 pub mod view_state;
 
