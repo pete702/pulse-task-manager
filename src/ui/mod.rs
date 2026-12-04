@@ -16,7 +16,6 @@ pub mod snapshot_age;
 pub mod sparkline;
 pub mod status_bar;
 pub mod system_gpu_tab;
-pub mod system_services_view;
 pub mod table_kit;
 pub mod telemetry_sparks;
 pub mod three_walls;

@@ -29,7 +29,6 @@ pub mod pick_window;
 pub mod process_error;
 pub mod protected;
 pub mod qos;
-pub mod services_startup;
 pub mod suspend;
 #[cfg(any(target_os = "windows", test))]
 mod suspend_identity;

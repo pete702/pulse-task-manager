@@ -11,9 +11,6 @@ use crate::modules::cpu::table_state::CpuTableState;
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::{card_frame, colors, OPTIMAL_EMERALD};
-use crate::ui::system_services_view::{
-    render_compact_bar, render_services_view, render_startup_view, SystemViewMode,
-};
 
 #[path = "system_gpu_chart.rs"]
 pub mod system_gpu_chart;
@@ -196,52 +193,44 @@ fn upper_column_widths(available: f32, gap: f32) -> (f32, f32) {
     (left.max(120.0), (usable - left).max(160.0))
 }
 
-/// Renders the live System tab with GPU cockpit and two read-only diagnostic views.
+/// Renders the live System tab: GPU cockpit plus process GPU consumers.
 pub fn render_system_gpu_tab(
     ui: &mut egui::Ui,
     snapshot: &Option<Arc<SystemSnapshot>>,
     cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
-    let mode = render_compact_bar(ui);
-    match mode {
-        SystemViewMode::GpuVram => {
-            let adapters = background_adapters();
-            let snap = snapshot.as_ref().and_then(|s| s.gpu.clone()).unwrap_or_default();
-            // Same active-time base as the CPU/Memory/Storage charts, so F10 pause
-            // and tray-hide compress time identically on every page.
-            let chart_now = snapshot
-                .as_ref()
-                .and_then(|s| s.memory.as_ref().map(|m| m.sample_elapsed_secs))
-                .unwrap_or_else(|| snapshot.as_ref().map_or(0.0, |s| s.uptime_secs as f64));
-            let (left, right) =
-                upper_column_widths(ui.available_width(), ui.spacing().item_spacing.x);
-            // Force top_down: allocate_ui inside horizontal inherits the row layout.
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left, UPPER_H),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| render_adapter_card(ui, &adapters, &snap, raw_processes(snapshot)),
-                );
-                ui.allocate_ui_with_layout(
-                    egui::vec2(right, UPPER_H),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| system_gpu_chart::render_gpu_chart(ui, &adapters, &snap, chart_now),
-                );
-            });
-            ui.add_space(6.0);
-            system_gpu_table::render_gpu_table(
-                ui,
-                raw_processes(snapshot),
-                &snap,
-                &adapters,
-                cpu_state,
-                cmds,
-            );
-        }
-        SystemViewMode::Services => render_services_view(ui, cpu_state, cmds),
-        SystemViewMode::Startup => render_startup_view(ui),
-    }
+    let adapters = background_adapters();
+    let snap = snapshot.as_ref().and_then(|s| s.gpu.clone()).unwrap_or_default();
+    // Same active-time base as the CPU/Memory/Storage charts, so F10 pause
+    // and tray-hide compress time identically on every page.
+    let chart_now = snapshot
+        .as_ref()
+        .and_then(|s| s.memory.as_ref().map(|m| m.sample_elapsed_secs))
+        .unwrap_or_else(|| snapshot.as_ref().map_or(0.0, |s| s.uptime_secs as f64));
+    let (left, right) = upper_column_widths(ui.available_width(), ui.spacing().item_spacing.x);
+    // Force top_down: allocate_ui inside horizontal inherits the row layout.
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(left, UPPER_H),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| render_adapter_card(ui, &adapters, &snap, raw_processes(snapshot)),
+        );
+        ui.allocate_ui_with_layout(
+            egui::vec2(right, UPPER_H),
+            egui::Layout::top_down(egui::Align::LEFT),
+            |ui| system_gpu_chart::render_gpu_chart(ui, &adapters, &snap, chart_now),
+        );
+    });
+    ui.add_space(6.0);
+    system_gpu_table::render_gpu_table(
+        ui,
+        raw_processes(snapshot),
+        &snap,
+        &adapters,
+        cpu_state,
+        cmds,
+    );
 }
 
 fn raw_processes(snapshot: &Option<Arc<SystemSnapshot>>) -> &[RawProcessCpuRow] {

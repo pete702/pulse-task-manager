@@ -10,7 +10,6 @@ use crate::modules::cpu::table_state::CpuTableState;
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::{card_frame, colors};
-use crate::ui::primitives::pill_button_colored;
 use colors::ACCENT_CYAN;
 use eframe::egui;
 use std::sync::{Mutex, OnceLock};
@@ -38,18 +37,6 @@ static TABLE: OnceLock<Mutex<TableUi>> = OnceLock::new();
 
 fn table_ui() -> &'static Mutex<TableUi> {
     TABLE.get_or_init(|| Mutex::new(TableUi::new()))
-}
-
-pub fn render_gpu_filter(ui: &mut egui::Ui) {
-    let mut st = table_ui().lock().unwrap_or_else(|e| e.into_inner());
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.add(egui::TextEdit::singleline(&mut st.search).hint_text("Search").desired_width(120.0));
-        let all_col = if !st.active_only { ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-        let active_col = if st.active_only { ACCENT_CYAN } else { colors::TEXT_SECONDARY };
-        let all = pill_button_colored(ui, "All", all_col).clicked();
-        let active = pill_button_colored(ui, "Active Only", active_col).clicked();
-        st.active_only = active || (st.active_only && !all);
-    });
 }
 
 /// Header button. Pure w.r.t. the table state: the caller applies the click afterwards.
