@@ -1,5 +1,11 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.36]
+- **fleets**: the Processes tab opens a fleet screen with app rows, members, outlier chips, sorting, filters and search; a temporary `Table` switch keeps the old table until parity.
+- **fleets**: Trim, Freeze/Thaw, Quiet/Unquiet and End run through the owned action service with per-member results, details and undo.
+- **fleets**: every CPU/RAM/Disk/GPU value opens a truth popover with source, age, scope and coverage; missing counters render `--`.
+- **memory**: the RAM bar splits into in-use, OS cache and free.
+- **system**: the read-only Services and Startup views are gone; System shows GPU/VRAM only.
 ## [0.6.35]
 - **storage**: volumes report active time, average latency, bus and model from real IOCTLs; a driver that keeps no time counters shows `--` instead of a fake 100%.
 - **storage**: spanned volumes (`L:` across disks 1 and 3) are one card grouped by their exact disk set, with a per-disk split note.
