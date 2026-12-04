@@ -214,6 +214,7 @@ pub fn render_chrome(
     let screen = ctx.screen_rect();
     let top_h = layout::top_bar_h(screen.width(), screen.height());
     let status_h = layout::status_bar_h(screen.height());
+    let status_content_h = layout::status_bar_content_h(status_h);
     egui::TopBottomPanel::top("top_header").exact_height(top_h).show(ctx, |ui| {
         render_top_panel(
             ui,
@@ -227,13 +228,14 @@ pub fn render_chrome(
     });
     if *sidebar_hidden {
         egui::TopBottomPanel::top("compact_tabs")
-            .exact_height(status_h)
+            .exact_height(layout::compact_tabs_h())
             .show(ctx, |ui| chrome::render_compact_tabs(ui, active_tab, cmds));
     }
     egui::TopBottomPanel::bottom("bottom_status_bar")
         .exact_height(status_h)
         .frame(crate::theme::status_bar_frame())
         .show(ctx, |ui| {
+            ui.set_min_height(status_content_h);
             chrome::render_status_bar(
                 ui,
                 active_processes,

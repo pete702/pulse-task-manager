@@ -4,6 +4,7 @@ use crate::core::persist;
 use crate::core::SystemSnapshot;
 use crate::platform::locale::os_locale_short;
 use crate::theme::colors;
+use crate::theme::typography::TextRole;
 use crate::ui::primitives::{pill_badge_tight, pill_button};
 use eframe::egui;
 use std::collections::{HashMap, VecDeque};
@@ -84,6 +85,36 @@ fn cached_drops(dropped: u64) -> Arc<str> {
     )
 }
 
+fn measure_text(ui: &egui::Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER).size().x
+}
+
+fn badge_width(ui: &egui::Ui, text: &str) -> f32 {
+    measure_text(ui, text, TextRole::LabelSm.font()) + 12.0
+}
+
+fn number_width(ui: &egui::Ui, text: &str) -> f32 {
+    measure_text(ui, text, egui::FontId::monospace(10.5)) + 10.0
+}
+
+fn button_width(ui: &egui::Ui, text: &str) -> f32 {
+    measure_text(ui, text, TextRole::LabelMd.font()) + ui.spacing().button_padding.x * 2.0 + 8.0
+}
+
+fn mode_badge(snap: &SystemSnapshot) -> (&'static str, egui::Color32) {
+    if let Some(ref mem) = snap.memory {
+        if mem.has_heavy_process {
+            ("MODE: GAMING / HEAVY APP", colors::ACCENT_RED)
+        } else if mem.ram_usage_percent() >= 75.0 {
+            ("MODE: WORKSTATION LOAD", colors::ACCENT_AMBER)
+        } else {
+            ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
+        }
+    } else {
+        ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
+    }
+}
+
 /// Numeric pill uses JetBrains Mono; text pills stay in Inter.
 fn pill_number(ui: &mut egui::Ui, text: &str, fg: egui::Color32) -> egui::Response {
     egui::Frame::none()
@@ -137,6 +168,10 @@ fn render_toast(ui: &egui::Ui, text: &str) {
         });
 }
 
+#[path = "status_bar_fit.rs"]
+mod status_fit;
+use self::status_fit::{fit_items, StatusItem, ITEM_GAP};
+
 /// Renders the bottom status bar as a single row of rounded information pills.
 pub fn render_status_bar(
     ui: &mut egui::Ui,
@@ -151,96 +186,160 @@ pub fn render_status_bar(
     let wide = bar_w >= 1480.0;
     let elevated = crate::platform::handle::is_app_elevated();
     let portable = persist::is_portable_mode();
-    ui.spacing_mut().item_spacing = egui::vec2(4.0, 0.0);
+    ui.spacing_mut().item_spacing = egui::vec2(ITEM_GAP, 0.0);
+
+    let latest_verdict = crate::core::blackbox::latest_verdict();
     let holder = receipt_tip();
     let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        pill_badge_tight(ui, "* READY", colors::ACCENT_CYAN);
-        let (badge, badge_color) =
-            if elevated { ("ADMIN", colors::ACCENT_CYAN) } else { ("USER", colors::ACCENT_AMBER) };
-        pill_badge_tight(ui, badge, badge_color);
-        if portable {
-            pill_badge_tight(ui, "PORTABLE", colors::ACCENT_CYAN);
+
+    let role = if elevated { "ADMIN" } else { "USER" };
+    let mut wanted = vec![
+        (StatusItem::Ready, badge_width(ui, "* READY")),
+        (StatusItem::Role, badge_width(ui, role)),
+    ];
+    if portable {
+        wanted.push((StatusItem::Portable, badge_width(ui, "PORTABLE")));
+    }
+    if !elevated {
+        let label = if mid { "Restart as Admin" } else { "Admin" };
+        wanted.push((StatusItem::AdminAction, button_width(ui, label)));
+    }
+    if crate::app_tray::admin_restart_failed() {
+        wanted.push((StatusItem::AdminRestartFailed, badge_width(ui, "ADMIN RESTART FAILED")));
+    }
+    if crate::app_tray::tray_icon_failed() {
+        wanted.push((StatusItem::TrayIconFailed, badge_width(ui, "TRAY ICON FAILED")));
+    }
+    if roomy {
+        if let Some(ref verdict) = latest_verdict {
+            wanted.push((StatusItem::Verdict, badge_width(ui, verdict)));
         }
-        if !elevated {
-            let label = if mid { "Restart as Admin" } else { "Admin" };
-            if pill_button(ui, label).clicked()
-                && crate::platform::instance::restart_as_admin(portable)
-            {
-                crate::app_tray::set_allow_real_close(true);
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
-        if crate::app_tray::admin_restart_failed() {
-            pill_badge_tight(ui, "ADMIN RESTART FAILED", colors::ACCENT_RED);
-        }
-        if crate::app_tray::tray_icon_failed() {
-            pill_badge_tight(ui, "TRAY ICON FAILED", colors::ACCENT_AMBER)
-                .on_hover_text("Tray icon could not be added after one retry");
-        }
-        let latest_verdict = crate::core::blackbox::latest_verdict();
+    }
+    wanted.push((StatusItem::LagReceipt, button_width(ui, "Lag-Receipt")));
+    if wide {
+        let text = cached_status(active_processes);
+        wanted.push((StatusItem::Status, badge_width(ui, text.as_ref())));
+    }
+    if persist::config_write_failed() {
+        wanted.push((StatusItem::ConfigWriteFailed, badge_width(ui, "CONFIG WRITE FAILED")));
+    }
+    if dropped_snapshots > 0 {
+        let text = cached_drops(dropped_snapshots);
+        wanted.push((StatusItem::Drops, number_width(ui, text.as_ref())));
+    }
+    if let Some(ref snap) = snapshot {
         if roomy {
-            if let Some(ref verdict) = latest_verdict {
-                pill_badge_tight(ui, verdict.as_str(), colors::ACCENT_AMBER)
-                    .on_hover_text("Latest stutter verdict (last 60 s)");
-            }
+            let text = cached_diag(snap.pulse_ram_mb, last_ui_ms);
+            wanted.push((StatusItem::Diag, number_width(ui, text.as_ref())));
         }
-        let holder = receipt_tip();
-        let last = holder.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let hint = last
-            .as_ref()
-            .map(|(msg, _)| msg.clone())
-            .or_else(|| latest_verdict.clone())
-            .unwrap_or_else(|| "Export last 60 seconds of blackbox samples".to_string());
-        if pill_button(ui, "Lag-Receipt").on_hover_text(hint).clicked() {
-            let msg = match crate::core::blackbox::export_lag_receipt() {
-                Ok(path) => format!("Exported: {}", path.display()),
-                Err(err) => format!("Export failed: {err}"),
-            };
-            let now = ui.input(|i| i.time);
-            *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, now));
+        if mid {
+            let (label, _) = mode_badge(snap);
+            wanted.push((StatusItem::Mode, badge_width(ui, label)));
         }
-        if wide {
-            pill_badge_tight(ui, cached_status(active_processes).as_ref(), colors::TEXT_SECONDARY);
+        if snap.cpu.as_ref().is_some_and(|cpu| {
+            cpu.total_pct >= CPU_ALERT_TIER_PCT || cpu.single_thread_bottleneck()
+        }) {
+            wanted.push((StatusItem::CpuAlert, badge_width(ui, "CPU ALERT")));
         }
-        if persist::config_write_failed() {
-            pill_badge_tight(ui, "CONFIG WRITE FAILED", colors::ACCENT_RED);
+        if roomy && snap.os_scheduler_jitter_ms > 0 {
+            let text = cached_jitter(snap.os_scheduler_jitter_ms);
+            wanted.push((StatusItem::Jitter, number_width(ui, text.as_ref())));
         }
-        if dropped_snapshots > 0 {
-            pill_number(ui, cached_drops(dropped_snapshots).as_ref(), colors::ACCENT_AMBER)
-                .on_hover_text("Snapshots dropped because the channel was full");
-        }
-        if let Some(ref snap) = snapshot {
-            if roomy {
-                let diag = cached_diag(snap.pulse_ram_mb, last_ui_ms);
-                pill_number(ui, diag.as_ref(), colors::ACCENT_CYAN)
-                    .on_hover_text("PULSE working set, UI frame time, and real OS locale");
-            }
-            if mid {
-                let (mode_badge, mode_color) = if let Some(ref mem) = snap.memory {
-                    if mem.has_heavy_process {
-                        ("MODE: GAMING / HEAVY APP", colors::ACCENT_RED)
-                    } else if mem.ram_usage_percent() >= 75.0 {
-                        ("MODE: WORKSTATION LOAD", colors::ACCENT_AMBER)
+    }
+    let visible = fit_items(bar_w, &wanted);
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        for item in visible {
+            match item {
+                StatusItem::Ready => {
+                    pill_badge_tight(ui, "* READY", colors::ACCENT_CYAN);
+                }
+                StatusItem::Role => {
+                    let (badge, color) = if elevated {
+                        ("ADMIN", colors::ACCENT_CYAN)
                     } else {
-                        ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
+                        ("USER", colors::ACCENT_AMBER)
+                    };
+                    pill_badge_tight(ui, badge, color);
+                }
+                StatusItem::Portable => {
+                    pill_badge_tight(ui, "PORTABLE", colors::ACCENT_CYAN);
+                }
+                StatusItem::AdminAction => {
+                    let label = if mid { "Restart as Admin" } else { "Admin" };
+                    if pill_button(ui, label).clicked()
+                        && crate::platform::instance::restart_as_admin(portable)
+                    {
+                        crate::app_tray::set_allow_real_close(true);
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                } else {
-                    ("MODE: DESKTOP IDLE", colors::ACCENT_CYAN)
-                };
-                pill_badge_tight(ui, mode_badge, mode_color);
-            }
-            if let Some(ref cpu) = snap.cpu {
-                if cpu.total_pct >= CPU_ALERT_TIER_PCT || cpu.single_thread_bottleneck() {
+                }
+                StatusItem::AdminRestartFailed => {
+                    pill_badge_tight(ui, "ADMIN RESTART FAILED", colors::ACCENT_RED);
+                }
+                StatusItem::TrayIconFailed => {
+                    pill_badge_tight(ui, "TRAY ICON FAILED", colors::ACCENT_AMBER)
+                        .on_hover_text("Tray icon could not be added after one retry");
+                }
+                StatusItem::Verdict => {
+                    if let Some(ref verdict) = latest_verdict {
+                        pill_badge_tight(ui, verdict.as_str(), colors::ACCENT_AMBER)
+                            .on_hover_text("Latest stutter verdict (last 60 s)");
+                    }
+                }
+                StatusItem::LagReceipt => {
+                    let hint = last
+                        .as_ref()
+                        .map(|(msg, _)| msg.clone())
+                        .or_else(|| latest_verdict.clone())
+                        .unwrap_or_else(|| "Export last 60 seconds of blackbox samples".to_owned());
+                    if pill_button(ui, "Lag-Receipt").on_hover_text(hint).clicked() {
+                        let msg = match crate::core::blackbox::export_lag_receipt() {
+                            Ok(path) => format!("Exported: {}", path.display()),
+                            Err(err) => format!("Export failed: {err}"),
+                        };
+                        let now = ui.input(|i| i.time);
+                        *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some((msg, now));
+                    }
+                }
+                StatusItem::Status => {
+                    pill_badge_tight(
+                        ui,
+                        cached_status(active_processes).as_ref(),
+                        colors::TEXT_SECONDARY,
+                    );
+                }
+                StatusItem::ConfigWriteFailed => {
+                    pill_badge_tight(ui, "CONFIG WRITE FAILED", colors::ACCENT_RED);
+                }
+                StatusItem::Drops => {
+                    pill_number(ui, cached_drops(dropped_snapshots).as_ref(), colors::ACCENT_AMBER)
+                        .on_hover_text("Snapshots dropped because the channel was full");
+                }
+                StatusItem::Diag => {
+                    if let Some(ref snap) = snapshot {
+                        let diag = cached_diag(snap.pulse_ram_mb, last_ui_ms);
+                        pill_number(ui, diag.as_ref(), colors::ACCENT_CYAN)
+                            .on_hover_text("PULSE working set, UI frame time, and real OS locale");
+                    }
+                }
+                StatusItem::Mode => {
+                    if let Some(ref snap) = snapshot {
+                        let (label, color) = mode_badge(snap);
+                        pill_badge_tight(ui, label, color);
+                    }
+                }
+                StatusItem::CpuAlert => {
                     pill_badge_tight(ui, "CPU ALERT", colors::ACCENT_RED);
                 }
-            }
-            if roomy && snap.os_scheduler_jitter_ms > 0 {
-                pill_number(
-                    ui,
-                    cached_jitter(snap.os_scheduler_jitter_ms).as_ref(),
-                    colors::TEXT_SECONDARY,
-                );
+                StatusItem::Jitter => {
+                    if let Some(ref snap) = snapshot {
+                        pill_number(
+                            ui,
+                            cached_jitter(snap.os_scheduler_jitter_ms).as_ref(),
+                            colors::TEXT_SECONDARY,
+                        );
+                    }
+                }
             }
         }
     });

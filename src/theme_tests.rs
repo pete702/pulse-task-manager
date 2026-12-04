@@ -62,8 +62,8 @@ fn test_status_bar_frame() {
     assert_eq!(frame.rounding, egui::Rounding::same(0.0));
     assert_eq!(frame.inner_margin.left, 12.0);
     assert_eq!(frame.inner_margin.right, 12.0);
-    assert_eq!(frame.inner_margin.top, 8.0);
-    assert_eq!(frame.inner_margin.bottom, 8.0);
+    assert_eq!(frame.inner_margin.top, 4.0);
+    assert_eq!(frame.inner_margin.bottom, 4.0);
 }
 
 #[test]

@@ -20,7 +20,7 @@ pub fn status_bar_frame() -> egui::Frame {
         .fill(colors::STATUS_BAR_BG)
         .stroke(egui::Stroke::new(colors::BORDER_WIDTH, colors::BORDER))
         .rounding(egui::Rounding::ZERO)
-        .inner_margin(egui::Margin::symmetric(layout::SPACE_LG, layout::SPACE_MD))
+        .inner_margin(egui::Margin::symmetric(layout::SPACE_LG, layout::SPACE_XS))
 }
 
 #[cfg(test)]

@@ -27,15 +27,25 @@ pub fn top_bar_h(width: f32, height: f32) -> f32 {
     }
 }
 
-/// Status bar height; quiet 26 px on low laptops.
+/// Status bar height; keeps 24 px controls uncropped on low laptops.
 pub fn status_bar_h(height: f32) -> f32 {
     if height < 800.0 {
-        26.0
+        34.0
     } else if height >= 950.0 {
-        32.0
+        40.0
     } else {
-        30.0
+        38.0
     }
+}
+
+/// Clear height inside the status bar after its vertical inner margins.
+pub fn status_bar_content_h(bar_h: f32) -> f32 {
+    (bar_h - 2.0 * SPACE_XS).max(0.0)
+}
+
+/// Compact tab strip height; fixed so its 20 px pills never crop.
+pub fn compact_tabs_h() -> f32 {
+    38.0
 }
 
 /// Mini-HUD geometry.
@@ -156,6 +166,22 @@ mod tests {
         assert!(page_scrolls(800.0));
         assert!(!page_scrolls(950.0));
         assert!(!page_scrolls(f32::NAN));
+    }
+
+    #[test]
+    fn status_bar_leaves_room_for_controls() {
+        assert_eq!(status_bar_h(700.0), 34.0);
+        assert_eq!(status_bar_h(800.0), 38.0);
+        assert_eq!(status_bar_h(950.0), 40.0);
+        for bar_h in [34.0, 38.0, 40.0] {
+            assert!(status_bar_content_h(bar_h) >= 24.0, "bar_h {bar_h}");
+        }
+    }
+
+    #[test]
+    fn compact_tabs_height_is_fixed() {
+        assert_eq!(compact_tabs_h(), 38.0);
+        assert!(compact_tabs_h() >= 24.0);
     }
 
     #[test]
