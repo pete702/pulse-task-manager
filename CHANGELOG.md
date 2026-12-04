@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.34]
+- **storage**: per-disk I/O no longer inherits the executable's drive; unattributed process I/O is explicit, and folder mounts resolve by volume GUID instead of `C:`.
+- **status bar**: 34/38/40 px heights with 24 px content, vertical centering and a priority fit that never clips.
+- **gpu**: PDH `MORE_DATA` retries with a larger buffer instead of dropping the counter for a tick.
+- **truth**: the health tooltip shows snapshot age, and the safe memory button is labelled `Trim inactive`.
 ## [0.6.33]
 - **scan**: process cadence follows 1 s active, 3 s background, 5 s tray; a scan over 250 ms backs off to 2 s for 10 s; accepted actions trigger an immediate rescan.
 - **safety**: suspend/resume accept NT_SUCCESS statuses, the owned action runner is joined before exit, Probe Off cannot open a socket, and tray-hidden stops periodic repaints.
