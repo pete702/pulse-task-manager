@@ -131,8 +131,12 @@ pub(crate) fn invalidate_probe_targets() {
 }
 
 pub(crate) fn tcp_rtt_ms() -> Option<f32> {
+    if !super::latency_probe::probe_enabled() {
+        return None;
+    }
     for addr in resolve_probe_targets() {
-        if probe_shutdown_requested() {
+        // The probe may be turned off while targets resolve; never connect after that.
+        if probe_shutdown_requested() || !super::latency_probe::probe_enabled() {
             return None;
         }
         let start = Instant::now();

@@ -58,6 +58,46 @@ fn disable_clears_history_without_fake_loss() {
 }
 
 #[test]
+fn queued_probe_after_disable_opens_no_socket_and_records_nothing() {
+    let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    set_probe_enabled(false);
+    let sockets = std::cell::Cell::new(0);
+    let outcome = worker::run_probe_command(probe_generation(), || {
+        sockets.set(sockets.get() + 1);
+        Some(9.9)
+    });
+    assert_eq!(outcome, worker::ProbeCommand::Skipped);
+    assert_eq!(sockets.get(), 0, "no socket work after Probe Off");
+    assert_eq!(probe_sample_count(), 0, "a skipped probe records no sample");
+    assert_eq!(probe_state().0, None);
+    set_probe_enabled(true);
+}
+
+#[test]
+fn enabled_probe_measures_and_records() {
+    let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    set_probe_enabled(true);
+    let sockets = std::cell::Cell::new(0);
+    let outcome = worker::run_probe_command(probe_generation(), || {
+        sockets.set(sockets.get() + 1);
+        Some(12.5)
+    });
+    assert_eq!(outcome, worker::ProbeCommand::Recorded);
+    assert_eq!(sockets.get(), 1);
+    assert_eq!(probe_state().0, Some(12.5));
+    assert!(probe_sample_count() >= 1);
+}
+
+#[test]
+fn disabled_probe_never_starts_tcp_connect() {
+    let _lock = TEST_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|e| e.into_inner());
+    set_probe_enabled(false);
+    assert_eq!(tcp_rtt_ms(), None, "no TCP connect while the probe is off");
+    assert_eq!(probe_sample_count(), 0);
+    set_probe_enabled(true);
+}
+
+#[test]
 fn sanitize_probe_target_strict() {
     assert_eq!(sanitize_probe_target(" 1.1.1.1:53 "), Some("1.1.1.1:53"));
     assert_eq!(sanitize_probe_target("dns.google"), Some("dns.google"));
