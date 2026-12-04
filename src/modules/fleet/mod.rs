@@ -8,6 +8,8 @@ mod view_action_ui;
 pub mod view_actions;
 mod view_row;
 pub mod view_state;
+pub mod view_truth;
+mod view_truth_ui;
 
 pub use selftest::run_selftest;
 
@@ -23,3 +25,6 @@ mod outlier_tests;
 #[cfg(test)]
 #[path = "view_tests.rs"]
 mod view_tests;
+#[cfg(test)]
+#[path = "view_truth_tests.rs"]
+mod view_truth_tests;

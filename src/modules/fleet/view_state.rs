@@ -7,6 +7,7 @@ use crate::modules::cpu::model::ProcessId;
 
 use super::model::{FleetKey, FleetRow};
 use super::view_actions::FleetScope;
+use super::view_truth::{TruthMetric, TruthOwner};
 
 /// Column a fleet row can be sorted by. GPU is intentionally absent until the
 /// coverage story is as solid as the other metrics.
@@ -51,6 +52,8 @@ pub struct FleetsViewState {
     pub pending_end: Option<Vec<ActionTarget>>,
     /// Temporary switch back to the old PID table while parity is incomplete.
     pub show_table: bool,
+    /// Metric cell whose truth popover is open, if any.
+    pub truth: Option<(TruthOwner, TruthMetric)>,
 }
 
 impl Default for FleetsViewState {
@@ -67,6 +70,7 @@ impl Default for FleetsViewState {
             details_open: false,
             pending_end: None,
             show_table: false,
+            truth: None,
         }
     }
 }

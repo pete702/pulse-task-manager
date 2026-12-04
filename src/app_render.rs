@@ -13,6 +13,7 @@ use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::fleet::model::FleetRow;
 use crate::modules::fleet::view as fleet_view;
 use crate::modules::fleet::view_state::FleetsViewState;
+use crate::modules::fleet::view_truth::TruthClock as FleetTruthClock;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::page::{self as mem_page};
 use crate::theme::layout;
@@ -42,6 +43,7 @@ pub fn render_central_panel(
     snapshot: &Option<Arc<SystemSnapshot>>,
     uptime_secs: u64,
     _telemetry_paused: &mut bool,
+    fleet_clock: FleetTruthClock,
     cmds: &mut Vec<AppCommand>,
 ) {
     ui.add_space(4.0);
@@ -51,7 +53,13 @@ pub fn render_central_panel(
             ui.add_space(4.0);
             if !fleets_view.show_table {
                 let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
-                return fleet_view::render_fleets(ui, rows, fleets_view, cpu_table_state);
+                return fleet_view::render_fleets(
+                    ui,
+                    rows,
+                    fleets_view,
+                    cpu_table_state,
+                    fleet_clock,
+                );
             }
             let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
             let Some((snap, cpu)) = pair else { return render_awaiting(ui) };
@@ -188,6 +196,7 @@ pub fn render_chrome(
     sidebar_hidden: &mut bool,
     close_to_tray: &mut bool,
     clock: TruthClock,
+    fleet_clock: FleetTruthClock,
     active_processes: u32,
     cmds: &mut Vec<AppCommand>,
 ) {
@@ -302,6 +311,7 @@ pub fn render_chrome(
                     snapshot,
                     uptime_secs,
                     telemetry_paused,
+                    fleet_clock,
                     cmds,
                 );
             };

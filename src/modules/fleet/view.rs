@@ -17,6 +17,7 @@ use super::view_state::{
     matches_filter, search_match, sort_fleets, FleetFilter, FleetSelection, FleetSortCol,
     FleetsViewState, SearchMatch,
 };
+use super::view_truth::TruthClock;
 
 /// `[ Fleets | Table ]` pills. The switch is temporary until the fleet screen
 /// reaches parity with the old PID table.
@@ -43,6 +44,7 @@ pub fn render_fleets(
     fleets: &[FleetRow],
     state: &mut FleetsViewState,
     cpu_state: &mut CpuTableState,
+    clock: TruthClock,
 ) {
     render_controls(ui, fleets, state);
     ui.add_space(4.0);
@@ -80,6 +82,7 @@ pub fn render_fleets(
             }
         }
     });
+    super::view_truth_ui::render_truth_popover(ui.ctx(), fleets, state, clock);
 }
 
 fn render_controls(ui: &mut egui::Ui, fleets: &[FleetRow], state: &mut FleetsViewState) {
@@ -220,6 +223,9 @@ fn draw_fleet_row(
         );
     }
     paint_fleet_numbers(ui, rect, f, cols);
+    if super::view_truth_ui::fleet_metric_click(ui, rect, f, state, cols) {
+        return;
+    }
     paint_fleet_status(ui, rect, f, cols);
     if let Some(chip) = outlier_chip(f) {
         ui.painter().text(
@@ -302,6 +308,9 @@ fn draw_member_row(
         }
     }
     paint_member_numbers(ui, rect, m, cols);
+    if super::view_truth_ui::member_metric_click(ui, rect, m, state, cols) {
+        return;
+    }
     paint_member_status(ui, rect, m, cols);
     if response.clicked() {
         state.selected = Some(FleetSelection::Member(m.id));

@@ -19,6 +19,7 @@ use crate::modules::memory::history::MemoryHistory;
 use crate::modules::network::latency_probe::LatencyProbe;
 use crate::modules::network::view::NetworkViewState;
 use crate::modules::storage::view::StorageViewState;
+use crate::ui::snapshot_age::snapshot_age_secs;
 
 pub struct PulseApp {
     pub(crate) snapshot_rx: mpsc::Receiver<Arc<SystemSnapshot>>,
@@ -314,6 +315,13 @@ impl eframe::App for PulseApp {
             last_ui_ms: self.last_ui_ms,
             snapshot_at: self.latest_snapshot_at,
         };
+        let fleet_clock = crate::modules::fleet::view_truth::TruthClock {
+            snapshot_age_secs: snapshot_age_secs(Instant::now(), self.latest_snapshot_at),
+            gpu_stale: latest_snapshot
+                .as_ref()
+                .and_then(|s| s.gpu.as_ref())
+                .is_some_and(|g| g.stale),
+        };
         let mut cmds = Vec::new();
         render_chrome(
             ctx,
@@ -332,6 +340,7 @@ impl eframe::App for PulseApp {
             &mut self.sidebar_hidden,
             &mut self.close_to_tray,
             truth_clock,
+            fleet_clock,
             active_processes,
             &mut cmds,
         );
