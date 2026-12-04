@@ -117,6 +117,53 @@ fn test_should_use_fast_process_cadence() {
 }
 
 #[test]
+fn test_scan_mode_selection_from_ui_state() {
+    use crate::app::scan_mode_for;
+    use crate::core::worker_policy::ScanMode;
+
+    assert_eq!(
+        scan_mode_for(ActiveTab::Processes, true, false, false, false),
+        ScanMode::Active,
+        "focused master process view scans every second"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Cpu, true, false, false, false),
+        ScanMode::Active,
+        "focused CPU process view scans every second"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Memory, true, false, false, false),
+        ScanMode::Background,
+        "another visible tab scans every three seconds"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Processes, false, false, false, false),
+        ScanMode::Background,
+        "an unfocused process view falls back to the background cadence"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Processes, true, true, false, false),
+        ScanMode::Tray,
+        "minimized scans every five seconds"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Cpu, false, false, true, false),
+        ScanMode::Tray,
+        "tray-hidden scans every five seconds"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Processes, true, false, false, true),
+        ScanMode::Paused,
+        "pause wins over visibility"
+    );
+    assert_eq!(
+        scan_mode_for(ActiveTab::Memory, false, true, true, true),
+        ScanMode::Paused,
+        "pause wins over minimize and tray"
+    );
+}
+
+#[test]
 fn test_failed_trim_backoff_window() {
     use crate::app_trim::{
         next_last_after_attempt, should_trigger_self_trim, SELF_TRIM_FAIL_BACKOFF_SECS,

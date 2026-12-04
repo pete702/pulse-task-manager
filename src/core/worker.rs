@@ -2,7 +2,8 @@
 
 use crate::core::worker_io::Wakeup;
 use crate::core::worker_loop::{spawn_worker, SpawnedWorker};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::core::worker_policy::ScanMode;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Per-instance control state shared with exactly one worker thread.
@@ -11,6 +12,7 @@ pub struct WorkerControl {
     pub alive: AtomicBool,
     pub paused: AtomicBool,
     pub scan_requested: AtomicBool,
+    scan_requests: AtomicU64,
     forced_unpark: AtomicBool,
     thread: Mutex<Option<std::thread::Thread>>,
 }
@@ -30,8 +32,13 @@ impl WorkerControl {
         if !self.alive.load(Ordering::Relaxed) {
             return false;
         }
+        self.scan_requests.fetch_add(1, Ordering::Relaxed);
         self.scan_requested.store(true, Ordering::Relaxed);
         self.unpark()
+    }
+    #[cfg(test)]
+    pub fn scan_requests(&self) -> u64 {
+        self.scan_requests.load(Ordering::Relaxed)
     }
     pub fn take_scan_request(&self) -> bool {
         self.scan_requested.swap(false, Ordering::Relaxed)
@@ -66,8 +73,8 @@ pub struct TelemetryWorker {
     rx: Option<std::sync::mpsc::Receiver<std::sync::Arc<crate::core::SystemSnapshot>>>,
     pub latest: crate::core::LatestSlot,
     pub is_minimized: Arc<AtomicBool>,
-    /// True when the Processes sub-tab is active (drives 3s vs 5s scan cadence).
-    pub processes_tab_active: Arc<AtomicBool>,
+    /// Adaptive process scan cadence selected by the UI frame.
+    scan_mode: Arc<AtomicU8>,
     /// Worker thread handle for instant wakeup via unpark().
     thread_handle: Option<std::thread::JoinHandle<()>>,
     /// Shutdown signal for graceful worker termination.
@@ -81,14 +88,14 @@ impl TelemetryWorker {
     pub fn new_with_rx(
         wakeup: Option<Wakeup>,
     ) -> (Self, std::sync::mpsc::Receiver<std::sync::Arc<crate::core::SystemSnapshot>>) {
-        let processes_tab_active = Arc::new(AtomicBool::new(false));
-        let spawned: SpawnedWorker = spawn_worker(wakeup, processes_tab_active.clone());
+        let scan_mode = Arc::new(AtomicU8::new(ScanMode::Background.as_u8()));
+        let spawned: SpawnedWorker = spawn_worker(wakeup, Arc::clone(&scan_mode));
         let control = Arc::clone(&spawned.control);
         let mut worker = TelemetryWorker {
             rx: Some(spawned.rx),
             latest: spawned.latest,
             is_minimized: spawned.is_minimized,
-            processes_tab_active,
+            scan_mode,
             thread_handle: spawned.handle,
             shutdown: spawned.shutdown,
             control,
@@ -97,9 +104,9 @@ impl TelemetryWorker {
         (worker, rx)
     }
 
-    /// Enables the 3-second process cadence while the Processes tab is visible.
-    pub fn set_fast_process_cadence(&self, fast: bool) {
-        self.processes_tab_active.store(fast, Ordering::Relaxed);
+    /// Applies the adaptive process scan cadence chosen by the UI frame.
+    pub fn set_scan_mode(&self, mode: ScanMode) {
+        self.scan_mode.store(mode.as_u8(), Ordering::Relaxed);
     }
 
     /// Sets minimized watchdog state for the worker loop.
@@ -180,5 +187,18 @@ mod control_tests {
         let (w1, _rx1) = spawn_telemetry_worker();
         let (w2, _rx2) = spawn_telemetry_worker();
         assert!(!Arc::ptr_eq(&w1.control, &w2.control));
+    }
+
+    #[test]
+    fn accepted_scan_requests_are_counted() {
+        let control = WorkerControl::default();
+        control.alive.store(true, Ordering::SeqCst);
+        control.set_thread(std::thread::current());
+        assert_eq!(control.scan_requests(), 0);
+        assert!(control.request_scan());
+        assert!(control.request_scan());
+        assert_eq!(control.scan_requests(), 2, "each accepted request is recorded");
+        assert!(control.take_scan_request(), "the worker still sees one pending scan");
+        assert!(!control.take_scan_request());
     }
 }

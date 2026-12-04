@@ -171,6 +171,10 @@ impl CpuTableState {
             self.last_action_msg = Some((report.summary, Instant::now()));
             self.dirty = true;
             crate::core::request_process_scan();
+            #[cfg(test)]
+            {
+                self.post_action_scan_requests = self.post_action_scan_requests.saturating_add(1);
+            }
         }
     }
 

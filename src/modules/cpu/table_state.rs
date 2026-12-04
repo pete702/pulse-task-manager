@@ -52,6 +52,8 @@ pub struct CpuTableState {
     pub(crate) force_reject_actions: bool,
     #[cfg(test)]
     pub(crate) force_unavailable_actions: bool,
+    #[cfg(test)]
+    pub(crate) post_action_scan_requests: u64,
     pub eco_overrides: HashMap<(u32, u64), EcoOverride>,
     pub(crate) eco_override_order: VecDeque<(u32, u64)>,
     pub confirm_kill: Option<(u32, Vec<crate::modules::cpu::table_menu::GroupTarget>, Instant)>,
@@ -88,6 +90,8 @@ impl Default for CpuTableState {
             force_reject_actions: false,
             #[cfg(test)]
             force_unavailable_actions: false,
+            #[cfg(test)]
+            post_action_scan_requests: 0,
             eco_overrides: HashMap::new(),
             eco_override_order: VecDeque::new(),
             confirm_kill: None,

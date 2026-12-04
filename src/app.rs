@@ -7,6 +7,7 @@ use eframe::egui;
 use crate::app_render::render_chrome;
 pub(crate) use crate::app_tray::should_use_fast_process_cadence;
 use crate::core::persist;
+use crate::core::worker_policy::ScanMode;
 use crate::core::{spawn_telemetry_worker_with_wakeup, SystemSnapshot, Wakeup};
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::page::CpuSubView;
@@ -51,6 +52,29 @@ pub struct PulseApp {
     #[cfg(target_os = "windows")]
     pub(crate) tray_rx: Option<std::sync::mpsc::Receiver<crate::platform::tray::TrayAction>>,
     pub(crate) tray_tooltip_last: Instant,
+}
+
+/// Derives the worker's process scan cadence from existing UI state. A paused
+/// stream wins over visibility, a hidden/minimized window wins over the tab,
+/// and the fast active cadence requires both a process view and window focus.
+pub(crate) fn scan_mode_for(
+    tab: crate::app_tabs::ActiveTab,
+    focused: bool,
+    minimized: bool,
+    tray_hidden: bool,
+    paused: bool,
+) -> ScanMode {
+    if paused {
+        return ScanMode::Paused;
+    }
+    if minimized || tray_hidden {
+        return ScanMode::Tray;
+    }
+    if focused && should_use_fast_process_cadence(tab) {
+        ScanMode::Active
+    } else {
+        ScanMode::Background
+    }
 }
 
 impl PulseApp {
@@ -117,8 +141,17 @@ impl eframe::App for PulseApp {
         }
         crate::app_tray::update(self, ctx);
         let is_minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        let tray_hidden = crate::core::worker_policy::is_tray_hidden();
         self.worker.set_minimized(is_minimized);
         self.worker.set_paused(self.telemetry_paused);
+        self.worker.set_scan_mode(scan_mode_for(
+            self.active_tab,
+            focused,
+            is_minimized,
+            tray_hidden,
+            self.telemetry_paused,
+        ));
         let just_minimized = is_minimized && !self.was_minimized;
         self.was_minimized = is_minimized;
         crate::app_trim::maybe_self_trim(
@@ -149,11 +182,17 @@ impl eframe::App for PulseApp {
             self.toggle_pause();
             ctx.request_repaint();
         }
+        self.worker.set_scan_mode(scan_mode_for(
+            self.active_tab,
+            focused,
+            is_minimized,
+            tray_hidden,
+            self.telemetry_paused,
+        ));
         let ingested = self.poll_snapshots();
         if ingested {
             ctx.request_repaint();
         }
-        self.worker.set_fast_process_cadence(should_use_fast_process_cadence(self.active_tab));
         crate::modules::network::latency_probe::set_fast_probe_mode(
             self.active_tab == crate::app_tabs::ActiveTab::Network && !self.telemetry_paused,
         );
@@ -236,7 +275,6 @@ impl eframe::App for PulseApp {
         self.last_ui_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.pointer_down = ctx.input(|i| i.pointer.any_down());
         self.save_state_if_needed(false);
-        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_millis(if focused {
             2000
         } else {

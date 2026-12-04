@@ -14,7 +14,7 @@ use crate::modules::storage::collector::StorageCollector;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::platform::win32_api::own_working_set_mb;
 use crate::platform::win32_cpu::init_cpu_brand_and_base_mhz;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -40,10 +40,7 @@ pub fn panic_recoveries() -> u32 {
     crate::core::worker_io::panic_recoveries()
 }
 
-pub fn spawn_worker(
-    wakeup: Option<Wakeup>,
-    processes_tab_active: Arc<AtomicBool>,
-) -> SpawnedWorker {
+pub fn spawn_worker(wakeup: Option<Wakeup>, scan_mode: Arc<AtomicU8>) -> SpawnedWorker {
     let (tx, rx): (SnapshotTx, mpsc::Receiver<Arc<SystemSnapshot>>) = mpsc::sync_channel(2);
     let latest = LatestSlot::new();
     let is_minimized = Arc::new(AtomicBool::new(false));
@@ -53,7 +50,7 @@ pub fn spawn_worker(
     let minimized_worker = is_minimized.clone();
     let shutdown_worker = shutdown.clone();
     let wakeup_worker = wakeup.clone();
-    let tab_active_worker = processes_tab_active;
+    let scan_mode_worker = scan_mode;
     let control = Arc::new(WorkerControl::default());
     let _ = PRIMARY_CONTROL.set(Arc::clone(&control));
     control.alive.store(true, Ordering::SeqCst);
@@ -87,6 +84,7 @@ pub fn spawn_worker(
             let mut last_timestamp_s = 0.0;
             let mut collector_primed = false;
             let mut last_scan_tick: u64 = 0;
+            let mut scan_guard = ScanGuard::default();
             loop {
                 if shutdown_worker.load(Ordering::Acquire) {
                     break;
@@ -110,14 +108,15 @@ pub fn spawn_worker(
                     continue;
                 }
                 let tick_work = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let ticks_since_scan = tick.saturating_sub(last_scan_tick);
-                    let fast = tab_active_worker.load(Ordering::Relaxed);
-                    let do_scan = should_scan_processes(
+                    let now_ticks = start_time.elapsed().saturating_sub(paused_accum).as_secs();
+                    let ticks_since_scan = now_ticks.saturating_sub(last_scan_tick);
+                    let mode = ScanMode::from_u8(scan_mode_worker.load(Ordering::Relaxed));
+                    let do_scan = scan_guard.should_scan(
+                        mode,
                         ticks_since_scan,
-                        fast,
                         wake || force_request,
-                        is_min,
                         tick == 0,
+                        now_ticks,
                     );
                     let candidate_s =
                         start_time.elapsed().saturating_sub(paused_accum).as_secs_f64();
@@ -130,13 +129,14 @@ pub fn spawn_worker(
                     };
                     let logical_cores = cpu.logical_cores;
                     let mut memory = collect_memory(&mut sys);
+                    let scan_start = Instant::now();
                     let mut scanned = false;
                     if do_scan {
                         let rows = cpu_collector.collect_process_cpu(&mut sys, logical_cores);
                         if !rows.is_empty() || !collector_primed {
                             collector_primed = true;
                             scanned = true;
-                            last_scan_tick = tick;
+                            last_scan_tick = now_ticks;
                             process_scan_id = process_scan_id.wrapping_add(1);
                             last_cpu_raw_rows = Arc::from(rows);
                             cpu.raw_processes = Arc::clone(&last_cpu_raw_rows);
@@ -159,6 +159,10 @@ pub fn spawn_worker(
                             last_spike = result.spike;
                         }
                     }
+                    let scan_duration_ms = scan_start.elapsed().as_secs_f32() * 1000.0;
+                    if scanned {
+                        scan_guard.observe(now_ticks, scan_duration_ms);
+                    }
                     if !scanned {
                         cpu.raw_processes = Arc::clone(&last_cpu_raw_rows);
                         cpu.process_count = last_cpu_raw_rows.len();
@@ -172,7 +176,7 @@ pub fn spawn_worker(
                     cpu.total_pct = cpu.total_pct.max(0.0);
                     cpu.hottest_core_pct = cpu.hottest_core_pct.max(0.0);
                     memory.latest_spike.clone_from(&last_spike);
-                    memory.scan_duration_ms = tick_start.elapsed().as_secs_f32() * 1000.0;
+                    memory.scan_duration_ms = scan_duration_ms;
                     memory.snapshot_id = tick + 1;
                     memory.process_scan_id = process_scan_id;
                     memory.sample_elapsed_secs = last_timestamp_s;
@@ -187,9 +191,16 @@ pub fn spawn_worker(
                         last_gpu = None;
                     }
                     let elapsed = tick_start.elapsed();
-                    let sleep_dur = worker_tick_interval(is_min)
-                        .saturating_sub(elapsed)
-                        .max(Duration::from_millis(50));
+                    let base_sleep = worker_tick_interval(is_min);
+                    let since_scan = now_ticks.saturating_sub(last_scan_tick);
+                    let until_scan = scan_guard
+                        .interval_ticks(mode, now_ticks)
+                        .map(|interval| interval.saturating_sub(since_scan))
+                        .filter(|&secs| secs > 0)
+                        .map(Duration::from_secs);
+                    let cadence_sleep = until_scan.map_or(base_sleep, |d| d.min(base_sleep));
+                    let sleep_dur =
+                        cadence_sleep.saturating_sub(elapsed).max(Duration::from_millis(50));
                     let before_sleep = Instant::now();
                     thread::park_timeout(sleep_dur);
                     let was_forced_unpark = control_worker.take_forced_unpark();

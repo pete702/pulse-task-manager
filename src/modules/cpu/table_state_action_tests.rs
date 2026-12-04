@@ -80,6 +80,23 @@ fn queue_full_preserves_optimistic_eco_state_and_accepted_submit_applies_it() {
 }
 
 #[test]
+fn accepted_action_report_requests_an_immediate_rescan() {
+    let fake = std::sync::Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Quiet, 8, FakeReply::Ok);
+    let mut state =
+        CpuTableState { actions: Some(ActionService::with_ops(fake)), ..Default::default() };
+
+    let before = state.post_action_scan_requests;
+    spawn_eco(&mut state, vec![gt(8, 80)], "app".to_owned(), true);
+    wait_for_report(&mut state);
+    assert_eq!(
+        state.post_action_scan_requests,
+        before + 1,
+        "an accepted action report must schedule a fresh process scan"
+    );
+}
+
+#[test]
 fn shutdown_actions_is_idempotent_and_rejects_later_submits() {
     let fake = std::sync::Arc::new(FakeOps::new());
     let mut state =

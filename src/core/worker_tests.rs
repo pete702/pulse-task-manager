@@ -10,8 +10,8 @@ mod tests {
     };
     use crate::core::worker_io::{publish, PublishResult};
     use crate::core::worker_policy::{
-        should_scan_processes, worker_tick_interval, WORKER_INTERVAL_MINIMIZED,
-        WORKER_INTERVAL_VISIBLE,
+        should_scan_processes, worker_tick_interval, ScanGuard, ScanMode,
+        WORKER_INTERVAL_MINIMIZED, WORKER_INTERVAL_VISIBLE,
     };
     use crate::core::{LatestSlot, SystemSnapshot};
     use std::sync::{mpsc, Arc};
@@ -123,27 +123,26 @@ mod tests {
     }
     #[test]
     fn test_process_scan_is_decoupled_from_ram_ticks() {
-        // (ticks_since_scan, fast, force_request, minimized, is_first_tick)
-        assert!(should_scan_processes(0, true, false, false, true), "first tick scans");
-        assert!(!should_scan_processes(1, true, false, false, false));
-        assert!(!should_scan_processes(2, true, false, false, false));
-        assert!(
-            should_scan_processes(3, true, false, false, false),
-            "fast steady-state: every 3 ticks"
-        );
-        assert!(!should_scan_processes(4, false, false, false, false));
-        assert!(
-            should_scan_processes(5, false, false, false, false),
-            "slow steady-state: every 5 ticks"
-        );
-        assert!(
-            should_scan_processes(3, true, false, false, false),
-            "immediate scan when switching to fast at 3"
-        );
-        assert!(should_scan_processes(1, true, true, false, false), "force_request triggers scan");
-        for t in 0..10 {
-            assert!(!should_scan_processes(t, true, false, true, t == 0), "minimized pauses scans");
-        }
+        assert!(should_scan_processes(ScanMode::Active, 0, false, true), "first tick scans");
+        assert!(!should_scan_processes(ScanMode::Active, 0, false, false));
+        assert!(should_scan_processes(ScanMode::Active, 1, false, false));
+        assert!(!should_scan_processes(ScanMode::Background, 2, false, false));
+        assert!(should_scan_processes(ScanMode::Background, 3, false, false));
+        assert!(!should_scan_processes(ScanMode::Tray, 4, false, false));
+        assert!(should_scan_processes(ScanMode::Tray, 5, false, false));
+        assert!(should_scan_processes(ScanMode::Active, 0, true, false), "force triggers scan");
+        assert!(should_scan_processes(ScanMode::Paused, 0, true, false), "pause still forces");
+        assert!(!should_scan_processes(ScanMode::Paused, 10, false, true), "pause never schedules");
+    }
+
+    #[test]
+    fn test_slow_scan_guard_extends_the_active_interval() {
+        let mut guard = ScanGuard::default();
+        assert!(guard.should_scan(ScanMode::Active, 1, false, false, 0));
+        guard.observe(0, 300.0);
+        assert!(!guard.should_scan(ScanMode::Active, 1, false, false, 5));
+        assert!(guard.should_scan(ScanMode::Active, 2, false, false, 5));
+        assert!(guard.should_scan(ScanMode::Active, 1, false, false, 10));
     }
     #[test]
     fn test_worker_tick_interval_values() {
