@@ -12,6 +12,7 @@ pub mod primitives;
 pub mod progress;
 pub mod sidebar;
 pub mod sidebar_badges;
+pub mod snapshot_age;
 pub mod sparkline;
 pub mod status_bar;
 pub mod system_gpu_tab;

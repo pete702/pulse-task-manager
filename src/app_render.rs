@@ -13,6 +13,7 @@ use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::page::{self as mem_page};
 use crate::theme::layout;
+use crate::ui::top_bar::TruthClock;
 use crate::ui::{chrome, sidebar};
 
 fn s_cpu_scan_id(snap: &SystemSnapshot) -> u64 {
@@ -106,7 +107,7 @@ fn render_awaiting(ui: &mut egui::Ui) {
 pub fn render_top_panel(
     ui: &mut egui::Ui,
     snapshot: &Option<Arc<SystemSnapshot>>,
-    last_ui_ms: f32,
+    clock: TruthClock,
     telemetry_paused: bool,
     sidebar_hidden: &mut bool,
     close_to_tray: &mut bool,
@@ -136,7 +137,7 @@ pub fn render_top_panel(
             cmds.push(AppCommand::TogglePause);
         }
         ui.add_space(6.0);
-        chrome::render_top_panel(ui, snapshot, last_ui_ms, close_to_tray, cmds);
+        chrome::render_top_panel(ui, snapshot, clock, close_to_tray, cmds);
     });
 }
 
@@ -173,7 +174,7 @@ pub fn render_chrome(
     telemetry_paused: &mut bool,
     sidebar_hidden: &mut bool,
     close_to_tray: &mut bool,
-    last_ui_ms: f32,
+    clock: TruthClock,
     active_processes: u32,
     cmds: &mut Vec<AppCommand>,
 ) {
@@ -195,7 +196,9 @@ pub fn render_chrome(
         crate::ui::command_palette::close();
         egui::CentralPanel::default()
             .frame(egui::Frame::none().inner_margin(egui::Margin::same(4.0)))
-            .show(ctx, |ui| crate::ui::mini_hud::render_mini_hud(ui, snapshot, cmds, last_ui_ms));
+            .show(ctx, |ui| {
+                crate::ui::mini_hud::render_mini_hud(ui, snapshot, cmds, clock.last_ui_ms)
+            });
         crate::modules::cpu::table_tools::render_pick_mode_feedback(ctx);
         return;
     }
@@ -219,7 +222,7 @@ pub fn render_chrome(
         render_top_panel(
             ui,
             snapshot,
-            last_ui_ms,
+            clock,
             *telemetry_paused,
             sidebar_hidden,
             close_to_tray,
@@ -240,7 +243,7 @@ pub fn render_chrome(
                 ui,
                 active_processes,
                 snapshot,
-                last_ui_ms,
+                clock.last_ui_ms,
                 crate::core::worker_io::dropped_snapshots(),
             )
         });

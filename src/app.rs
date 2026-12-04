@@ -20,6 +20,8 @@ use crate::modules::storage::view::StorageViewState;
 pub struct PulseApp {
     pub(crate) snapshot_rx: mpsc::Receiver<Arc<SystemSnapshot>>,
     pub(crate) latest_snapshot: Option<Arc<SystemSnapshot>>,
+    /// When `latest_snapshot` was last accepted as genuinely new.
+    pub(crate) latest_snapshot_at: Option<Instant>,
     pub(crate) active_tab: crate::app_tabs::ActiveTab,
     pub(crate) prev_active_tab: crate::app_tabs::ActiveTab,
     pub(crate) cpu_sub_view: CpuSubView,
@@ -100,6 +102,7 @@ impl PulseApp {
         let mut app = Self {
             snapshot_rx,
             latest_snapshot: None,
+            latest_snapshot_at: None,
             active_tab: crate::app_tabs::ActiveTab::Processes,
             prev_active_tab: crate::app_tabs::ActiveTab::Processes,
             cpu_sub_view: CpuSubView::default(),
@@ -271,6 +274,10 @@ impl eframe::App for PulseApp {
             })
             .unwrap_or(0);
         let uptime = latest_snapshot.as_ref().map(|s| s.uptime_secs).unwrap_or(0);
+        let truth_clock = crate::ui::top_bar::TruthClock {
+            last_ui_ms: self.last_ui_ms,
+            snapshot_at: self.latest_snapshot_at,
+        };
         let mut cmds = Vec::new();
         render_chrome(
             ctx,
@@ -286,7 +293,7 @@ impl eframe::App for PulseApp {
             &mut self.telemetry_paused,
             &mut self.sidebar_hidden,
             &mut self.close_to_tray,
-            self.last_ui_ms,
+            truth_clock,
             active_processes,
             &mut cmds,
         );

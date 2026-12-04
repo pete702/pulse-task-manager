@@ -304,3 +304,80 @@ fn toggle_pause_drops_stale_pending_and_applies_a_newer_one() {
     assert_eq!(app.latest_snapshot.as_ref().unwrap().uptime_secs, 30);
     assert!(app.paused_pending_snapshot.is_none());
 }
+
+#[test]
+fn duplicate_snapshot_does_not_reset_accepted_age() {
+    use crate::app::PulseApp;
+    use crate::core::persist::PersistedState;
+    use crate::core::{spawn_telemetry_worker, SystemSnapshot};
+    use std::sync::{mpsc, Arc};
+    use std::time::{Duration, Instant};
+
+    let (worker, _rx) = spawn_telemetry_worker();
+    let (_tx, rx) = mpsc::sync_channel(8);
+    let mut app = PulseApp::with_worker_and_state(worker, rx, PersistedState::default());
+    assert_eq!(app.latest_snapshot_at, None, "unknown until a snapshot is accepted");
+
+    let mem = MemorySnapshot { snapshot_id: 7, ..Default::default() };
+    let snap = Arc::new(SystemSnapshot::new_with_jitter(10, 1.0, Some(mem), None, 0));
+    assert!(app.ingest_snapshot(&snap));
+    assert!(app.latest_snapshot_at.is_some());
+
+    // Pretend the accepted sample is old, then try to replay it.
+    let seeded = Instant::now() - Duration::from_secs(30);
+    app.latest_snapshot_at = Some(seeded);
+    assert!(!app.ingest_snapshot(&Arc::clone(&snap)), "same Arc is a stale retry");
+    assert_eq!(app.latest_snapshot_at, Some(seeded), "same Arc must not reset the age");
+
+    let same_id = Arc::new(SystemSnapshot::new_with_jitter(
+        11,
+        1.0,
+        Some(MemorySnapshot { snapshot_id: 7, ..Default::default() }),
+        None,
+        0,
+    ));
+    assert!(!app.ingest_snapshot(&same_id), "same id is a duplicate copy");
+    assert_eq!(app.latest_snapshot_at, Some(seeded), "duplicate copy must not reset the age");
+
+    let newer = Arc::new(SystemSnapshot::new_with_jitter(
+        20,
+        1.0,
+        Some(MemorySnapshot { snapshot_id: 8, ..Default::default() }),
+        None,
+        0,
+    ));
+    assert!(app.ingest_snapshot(&newer));
+    assert!(app.latest_snapshot_at.is_some_and(|at| at > seeded), "a new snapshot resets the age");
+}
+
+#[test]
+fn stale_gpu_is_separate_from_snapshot_age() {
+    use crate::app::PulseApp;
+    use crate::core::persist::PersistedState;
+    use crate::core::{spawn_telemetry_worker, SystemSnapshot};
+    use crate::platform::pdh_gpu_counters::GpuTelemetrySnapshot;
+    use std::sync::{mpsc, Arc};
+
+    let (worker, _rx) = spawn_telemetry_worker();
+    let (_tx, rx) = mpsc::sync_channel(8);
+    let mut app = PulseApp::with_worker_and_state(worker, rx, PersistedState::default());
+
+    let mut frame = SystemSnapshot::new_with_jitter(
+        10,
+        1.0,
+        Some(MemorySnapshot { snapshot_id: 4, ..Default::default() }),
+        None,
+        0,
+    );
+    frame.gpu = Some(GpuTelemetrySnapshot { epoch: 3, stale: true, ..Default::default() });
+    assert!(app.ingest_snapshot(&Arc::new(frame)));
+
+    let latest = app.latest_snapshot.as_ref().expect("accepted snapshot");
+    let gpu = latest.gpu.as_ref().expect("gpu sample");
+    assert!(gpu.stale, "PDH retry copy stays stale");
+    assert!(app.latest_snapshot_at.is_some(), "snapshot age is its own truth");
+    assert!(
+        latest.gpu.as_ref().filter(|g| !g.stale).is_none(),
+        "a fresh snapshot age must not make a stale GPU plottable"
+    );
+}

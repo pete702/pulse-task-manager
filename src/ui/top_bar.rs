@@ -1,6 +1,7 @@
 //! Top bar: brand, live readout, health pill and shell actions.
 
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use crate::app_cmd::AppCommand;
 use crate::core::SystemSnapshot;
@@ -16,6 +17,14 @@ use eframe::egui;
 fn cached_version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| format!("v{}", env!("CARGO_PKG_VERSION"))).as_str()
+}
+
+/// Per-frame truth timing: UI frame cost and the moment the newest snapshot
+/// was accepted. Kept together so the top bar stays within the argument limit.
+#[derive(Clone, Copy)]
+pub struct TruthClock {
+    pub last_ui_ms: f32,
+    pub snapshot_at: Option<Instant>,
 }
 
 /// PULSE's own working set. A missing or implausible sample renders as "--"
@@ -56,7 +65,7 @@ fn header_action(
 pub fn render_top_panel(
     ui: &mut egui::Ui,
     latest_snapshot: &Option<Arc<SystemSnapshot>>,
-    last_ui_ms: f32,
+    clock: TruthClock,
     close_to_tray: &mut bool,
     cmds: &mut Vec<AppCommand>,
 ) {
@@ -110,7 +119,8 @@ pub fn render_top_panel(
                 .wrap(false)
                 .truncate(true);
                 ui.add(label).on_hover_text(format!(
-                    "PULSE: {ram_text} | UI: {last_ui_ms:.2} ms | OS: {} | {}: {uptime_str}",
+                    "PULSE: {ram_text} | UI: {:.2} ms | OS: {} | {}: {uptime_str}",
+                    clock.last_ui_ms,
                     os_locale_short(),
                     "Uptime"
                 ));
@@ -124,7 +134,7 @@ pub fn render_top_panel(
             ui.allocate_ui_with_layout(
                 egui::vec2(130.0, 22.0),
                 egui::Layout::right_to_left(egui::Align::Center),
-                |ui| render_health_pill(ui, latest_snapshot),
+                |ui| render_health_pill(ui, latest_snapshot, clock.snapshot_at),
             );
         }
         if header_action(ui, compact_actions, Icon::Exit, "Exit", ButtonKind::Ghost, "Exit PULSE")
@@ -206,7 +216,11 @@ pub fn render_top_panel(
     });
 }
 
-fn render_health_pill(ui: &mut egui::Ui, snapshot: &Option<Arc<SystemSnapshot>>) {
+fn render_health_pill(
+    ui: &mut egui::Ui,
+    snapshot: &Option<Arc<SystemSnapshot>>,
+    snapshot_at: Option<Instant>,
+) {
     let Some(snapshot) = snapshot else { return };
     use crate::ui::three_walls::WallState;
     let wall = crate::ui::three_walls::evaluate(snapshot);
@@ -250,6 +264,10 @@ fn render_health_pill(ui: &mut egui::Ui, snapshot: &Option<Arc<SystemSnapshot>>)
             tooltip.push('\n');
             tooltip.push_str(&storage_summary);
         }
+        // Snapshot age is its own truth: GPU/PDH staleness is reported separately.
+        tooltip.push('\n');
+        tooltip.push_str("Snapshot age: ");
+        tooltip.push_str(&crate::ui::snapshot_age::snapshot_age_text(Instant::now(), snapshot_at));
         response.on_hover_text(tooltip);
     }
 }
