@@ -33,6 +33,34 @@ fn self_ram_mb(fresh: Option<f32>) -> Option<f32> {
     fresh.filter(|v| v.is_finite() && *v > 0.0 && *v < 1_000_000.0)
 }
 
+/// Header readout budget: a wide slot is only requested when the uptime text fits,
+/// so the row never truncates to `CPU ...`. None means no readout at this width.
+fn readout_layout(bar_w: f32) -> Option<(f32, bool)> {
+    if bar_w < 1200.0 {
+        None
+    } else if bar_w >= 1400.0 {
+        Some((310.0, true))
+    } else {
+        Some((186.0, false))
+    }
+}
+
+/// Right-aligned 3-char percentage cell: unknown renders `--`, never `0`.
+fn pct_cell(v: Option<f32>) -> String {
+    match v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 100.0).round()) {
+        Some(x) => format!("{x:>3.0}"),
+        None => " --".to_owned(),
+    }
+}
+
+/// Tooltip percentage: unknown renders `--`, never a guessed zero.
+fn pct_text(v: Option<f32>) -> String {
+    match v.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 100.0)) {
+        Some(x) => format!("{x:.1}%"),
+        None => "--".to_owned(),
+    }
+}
+
 fn cached_format_uptime(uptime_secs: u64) -> Arc<str> {
     static CACHE: OnceLock<Mutex<(u64, Arc<str>)>> = OnceLock::new();
     let mut cache = CACHE
@@ -88,24 +116,26 @@ pub fn render_top_panel(
         .as_ref()
         .map(|s| cached_format_uptime(s.uptime_secs))
         .unwrap_or_else(|| Arc::from("--"));
-    let (cpu_pct, ram_pct) = match latest_snapshot.as_ref().and_then(|s| {
-        s.cpu.as_ref().map(|c| (c.total_pct, s.memory.as_ref().map(|m| m.ram_usage_percent())))
-    }) {
-        Some((cpu, Some(ram))) => {
-            let cpu = if cpu.is_finite() { cpu.clamp(0.0, 100.0) } else { 0.0 };
-            let ram = if ram.is_finite() { ram.clamp(0.0, 100.0) } else { 0.0 };
-            (cpu, ram)
-        }
-        _ => (0.0, 0.0),
-    };
+    let cpu_pct = latest_snapshot
+        .as_ref()
+        .and_then(|s| s.cpu.as_ref().map(|c| c.total_pct))
+        .filter(|v| v.is_finite());
+    let ram_pct = latest_snapshot
+        .as_ref()
+        .and_then(|s| s.memory.as_ref().map(|m| m.ram_usage_percent()))
+        .filter(|v| v.is_finite());
     let ram_mb = self_ram_mb(latest_snapshot.as_ref().and_then(|s| s.pulse_ram_mb));
     let ram_text = ram_mb.map_or_else(|| "--".to_owned(), |v| format!("{v:.1} MB"));
-    let slot_w = if bar_w >= 1400.0 { 310.0 } else { 186.0 };
-    if bar_w >= 1200.0 {
-        let readout = if bar_w >= 1280.0 {
-            format!("Uptime {} | CPU {:>3.0}% | RAM {:>3.0}%", uptime_str, cpu_pct, ram_pct)
+    if let Some((slot_w, with_uptime)) = readout_layout(bar_w) {
+        let readout = if with_uptime {
+            format!(
+                "Uptime {} | CPU {}% | RAM {}%",
+                uptime_str,
+                pct_cell(cpu_pct),
+                pct_cell(ram_pct)
+            )
         } else {
-            format!("CPU {:>3.0}% | RAM {:>3.0}%", cpu_pct, ram_pct)
+            format!("CPU {}% | RAM {}%", pct_cell(cpu_pct), pct_cell(ram_pct))
         };
         ui.allocate_ui_with_layout(
             egui::vec2(slot_w, 22.0),
@@ -246,17 +276,16 @@ fn render_health_pill(
         let mut tooltip = snapshot.memory.as_ref().map_or_else(
             || "Awaiting memory telemetry".to_owned(),
             |m| {
-                let cpu = snapshot.cpu.as_ref().map_or(0.0, |c| c.total_pct);
-                let cpu = if cpu.is_finite() { cpu.clamp(0.0, 100.0) } else { 0.0 };
-                let hot = snapshot.cpu.as_ref().map_or(0.0, |c| c.hottest_core_pct);
-                let hot = if hot.is_finite() { hot.clamp(0.0, 100.0) } else { 0.0 };
+                let cpu = snapshot.cpu.as_ref().map(|c| c.total_pct).filter(|v| v.is_finite());
+                let hot =
+                    snapshot.cpu.as_ref().map(|c| c.hottest_core_pct).filter(|v| v.is_finite());
                 format!(
-                    "Three Walls: {}\nRAM: {:.1}% Commit: {:.1}%\nCPU: {:.1}% Hottest: {:.1}%",
+                    "Three Walls: {}\nRAM: {:.1}% Commit: {:.1}%\nCPU: {} Hottest: {}",
                     wall.label(),
                     m.ram_usage_percent(),
                     m.commit_charge_pct(),
-                    cpu,
-                    hot
+                    pct_text(cpu),
+                    pct_text(hot)
                 )
             },
         );
@@ -274,7 +303,7 @@ fn render_health_pill(
 
 #[cfg(test)]
 mod tests {
-    use super::self_ram_mb;
+    use super::{pct_cell, pct_text, readout_layout, self_ram_mb};
 
     #[test]
     fn self_ram_sample_is_honest_about_missing_values() {
@@ -285,5 +314,37 @@ mod tests {
         assert_eq!(self_ram_mb(Some(0.0)), None);
         assert_eq!(self_ram_mb(Some(-1.0)), None);
         assert_eq!(self_ram_mb(Some(1_000_000.0)), None);
+    }
+
+    #[test]
+    fn unknown_percent_renders_dashes_not_zero() {
+        assert_eq!(pct_cell(None), " --");
+        assert_eq!(pct_text(None), "--");
+        assert_eq!(pct_cell(Some(0.0)), "  0");
+        assert_eq!(pct_cell(Some(4.6)), "  5");
+        assert_eq!(pct_cell(Some(100.0)), "100");
+        assert_eq!(pct_text(Some(4.94)), "4.9%");
+        assert_eq!(pct_cell(Some(250.0)), "100", "clamped, not wrapped");
+        assert_eq!(pct_cell(Some(f32::NAN)), " --", "non-finite is unknown");
+    }
+
+    #[test]
+    fn uptime_is_only_asked_for_when_its_slot_exists() {
+        assert_eq!(readout_layout(860.0), None);
+        assert_eq!(readout_layout(1199.0), None);
+        assert_eq!(readout_layout(1200.0), Some((186.0, false)));
+        assert_eq!(readout_layout(1280.0), Some((186.0, false)));
+        assert_eq!(readout_layout(1399.0), Some((186.0, false)));
+        assert_eq!(readout_layout(1400.0), Some((310.0, true)));
+        assert_eq!(readout_layout(1600.0), Some((310.0, true)));
+        for w in [0.0, 860.0, 1000.0, 1200.0, 1280.0, 1400.0, 1600.0, 3840.0] {
+            if let Some((slot, with_uptime)) = readout_layout(w) {
+                let short = "CPU 100% | RAM 100%";
+                let long = "Uptime 12d 14h 32m | CPU 100% | RAM 100%";
+                let chars = if with_uptime { long.chars().count() } else { short.chars().count() };
+                let approx = chars as f32 * 7.3;
+                assert!(approx <= slot, "readout {chars} chars does not fit {slot} px at {w}");
+            }
+        }
     }
 }
