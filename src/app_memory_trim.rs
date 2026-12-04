@@ -12,12 +12,15 @@ use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::modules::cpu::table_state::CpuTableState;
 
 pub(crate) const MIN_RAM_BYTES: u64 = 128 * 1024 * 1024;
-pub(crate) const INACTIVE_CPU_PCT: f32 = 1.0;
+/// Per logical core, not divided by thread count: 100.0 = one full core.
+pub(crate) const INACTIVE_CORE_PCT: f32 = 5.0;
+/// Combined read+write below this means the process is not using the disk.
+pub(crate) const INACTIVE_DISK_MB_S: f32 = 0.5;
 pub(crate) const MAX_TARGETS: usize = 64;
 pub(crate) const CONFIRM_THRESHOLD: usize = 16;
 pub(crate) const NOTHING_TO_TRIM: &str = "Nothing to trim (no inactive process >=128 MB)";
 pub(crate) const TRIM_TRUTH_NOTE: &str =
-    "Pages move to standby; apps may reload them from disk. Active and protected processes are skipped.";
+    "Pages move to standby; apps may reload them from disk. Inactive means under 5% of one core and under 0.5 MB/s disk I/O; active and protected processes are skipped.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MemoryTrimDecision {
@@ -37,7 +40,16 @@ fn is_safe_inactive(row: &RawProcessCpuRow, self_pid: u32) -> bool {
     if row.creation_time.is_none_or(|ct| ct == 0) {
         return false;
     }
-    if !row.cpu_usage.is_finite() || row.cpu_usage >= INACTIVE_CPU_PCT {
+    // Per-core load, not normalized: on 32 threads 1% of the whole machine is
+    // 32% of a core, so the old total-CPU test called busy apps "inactive".
+    if !row.raw_cpu_usage.is_finite()
+        || row.raw_cpu_usage < 0.0
+        || row.raw_cpu_usage >= INACTIVE_CORE_PCT
+    {
+        return false;
+    }
+    let io = row.disk_read_mb_s + row.disk_write_mb_s;
+    if !io.is_finite() || io < 0.0 || io >= INACTIVE_DISK_MB_S {
         return false;
     }
     let path = row.exe_path.as_deref();
@@ -184,18 +196,33 @@ mod tests {
         pid: u32,
         name: &str,
         ram_mb: u64,
-        cpu: f32,
+        raw_cpu: f32,
         creation_time: Option<u64>,
     ) -> RawProcessCpuRow {
         RawProcessCpuRow {
             pid,
             name: Arc::from(name),
-            cpu_usage: cpu,
+            cpu_usage: raw_cpu,
+            raw_cpu_usage: raw_cpu,
             ram_bytes: ram_mb * 1024 * 1024,
             creation_time,
             start_time: 1,
             ..Default::default()
         }
+    }
+
+    fn row_io(
+        pid: u32,
+        name: &str,
+        ram_mb: u64,
+        raw_cpu: f32,
+        read_mb_s: f32,
+        write_mb_s: f32,
+    ) -> RawProcessCpuRow {
+        let mut row = row(pid, name, ram_mb, raw_cpu, Some(1));
+        row.disk_read_mb_s = read_mb_s;
+        row.disk_write_mb_s = write_mb_s;
+        row
     }
 
     fn target(pid: u32) -> ActionTarget {
@@ -231,14 +258,52 @@ mod tests {
     }
 
     #[test]
-    fn active_cpu_at_one_percent_is_skipped() {
+    fn one_core_load_blocks_inactive_even_when_total_is_tiny() {
+        // On 32 threads 25% of one core is ~0.8% of the machine; the old
+        // total-CPU rule called this busy app "inactive".
         let rows = vec![
-            row(100, "busy.exe", 512, 1.0, Some(1)),
-            row(101, "quiet.exe", 512, 0.99, Some(1)),
+            row(100, "busy.exe", 512, 25.0, Some(1)),
+            row(101, "quiet.exe", 512, 4.9, Some(1)),
         ];
         let targets = select_trim_targets(&rows, 999_999);
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].pid, 101);
+    }
+
+    #[test]
+    fn disk_io_blocks_inactive_even_with_idle_cpu() {
+        let rows = vec![
+            row_io(100, "copy.exe", 512, 0.0, 4.0, 1.0),
+            row_io(101, "quiet.exe", 512, 0.0, 0.2, 0.2),
+        ];
+        let targets = select_trim_targets(&rows, 999_999);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].pid, 101);
+    }
+
+    #[test]
+    fn thresholds_are_exclusive_boundaries() {
+        let rows = vec![
+            row(100, "core5.exe", 512, 5.0, Some(1)),
+            row_io(101, "io5.exe", 512, 0.0, 0.3, 0.2),
+            row(102, "ok.exe", 512, 4.99, Some(1)),
+        ];
+        let targets = select_trim_targets(&rows, 999_999);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].pid, 102);
+    }
+
+    #[test]
+    fn non_finite_cpu_or_io_is_never_inactive() {
+        let rows = vec![
+            row(100, "nan_cpu.exe", 512, f32::NAN, Some(1)),
+            row_io(101, "nan_io.exe", 512, 0.0, f32::NAN, 0.0),
+            row_io(102, "inf_io.exe", 512, 0.0, f32::INFINITY, 0.0),
+            row(103, "ok.exe", 512, 0.0, Some(1)),
+        ];
+        let targets = select_trim_targets(&rows, 999_999);
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].pid, 103);
     }
 
     #[test]
