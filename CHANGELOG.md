@@ -1,5 +1,11 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.35]
+- **storage**: volumes report active time, average latency, bus and model from real IOCTLs; a driver that keeps no time counters shows `--` instead of a fake 100%.
+- **storage**: spanned volumes (`L:` across disks 1 and 3) are one card grouped by their exact disk set, with a per-disk split note.
+- **storage**: volume handles open without the trailing backslash, so per-volume `DISK_PERFORMANCE` counters actually work instead of leaving all I/O unattributed.
+- **memory**: Trim inactive uses under 5% of one core and under 0.5 MB/s disk I/O, so busy apps on many-core CPUs are no longer treated as idle.
+- **ui**: the header readout never truncates, and unknown CPU/RAM render `--` instead of `0%`.
 ## [0.6.34]
 - **storage**: per-disk I/O no longer inherits the executable's drive; unattributed process I/O is explicit, and folder mounts resolve by volume GUID instead of `C:`.
 - **status bar**: 34/38/40 px heights with 24 px content, vertical centering and a priority fit that never clips.
