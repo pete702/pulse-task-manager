@@ -39,6 +39,15 @@ fn volume_guid_identity() {
 }
 
 #[test]
+fn volume_open_path_has_no_trailing_backslash() {
+    // CreateFileW on `\\?\Volume{...}\` fails with ERROR_PATH_NOT_FOUND (3).
+    let guid = "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\";
+    assert_eq!(volume_open_path(guid), "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}");
+    assert_eq!(volume_open_path("\\\\.\\C:"), "\\\\.\\C:");
+    assert_eq!(volume_open_path("\\\\.\\C:\\"), "\\\\.\\C:");
+}
+
+#[test]
 fn fallback_handling_empty() {
     assert_eq!(physical_disk_for_mount(""), None);
     assert_eq!(perf_counters_for_mount(""), None);

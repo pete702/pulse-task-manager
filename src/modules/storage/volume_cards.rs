@@ -30,6 +30,54 @@ fn bar_color(vol: &DiskVolumeInfo) -> egui::Color32 {
         colors::ACCENT_CYAN
     }
 }
+
+fn or_unknown(value: Option<&str>) -> &str {
+    match value {
+        Some(text) if !text.trim().is_empty() => text,
+        _ => "--",
+    }
+}
+
+/// One truth line of derived activity. Unknown slots are `--`, never 0.
+pub fn activity_line(
+    active_pct: Option<f32>,
+    latency_ms: Option<f32>,
+    bus: Option<&str>,
+    model: Option<&str>,
+) -> String {
+    let active = match active_pct {
+        Some(pct) if pct.is_finite() => format!("ACTIVE {:.0}%", pct.clamp(0.0, 100.0)),
+        _ => "ACTIVE --".to_owned(),
+    };
+    let latency = match latency_ms {
+        Some(ms) if ms.is_finite() => format!("{:.1} ms", ms.max(0.0)),
+        _ => "--".to_owned(),
+    };
+    format!("{active} - {latency} - {} - {}", or_unknown(bus), or_unknown(model))
+}
+
+fn truncate_chars(text: &str, budget: usize) -> String {
+    if text.chars().count() <= budget {
+        return text.to_owned();
+    }
+    if budget == 0 {
+        return String::new();
+    }
+    let mut out: String = text.chars().take(budget - 1).collect();
+    out.push('~');
+    out
+}
+
+fn render_activity(ui: &mut egui::Ui, vol: &DiskVolumeInfo) {
+    let line =
+        activity_line(vol.active_pct, vol.latency_ms, vol.bus.as_deref(), vol.model.as_deref());
+    let width = ui.available_width().max(60.0);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(width, 12.0), egui::Sense::focusable_noninteractive());
+    let budget = ((rect.width() / 6.0).floor() as usize).max(1);
+    let shown = truncate_chars(&line, budget);
+    pt(ui.painter(), rect.left_center(), LC, shown, 9.5, colors::TEXT_SECONDARY);
+}
 fn total_gib(volumes: &[DiskVolumeInfo]) -> u64 {
     volumes.iter().map(|v| v.total_bytes).sum::<u64>() / (1024 * 1024 * 1024)
 }
@@ -213,6 +261,7 @@ fn render_partition(
         }
     }
     render_bar(ui, vol);
+    render_activity(ui, vol);
 }
 fn render_bar(ui: &mut egui::Ui, vol: &DiskVolumeInfo) {
     let pct = vol.used_pct.clamp(0.0, 100.0) / 100.0;
@@ -225,5 +274,41 @@ fn render_bar(ui: &mut egui::Ui, vol: &DiskVolumeInfo) {
         let filled =
             egui::Rect::from_min_max(rect.min, egui::Pos2::new(rect.min.x + fill, rect.max.y));
         ui.painter().rect_filled(filled, 2.0, bar_color(vol));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_activity_uses_dashes_for_every_slot() {
+        assert_eq!(activity_line(None, None, None, None), "ACTIVE -- - -- - -- - --");
+        assert_eq!(
+            activity_line(Some(f32::NAN), Some(f32::INFINITY), Some("  "), Some("")),
+            "ACTIVE -- - -- - -- - --"
+        );
+    }
+
+    #[test]
+    fn known_activity_formats_like_the_plan() {
+        assert_eq!(
+            activity_line(Some(12.0), Some(3.44), Some("NVMe"), Some("Samsung SSD 990 PRO")),
+            "ACTIVE 12% - 3.4 ms - NVMe - Samsung SSD 990 PRO"
+        );
+    }
+
+    #[test]
+    fn active_percent_is_clamped() {
+        assert!(activity_line(Some(150.0), None, None, None).starts_with("ACTIVE 100%"));
+        assert!(activity_line(Some(-4.0), None, None, None).starts_with("ACTIVE 0%"));
+    }
+
+    #[test]
+    fn truncation_never_panics_on_short_budgets() {
+        assert_eq!(truncate_chars("abcdef", 0), "");
+        assert_eq!(truncate_chars("abcdef", 1), "~");
+        assert_eq!(truncate_chars("abcdef", 3), "ab~");
+        assert_eq!(truncate_chars("abc", 3), "abc");
     }
 }

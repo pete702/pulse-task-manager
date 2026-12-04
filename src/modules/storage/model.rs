@@ -38,6 +38,14 @@ pub struct DiskVolumeInfo {
     pub physical_disk: Option<u32>,
     pub read_mb_s: f32,
     pub write_mb_s: f32,
+    /// Share of the sample window the device was busy. None means unknown.
+    pub active_pct: Option<f32>,
+    /// Average time per completed I/O in the window. None means unknown.
+    pub latency_ms: Option<f32>,
+    /// Bus label such as "NVMe" or "SATA SSD". None means unknown.
+    pub bus: Option<Arc<str>>,
+    /// Vendor/model string. None means unknown.
+    pub model: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -103,6 +111,10 @@ impl DiskVolumeInfo {
             physical_disk: None,
             read_mb_s: 0.0,
             write_mb_s: 0.0,
+            active_pct: None,
+            latency_ms: None,
+            bus: None,
+            model: None,
         }
     }
 }

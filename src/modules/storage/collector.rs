@@ -79,6 +79,16 @@ impl StorageCollector {
                             info.write_mb_s = *w;
                         }
                     }
+                    if let Some(activity) =
+                        physical_disk::activity_for_mount(v.mount_point.as_ref())
+                    {
+                        info.active_pct = activity.active_pct;
+                        info.latency_ms = activity.latency_ms;
+                    }
+                    if let Some(props) = physical_disk::props_for_mount(v.mount_point.as_ref()) {
+                        info.bus = props.bus;
+                        info.model = props.model;
+                    }
                     info
                 })
                 .collect::<Vec<_>>(),
