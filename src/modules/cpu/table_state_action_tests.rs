@@ -5,6 +5,7 @@ use crate::core::action::ops::{FakeOps, FakeReply};
 use crate::core::action::ActionService;
 use crate::modules::cpu::table_menu::GroupTarget;
 use crate::modules::cpu::table_menu_actions::spawn_eco;
+use crate::platform::process_error::ProcessError;
 
 fn gt(pid: u32, start_time: u64) -> GroupTarget {
     GroupTarget {
@@ -31,7 +32,7 @@ fn wait_for_report(state: &mut CpuTableState) {
 fn quiet_report_applies_overrides_and_rolls_back_failures() {
     let fake = std::sync::Arc::new(FakeOps::new());
     fake.set(ActionVerb::Quiet, 1, FakeReply::Ok);
-    fake.set(ActionVerb::Quiet, 2, FakeReply::Err("Access denied".to_owned()));
+    fake.set(ActionVerb::Quiet, 2, FakeReply::Err(ProcessError::AccessDenied));
     let mut state =
         CpuTableState { actions: Some(ActionService::with_ops(fake)), ..Default::default() };
 
@@ -47,7 +48,7 @@ fn quiet_report_applies_overrides_and_rolls_back_failures() {
 fn unquiet_report_applies_false_and_rolls_back_to_the_known_previous_state() {
     let fake = std::sync::Arc::new(FakeOps::new());
     fake.set(ActionVerb::Unquiet, 3, FakeReply::Ok);
-    fake.set(ActionVerb::Unquiet, 4, FakeReply::Err("System process is protected".to_owned()));
+    fake.set(ActionVerb::Unquiet, 4, FakeReply::Err(ProcessError::Protected));
     let mut state =
         CpuTableState { actions: Some(ActionService::with_ops(fake)), ..Default::default() };
     state.record_eco_override(4, 40, true);

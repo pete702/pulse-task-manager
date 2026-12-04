@@ -12,8 +12,9 @@ use crate::platform::handle::verify_pid_safety_gate;
 use crate::platform::handle::{
     is_handle_critical, query_process_image_path, verify_handle_identity, SafeHandle,
 };
+use crate::platform::process_error::ProcessError;
 use crate::platform::target::ProcessTarget;
-use crate::platform::trim::{trim_single_pid, TrimSkipReason};
+use crate::platform::trim::trim_single_pid;
 use std::collections::{HashMap, VecDeque};
 #[cfg(target_os = "windows")]
 use std::path::Path;
@@ -92,21 +93,24 @@ pub fn set_process_eco_qos(
     creation_time: Option<u64>,
     exe_path: Option<String>,
     enable: bool,
-) -> Result<(), String> {
+) -> Result<(), ProcessError> {
     if is_system_process(name) {
-        return Err("System process is protected".to_string());
+        return Err(ProcessError::Protected);
     }
-    verify_pid_safety_gate(pid, name).map_err(str::to_string)?;
-    let ct = creation_time.ok_or_else(|| "Cannot read process creation time".to_string())?;
+    verify_pid_safety_gate(pid, name).map_err(|_| ProcessError::Protected)?;
+    let ct = creation_time.ok_or(ProcessError::IdentityMismatch)?;
     let handle = SafeHandle::open(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION, pid)
-        .ok_or_else(|| "Access denied while opening process".to_string())?;
+        .ok_or(ProcessError::AccessDenied)?;
     let ep = exe_path.as_deref().filter(|s| !s.trim().is_empty());
-    if is_handle_critical(&handle) || !verify_handle_identity(&handle, name, Some(ct), ep) {
-        return Err("Process identity verification failed".to_string());
+    if is_handle_critical(&handle) {
+        return Err(ProcessError::Protected);
+    }
+    if !verify_handle_identity(&handle, name, Some(ct), ep) {
+        return Err(ProcessError::IdentityMismatch);
     }
     let orig_prio = unsafe { GetPriorityClass(handle.as_raw()) };
     if orig_prio == 0 {
-        return Err("Failed to read process priority class".to_string());
+        return Err(ProcessError::Other("Failed to read process priority class".to_owned()));
     }
     let target_prio = if enable {
         enable_priority_target(orig_prio)
@@ -115,7 +119,9 @@ pub fn set_process_eco_qos(
     };
     if let Some(priority) = target_prio {
         if unsafe { SetPriorityClass(handle.as_raw(), priority) } == 0 {
-            return Err("Failed to update process priority class for EcoQoS".to_string());
+            return Err(ProcessError::Other(
+                "Failed to update process priority class for EcoQoS".to_owned(),
+            ));
         }
     }
     let (control_mask, state_mask) = build_throttling_masks(enable);
@@ -134,7 +140,9 @@ pub fn set_process_eco_qos(
     };
     if info_ok == 0 {
         let _ = unsafe { SetPriorityClass(handle.as_raw(), orig_prio) };
-        return Err("Windows rejected EcoQoS power throttling state".to_string());
+        return Err(ProcessError::Other(
+            "Windows rejected EcoQoS power throttling state".to_owned(),
+        ));
     }
     if enable {
         // Always remember the exact class (even IDLE) on the first enable, so disable can
@@ -161,8 +169,8 @@ pub fn set_process_eco_qos(
     _: Option<u64>,
     _: Option<String>,
     _: bool,
-) -> Result<(), String> {
-    Err("EcoQoS requires Windows".to_string())
+) -> Result<(), ProcessError> {
+    Err(ProcessError::Unsupported)
 }
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -201,56 +209,47 @@ pub fn trim_process_working_set(
     name: &str,
     ct: Option<u64>,
     exe: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), ProcessError> {
     if is_system_process(name) {
-        return Err("System process is protected".to_string());
+        return Err(ProcessError::Protected);
     }
-    let target = target_for(pid, name, ct, exe)
-        .ok_or_else(|| "Cannot read process creation time".to_string())?;
-    trim_single_pid(&target).map(|_| ()).map_err(|r| match r {
-        TrimSkipReason::Protected => "Protected process".to_string(),
-        TrimSkipReason::AccessDenied => "Access denied".to_string(),
-        #[cfg(target_os = "windows")]
-        TrimSkipReason::NotFoundOrMismatch => "Process identity mismatch or exited".to_string(),
-        #[cfg(target_os = "windows")]
-        TrimSkipReason::Other => "Trim failed".to_string(),
-    })
+    let target = target_for(pid, name, ct, exe).ok_or(ProcessError::IdentityMismatch)?;
+    trim_single_pid(&target).map(|_| ()).map_err(ProcessError::from)
 }
 pub fn open_process_file_location(
     pid: u32,
     name: &str,
     creation_time: Option<u64>,
     exe_path: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), ProcessError> {
     if is_system_process(name) {
-        return Err("System process is protected".to_string());
+        return Err(ProcessError::Protected);
     }
     if verify_pid_safety_gate(pid, name).is_err() {
-        return Err("Process is protected by safety gate".to_string());
+        return Err(ProcessError::Protected);
     }
     #[cfg(target_os = "windows")]
     {
-        let ct = creation_time.ok_or_else(|| "Cannot read process creation time".to_string())?;
+        let ct = creation_time.ok_or(ProcessError::IdentityMismatch)?;
         if ct == 0 {
-            return Err("Cannot read process creation time".to_string());
+            return Err(ProcessError::IdentityMismatch);
         }
-        let handle = SafeHandle::open_process(pid)
-            .ok_or_else(|| "Access denied while opening process".to_string())?;
+        let handle = SafeHandle::open_process(pid).ok_or(ProcessError::AccessDenied)?;
         let ep = exe_path.filter(|s| !s.trim().is_empty());
-        if is_handle_critical(&handle) || !verify_handle_identity(&handle, name, Some(ct), ep) {
-            return Err("Blocked by process identity or safety check".to_string());
+        if is_handle_critical(&handle) {
+            return Err(ProcessError::Protected);
+        }
+        if !verify_handle_identity(&handle, name, Some(ct), ep) {
+            return Err(ProcessError::IdentityMismatch);
         }
         let live_path = query_process_image_path(&handle);
-        let path = ep
-            .map(str::to_owned)
-            .or(live_path)
-            .ok_or_else(|| "Cannot resolve executable path".to_string())?;
-        open_path(Path::new(&path))
+        let path = ep.map(str::to_owned).or(live_path).ok_or(ProcessError::IdentityMismatch)?;
+        open_path(Path::new(&path)).map_err(open_location_error)
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (creation_time, exe_path);
-        Err("Open file location requires Windows".to_string())
+        Err(ProcessError::Unsupported)
     }
 }
 pub fn terminate_process(
@@ -258,17 +257,44 @@ pub fn terminate_process(
     name: &str,
     ct: Option<u64>,
     exe: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), ProcessError> {
     if is_system_process(name) {
-        return Err("System process is protected".to_string());
+        return Err(ProcessError::Protected);
     }
-    let target = target_for(pid, name, ct, exe)
-        .ok_or_else(|| "Cannot read process creation time".to_string())?;
+    let target = target_for(pid, name, ct, exe).ok_or(ProcessError::IdentityMismatch)?;
     let report = terminate_process_group(&[target]);
     if report.succeeded == 0 {
-        Err(report.format_status())
+        Err(terminate_error(&report))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_location_error(message: String) -> ProcessError {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("does not exist") {
+        ProcessError::NotFound
+    } else if lower.contains("invalid executable path") {
+        ProcessError::IdentityMismatch
+    } else if lower.contains("failed to launch") {
+        ProcessError::AccessDenied
+    } else if lower.contains("only supported on windows") || lower.contains("unavailable") {
+        ProcessError::Unsupported
+    } else {
+        ProcessError::Other(message)
+    }
+}
+
+fn terminate_error(report: &crate::platform::actions::TerminateReport) -> ProcessError {
+    if report.skipped_protected > 0 {
+        ProcessError::Protected
+    } else if report.skipped_access_denied > 0 {
+        ProcessError::AccessDenied
+    } else if report.skipped_not_found_or_mismatch > 0 {
+        ProcessError::NotFound
+    } else {
+        ProcessError::Other(report.format_status())
     }
 }
 

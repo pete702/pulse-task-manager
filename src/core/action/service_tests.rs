@@ -5,6 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::core::action::model::{ActionScope, ActionStatus, SkipReason};
 use crate::core::action::ops::{FakeOps, FakeReply, ProcessOps};
+use crate::platform::process_error::ProcessError;
 
 fn target(pid: u32) -> ActionTarget {
     ActionTarget {
@@ -42,10 +43,10 @@ fn fake_service(fake: &Arc<FakeOps>) -> ActionService {
 fn partial_trim_reports_each_target_and_reclaimed_bytes() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::Trim, 1, FakeReply::OkReclaim(100));
-    fake.set(ActionVerb::Trim, 2, FakeReply::Err("Process identity mismatch".to_owned()));
-    fake.set(ActionVerb::Trim, 3, FakeReply::Err("System process is protected".to_owned()));
-    fake.set(ActionVerb::Trim, 4, FakeReply::Err("Access denied while opening process".to_owned()));
-    fake.set(ActionVerb::Trim, 5, FakeReply::Err("Process not found".to_owned()));
+    fake.set(ActionVerb::Trim, 2, FakeReply::Err(ProcessError::IdentityMismatch));
+    fake.set(ActionVerb::Trim, 3, FakeReply::Err(ProcessError::Protected));
+    fake.set(ActionVerb::Trim, 4, FakeReply::Err(ProcessError::AccessDenied));
+    fake.set(ActionVerb::Trim, 5, FakeReply::Err(ProcessError::NotFound));
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::Trim, &[1, 2, 3, 4, 5], Vec::new()))
@@ -76,7 +77,7 @@ fn partial_trim_reports_each_target_and_reclaimed_bytes() {
 #[test]
 fn unexpected_platform_error_is_a_failure_not_a_skip() {
     let fake = Arc::new(FakeOps::new());
-    fake.set(ActionVerb::Trim, 7, FakeReply::Err("Trim failed".to_owned()));
+    fake.set(ActionVerb::Trim, 7, FakeReply::Err(ProcessError::Other("Trim failed".to_owned())));
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::Trim, &[7], Vec::new())).expect("request must queue");
@@ -93,8 +94,8 @@ fn trim_sums_reclaimed_bytes_and_keeps_per_member_statuses() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::Trim, 1, FakeReply::OkReclaim(1024));
     fake.set(ActionVerb::Trim, 2, FakeReply::OkReclaim(2048));
-    fake.set(ActionVerb::Trim, 3, FakeReply::Err("Process not found".to_owned()));
-    fake.set(ActionVerb::Trim, 4, FakeReply::Err("Trim failed".to_owned()));
+    fake.set(ActionVerb::Trim, 3, FakeReply::Err(ProcessError::NotFound));
+    fake.set(ActionVerb::Trim, 4, FakeReply::Err(ProcessError::Other("Trim failed".to_owned())));
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::Trim, &[1, 2, 3, 4], Vec::new()))
@@ -126,8 +127,12 @@ fn trim_sums_reclaimed_bytes_and_keeps_per_member_statuses() {
 fn end_reports_each_member_status() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::End, 1, FakeReply::Ok);
-    fake.set(ActionVerb::End, 2, FakeReply::Err("Access denied".to_owned()));
-    fake.set(ActionVerb::End, 3, FakeReply::Err("Terminate failed".to_owned()));
+    fake.set(ActionVerb::End, 2, FakeReply::Err(ProcessError::AccessDenied));
+    fake.set(
+        ActionVerb::End,
+        3,
+        FakeReply::Err(ProcessError::Other("Terminate failed".to_owned())),
+    );
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::End, &[1, 2, 3], Vec::new()))
@@ -155,8 +160,12 @@ fn end_reports_each_member_status() {
 fn freeze_and_thaw_report_each_member_status() {
     let fake = Arc::new(FakeOps::new());
     fake.set(ActionVerb::Freeze, 1, FakeReply::Ok);
-    fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Suspend blocked: critical".to_owned()));
-    fake.set(ActionVerb::Freeze, 3, FakeReply::Err("Suspend failed (NT status 0x1)".to_owned()));
+    fake.set(ActionVerb::Freeze, 2, FakeReply::Err(ProcessError::Protected));
+    fake.set(
+        ActionVerb::Freeze,
+        3,
+        FakeReply::Err(ProcessError::Other("Suspend failed (NT status 0x1)".to_owned())),
+    );
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::Freeze, &[1, 2, 3], Vec::new()))
@@ -177,8 +186,16 @@ fn freeze_and_thaw_report_each_member_status() {
     );
 
     fake.set(ActionVerb::Thaw, 4, FakeReply::Ok);
-    fake.set(ActionVerb::Thaw, 5, FakeReply::Err("Resume blocked: not suspended".to_owned()));
-    fake.set(ActionVerb::Thaw, 6, FakeReply::Err("Resume failed (NT status 0x1)".to_owned()));
+    fake.set(
+        ActionVerb::Thaw,
+        5,
+        FakeReply::Err(ProcessError::Other("Resume blocked: not suspended".to_owned())),
+    );
+    fake.set(
+        ActionVerb::Thaw,
+        6,
+        FakeReply::Err(ProcessError::Other("Resume failed (NT status 0x1)".to_owned())),
+    );
     svc.submit_request(request(ActionVerb::Thaw, &[4, 5, 6], Vec::new()))
         .expect("request must queue");
     let reports = wait_reports(&svc, 1);
@@ -199,7 +216,7 @@ fn freeze_and_thaw_report_each_member_status() {
 #[test]
 fn freeze_undo_submits_thaw_for_successful_targets() {
     let fake = Arc::new(FakeOps::new());
-    fake.set(ActionVerb::Freeze, 2, FakeReply::Err("Access denied".to_owned()));
+    fake.set(ActionVerb::Freeze, 2, FakeReply::Err(ProcessError::AccessDenied));
     let mut svc = fake_service(&fake);
 
     svc.submit_request(request(ActionVerb::Freeze, &[1, 2], Vec::new()))
@@ -329,22 +346,22 @@ fn queue_full_and_unavailable_are_distinct() {
 struct PanicOps;
 
 impl ProcessOps for PanicOps {
-    fn trim(&self, _: &ActionTarget) -> Result<Option<u64>, String> {
+    fn trim(&self, _: &ActionTarget) -> Result<Option<u64>, ProcessError> {
         panic!("ops panic")
     }
-    fn freeze(&self, _: &ActionTarget) -> Result<(), String> {
+    fn freeze(&self, _: &ActionTarget) -> Result<(), ProcessError> {
         Ok(())
     }
-    fn thaw(&self, _: &ActionTarget) -> Result<(), String> {
+    fn thaw(&self, _: &ActionTarget) -> Result<(), ProcessError> {
         Ok(())
     }
-    fn quiet(&self, _: &ActionTarget) -> Result<(), String> {
+    fn quiet(&self, _: &ActionTarget) -> Result<(), ProcessError> {
         Ok(())
     }
-    fn unquiet(&self, _: &ActionTarget) -> Result<(), String> {
+    fn unquiet(&self, _: &ActionTarget) -> Result<(), ProcessError> {
         Ok(())
     }
-    fn end(&self, _: &ActionTarget) -> Result<(), String> {
+    fn end(&self, _: &ActionTarget) -> Result<(), ProcessError> {
         Ok(())
     }
 }

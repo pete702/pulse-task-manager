@@ -29,3 +29,20 @@ fn already_idle_target_is_saved_once_and_repeat_enable_keeps_normal() {
     assert!(!should_store_priority(IDLE_CLASS, true), "a repeat enable keeps the old normal save");
     assert!(should_store_priority(NORMAL_CLASS, true), "a new normal class still updates");
 }
+
+#[test]
+fn qos_actions_return_structured_process_errors() {
+    assert_eq!(trim_process_working_set(4, "System", None, None), Err(ProcessError::Protected));
+    assert_eq!(open_process_file_location(4, "System", None, None), Err(ProcessError::Protected));
+    assert_eq!(terminate_process(4, "System", None, None), Err(ProcessError::Protected));
+    #[cfg(target_os = "windows")]
+    assert_eq!(
+        trim_process_working_set(123, "app.exe", None, None),
+        Err(ProcessError::IdentityMismatch)
+    );
+    #[cfg(not(target_os = "windows"))]
+    assert_eq!(
+        set_process_eco_qos(123, "app.exe", None, None, true),
+        Err(ProcessError::Unsupported)
+    );
+}

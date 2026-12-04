@@ -1,8 +1,9 @@
 //! Platform operations behind the action runner, plus a fake for deterministic tests.
+use crate::platform::process_error::ProcessError;
 use crate::platform::qos;
 use crate::platform::suspend::{resume_process_verified, suspend_process_verified, ActionResult};
 use crate::platform::target::ProcessTarget;
-use crate::platform::trim::{trim_single_pid, TrimSkipReason};
+use crate::platform::trim::trim_single_pid;
 
 #[cfg(test)]
 use super::model::ActionVerb;
@@ -11,12 +12,12 @@ use super::model::{ActionTarget, SkipReason};
 /// The small, mockable surface the worker needs. Every method must be safe to
 /// call from the single action thread.
 pub trait ProcessOps: Send + Sync {
-    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, String>;
-    fn freeze(&self, target: &ActionTarget) -> Result<(), String>;
-    fn thaw(&self, target: &ActionTarget) -> Result<(), String>;
-    fn quiet(&self, target: &ActionTarget) -> Result<(), String>;
-    fn unquiet(&self, target: &ActionTarget) -> Result<(), String>;
-    fn end(&self, target: &ActionTarget) -> Result<(), String>;
+    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, ProcessError>;
+    fn freeze(&self, target: &ActionTarget) -> Result<(), ProcessError>;
+    fn thaw(&self, target: &ActionTarget) -> Result<(), ProcessError>;
+    fn quiet(&self, target: &ActionTarget) -> Result<(), ProcessError>;
+    fn unquiet(&self, target: &ActionTarget) -> Result<(), ProcessError>;
+    fn end(&self, target: &ActionTarget) -> Result<(), ProcessError>;
 }
 
 /// Production operations: verified platform helpers only.
@@ -24,9 +25,9 @@ pub trait ProcessOps: Send + Sync {
 pub struct RealOps;
 
 impl ProcessOps for RealOps {
-    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, String> {
+    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, ProcessError> {
         if qos::is_system_process(&target.name) {
-            return Err("System process is protected".to_owned());
+            return Err(ProcessError::Protected);
         }
         let process = ProcessTarget {
             pid: target.pid,
@@ -34,10 +35,10 @@ impl ProcessOps for RealOps {
             name: target.name.to_string(),
             exe_path: target.exe_path.as_deref().map(str::to_owned),
         };
-        trim_single_pid(&process).map(Some).map_err(trim_error)
+        trim_single_pid(&process).map(Some).map_err(ProcessError::from)
     }
 
-    fn freeze(&self, target: &ActionTarget) -> Result<(), String> {
+    fn freeze(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         map_suspend(suspend_process_verified(
             target.pid,
             target.id.start_time,
@@ -47,7 +48,7 @@ impl ProcessOps for RealOps {
         ))
     }
 
-    fn thaw(&self, target: &ActionTarget) -> Result<(), String> {
+    fn thaw(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         map_suspend(resume_process_verified(
             target.pid,
             target.id.start_time,
@@ -57,7 +58,7 @@ impl ProcessOps for RealOps {
         ))
     }
 
-    fn quiet(&self, target: &ActionTarget) -> Result<(), String> {
+    fn quiet(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         qos::set_process_eco_qos(
             target.pid,
             &target.name,
@@ -67,7 +68,7 @@ impl ProcessOps for RealOps {
         )
     }
 
-    fn unquiet(&self, target: &ActionTarget) -> Result<(), String> {
+    fn unquiet(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         qos::set_process_eco_qos(
             target.pid,
             &target.name,
@@ -77,7 +78,7 @@ impl ProcessOps for RealOps {
         )
     }
 
-    fn end(&self, target: &ActionTarget) -> Result<(), String> {
+    fn end(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         qos::terminate_process(target.pid, &target.name, target.creation_time, exe_string(target))
     }
 }
@@ -86,28 +87,30 @@ fn exe_string(target: &ActionTarget) -> Option<String> {
     target.exe_path.as_deref().map(str::to_owned)
 }
 
-fn map_suspend(result: ActionResult) -> Result<(), String> {
+fn map_suspend(result: ActionResult) -> Result<(), ProcessError> {
     if result.ok {
         Ok(())
     } else {
-        Err(result.message)
+        Err(ProcessError::Other(result.message))
     }
 }
 
-fn trim_error(reason: TrimSkipReason) -> String {
-    match reason {
-        TrimSkipReason::Protected => "Protected process".to_owned(),
-        TrimSkipReason::AccessDenied => "Access denied".to_owned(),
-        #[cfg(target_os = "windows")]
-        TrimSkipReason::NotFoundOrMismatch => "Process identity mismatch or exited".to_owned(),
-        #[cfg(target_os = "windows")]
-        TrimSkipReason::Other => "Trim failed".to_owned(),
+/// Maps a structured platform error to an expected skip category. Unknown
+/// failures stay `Other` so the runner can surface them as real failures.
+pub fn classify_error(error: &ProcessError) -> SkipReason {
+    match error {
+        ProcessError::Protected => SkipReason::Protected,
+        ProcessError::AccessDenied => SkipReason::AccessDenied,
+        ProcessError::IdentityMismatch => SkipReason::IdentityMismatch,
+        ProcessError::NotFound => SkipReason::Exited,
+        ProcessError::Unsupported => SkipReason::Unsupported,
+        ProcessError::Other(message) => classify_legacy_message(message),
     }
 }
 
-/// Maps a platform error message to an expected skip category. Unknown failures
-/// stay `Other` so the runner can surface them as real failures.
-pub fn classify_error(message: &str) -> SkipReason {
+/// Suspend/resume still reports free-form messages; classify them once here so
+/// the runner has a single SkipReason source.
+fn classify_legacy_message(message: &str) -> SkipReason {
     let m = message.to_ascii_lowercase();
     if m.contains("not suspended") {
         SkipReason::NotSuspended
@@ -147,7 +150,7 @@ pub fn classify_error(message: &str) -> SkipReason {
 pub enum FakeReply {
     Ok,
     OkReclaim(u64),
-    Err(String),
+    Err(ProcessError),
 }
 
 /// Deterministic ops used by runner and classification tests.
@@ -173,7 +176,7 @@ impl FakeOps {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn run(&self, verb: ActionVerb, target: &ActionTarget) -> Result<Option<u64>, String> {
+    fn run(&self, verb: ActionVerb, target: &ActionTarget) -> Result<Option<u64>, ProcessError> {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).push((verb, target.pid));
         let reply = self
             .replies
@@ -192,27 +195,27 @@ impl FakeOps {
 
 #[cfg(test)]
 impl ProcessOps for FakeOps {
-    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, String> {
+    fn trim(&self, target: &ActionTarget) -> Result<Option<u64>, ProcessError> {
         self.run(ActionVerb::Trim, target)
     }
 
-    fn freeze(&self, target: &ActionTarget) -> Result<(), String> {
+    fn freeze(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         self.run(ActionVerb::Freeze, target).map(|_| ())
     }
 
-    fn thaw(&self, target: &ActionTarget) -> Result<(), String> {
+    fn thaw(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         self.run(ActionVerb::Thaw, target).map(|_| ())
     }
 
-    fn quiet(&self, target: &ActionTarget) -> Result<(), String> {
+    fn quiet(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         self.run(ActionVerb::Quiet, target).map(|_| ())
     }
 
-    fn unquiet(&self, target: &ActionTarget) -> Result<(), String> {
+    fn unquiet(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         self.run(ActionVerb::Unquiet, target).map(|_| ())
     }
 
-    fn end(&self, target: &ActionTarget) -> Result<(), String> {
+    fn end(&self, target: &ActionTarget) -> Result<(), ProcessError> {
         self.run(ActionVerb::End, target).map(|_| ())
     }
 }

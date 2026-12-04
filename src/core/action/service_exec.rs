@@ -5,6 +5,7 @@ use crate::core::action::model::{
     ActionVerb, SkipReason, UndoToken,
 };
 use crate::core::action::ops::{classify_error, ProcessOps};
+use crate::platform::process_error::ProcessError;
 
 pub(super) fn execute_request(ops: &dyn ProcessOps, request: ActionRequest) -> ActionReport {
     validate_request(&request);
@@ -38,8 +39,9 @@ pub(super) fn execute_request(ops: &dyn ProcessOps, request: ActionRequest) -> A
                     eco_prev: prev,
                 });
             }
-            Err(message) => {
-                let reason = classify_error(&message);
+            Err(error) => {
+                let reason = classify_error(&error);
+                let message = error.to_string();
                 let status = if reason == SkipReason::Other {
                     failed += 1;
                     ActionStatus::Failed(message.clone())
@@ -117,8 +119,9 @@ pub(super) fn execute_restore(
                     eco_prev: Some(enable),
                 });
             }
-            Err(message) => {
-                let reason = classify_error(&message);
+            Err(error) => {
+                let reason = classify_error(&error);
+                let message = error.to_string();
                 let status = if reason == SkipReason::Other {
                     failed += 1;
                     ActionStatus::Failed(message.clone())
@@ -185,7 +188,7 @@ fn run_one(
     ops: &dyn ProcessOps,
     verb: ActionVerb,
     target: &ActionTarget,
-) -> Result<Option<u64>, String> {
+) -> Result<Option<u64>, ProcessError> {
     match verb {
         ActionVerb::Trim => ops.trim(target),
         ActionVerb::Freeze => ops.freeze(target).map(|()| None),
