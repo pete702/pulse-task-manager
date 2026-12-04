@@ -48,7 +48,7 @@ pub fn render_memory_page(
                 .color(colors::TEXT_SECONDARY),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if pill_button(ui, "Trim Memory").clicked() {
+                if pill_button(ui, "Trim inactive").clicked() {
                     cmds.push(AppCommand::TrimInactiveProcesses);
                 }
                 if crate::app_memory_deep_clean::render_deep_clean_button(
