@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 const PDH_FMT_DOUBLE: u32 = 0x0000_0200;
 #[cfg(target_os = "windows")]
 const PDH_FMT_NOCAP100: u32 = 0x0000_8000;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 const PDH_MORE_DATA: i32 = 0x8000_07D2u32 as i32;
 #[cfg(target_os = "windows")]
 const REFRESH_INTERVAL: Duration = Duration::from_millis(900);
@@ -29,6 +29,47 @@ pub fn collect_status_ok(status: i32) -> bool {
 #[cfg(any(target_os = "windows", test))]
 pub fn next_backoff_secs(current: u64) -> u64 {
     current.saturating_mul(2).clamp(INITIAL_BACKOFF_SECS, MAX_BACKOFF_SECS)
+}
+/// Retry policy for `PdhGetFormattedCounterArrayW` buffer sizing.
+///
+/// The first call only reports the required size. A later call can still see
+/// `PDH_MORE_DATA` when a GPU instance appears in between; retrying with the
+/// larger size keeps the whole counter instead of dropping it for a tick.
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrayBufferPolicy {
+    bytes: u32,
+    attempts_left: u32,
+}
+#[cfg(any(target_os = "windows", test))]
+impl ArrayBufferPolicy {
+    /// Buffered calls allowed per counter read, including the first one.
+    pub const MAX_ATTEMPTS: u32 = 4;
+    /// Never allocate beyond this even if PDH keeps growing the request.
+    pub const MAX_BYTES: u32 = 32 * 1024 * 1024;
+    /// Builds a policy for the size PDH reported; rejects zero and too-large sizes.
+    pub fn new(bytes: u32) -> Option<Self> {
+        if bytes == 0 || bytes > Self::MAX_BYTES {
+            return None;
+        }
+        Some(Self { bytes, attempts_left: Self::MAX_ATTEMPTS })
+    }
+    pub fn bytes(&self) -> u32 {
+        self.bytes
+    }
+    /// Applies a buffered call result. Returns true when `PDH_MORE_DATA`
+    /// asked for a larger, in-cap buffer and another attempt is available.
+    pub fn retry(&mut self, rc: i32, needed: u32) -> bool {
+        if rc != PDH_MORE_DATA {
+            return false;
+        }
+        self.attempts_left = self.attempts_left.saturating_sub(1);
+        if self.attempts_left == 0 || needed <= self.bytes || needed > Self::MAX_BYTES {
+            return false;
+        }
+        self.bytes = needed;
+        true
+    }
 }
 #[cfg(target_os = "windows")]
 #[link(name = "pdh")]
@@ -145,37 +186,51 @@ impl PdhGpuCollector {
         let mut count = 0u32;
         let none: *mut PdhItem = std::ptr::null_mut();
         let rc = PdhGetFormattedCounterArrayW(counter, format, &mut bytes, &mut count, none);
-        if rc != PDH_MORE_DATA || bytes == 0 {
+        if rc != PDH_MORE_DATA {
             return Vec::new();
         }
-        let slots = (bytes as usize).div_ceil(8);
-        let mut buf: Vec<u64> = vec![0u64; slots];
-        let mut actual = bytes;
-        count = 0;
-        let out = buf.as_mut_ptr().cast::<PdhItem>();
-        let rc = PdhGetFormattedCounterArrayW(counter, format, &mut actual, &mut count, out);
-        if rc != 0 || count == 0 {
+        let Some(mut policy) = ArrayBufferPolicy::new(bytes) else {
             return Vec::new();
-        }
-        let used = (count as usize).saturating_mul(std::mem::size_of::<PdhItem>());
-        if count as usize > slots || used > slots * 8 {
-            return Vec::new();
-        }
-        let items = std::slice::from_raw_parts(buf.as_ptr().cast::<PdhItem>(), count as usize);
-        let mut rows = Vec::new();
-        for item in items {
-            if item.sz_name.is_null() {
-                continue;
+        };
+        loop {
+            let requested = policy.bytes();
+            let slots = (requested as usize).div_ceil(8);
+            let mut buf: Vec<u64> = vec![0u64; slots];
+            let mut actual = requested;
+            let mut actual_count = 0u32;
+            let out = buf.as_mut_ptr().cast::<PdhItem>();
+            let rc =
+                PdhGetFormattedCounterArrayW(counter, format, &mut actual, &mut actual_count, out);
+            if rc == 0 {
+                let used = (actual_count as usize).saturating_mul(std::mem::size_of::<PdhItem>());
+                if actual_count == 0 || used > slots * 8 {
+                    return Vec::new();
+                }
+                let items = std::slice::from_raw_parts(
+                    buf.as_ptr().cast::<PdhItem>(),
+                    actual_count as usize,
+                );
+                let mut rows = Vec::new();
+                for item in items {
+                    if item.sz_name.is_null() {
+                        continue;
+                    }
+                    if item.c_status != 0 && item.c_status != 1 {
+                        continue;
+                    }
+                    let value = item.double_value;
+                    if value.is_finite() {
+                        rows.push((read_wide(item.sz_name), value));
+                    }
+                }
+                return rows;
             }
-            if item.c_status != 0 && item.c_status != 1 {
-                continue;
-            }
-            let value = item.double_value;
-            if value.is_finite() {
-                rows.push((read_wide(item.sz_name), value));
+            // A new instance grew the array between calls: retry with the
+            // larger size instead of dropping this counter for the tick.
+            if !policy.retry(rc, actual) {
+                return Vec::new();
             }
         }
-        rows
     }
 }
 #[cfg(target_os = "windows")]

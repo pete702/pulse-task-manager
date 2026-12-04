@@ -120,6 +120,41 @@ fn backoff_progression_caps_at_60_and_collect_status() {
 }
 
 #[test]
+fn array_buffer_policy_grows_on_more_data() {
+    let mut policy = ArrayBufferPolicy::new(64).expect("valid initial size");
+    assert_eq!(policy.bytes(), 64);
+    assert!(policy.retry(PDH_MORE_DATA, 128), "MORE_DATA with a larger size grows");
+    assert_eq!(policy.bytes(), 128);
+    assert!(policy.retry(PDH_MORE_DATA, 4096));
+    assert_eq!(policy.bytes(), 4096);
+}
+
+#[test]
+fn array_buffer_policy_stops_on_success_and_stale_sizes() {
+    let mut policy = ArrayBufferPolicy::new(64).expect("valid initial size");
+    assert!(!policy.retry(0, 4096), "success stops without growing");
+    assert!(!policy.retry(PDH_MORE_DATA, 64), "an unchanged size cannot help");
+    assert!(!policy.retry(PDH_MORE_DATA, 32), "a smaller request is ignored");
+    assert_eq!(policy.bytes(), 64);
+}
+
+#[test]
+fn array_buffer_policy_respects_caps_and_attempts() {
+    assert!(ArrayBufferPolicy::new(0).is_none());
+    assert!(ArrayBufferPolicy::new(ArrayBufferPolicy::MAX_BYTES + 1).is_none());
+    let mut capped = ArrayBufferPolicy::new(ArrayBufferPolicy::MAX_BYTES).expect("at the cap");
+    assert!(!capped.retry(PDH_MORE_DATA, ArrayBufferPolicy::MAX_BYTES + 8), "over the cap");
+    let mut policy = ArrayBufferPolicy::new(1).expect("valid");
+    let mut grown = 0;
+    let mut needed = 8;
+    while policy.retry(PDH_MORE_DATA, needed) {
+        grown += 1;
+        needed *= 2;
+    }
+    assert_eq!(grown + 1, ArrayBufferPolicy::MAX_ATTEMPTS, "initial call plus retries");
+}
+
+#[test]
 fn aggregate_keeps_multi_luid_invariants() {
     let low1 = 0x100u32;
     let low2 = 0x200u32;
