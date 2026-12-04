@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.33]
+- **scan**: process cadence follows 1 s active, 3 s background, 5 s tray; a scan over 250 ms backs off to 2 s for 10 s; accepted actions trigger an immediate rescan.
+- **safety**: suspend/resume accept NT_SUCCESS statuses, the owned action runner is joined before exit, Probe Off cannot open a socket, and tray-hidden stops periodic repaints.
+- **memory**: Trim inactive sends one action request (>=128 MB, inactive, cap 64, confirm over 16); admin Deep clean enables privileges, trims working sets, optionally flushes the file cache, then purges standby, and reports In use / Available / OS Cache before and after.
+- **docs**: release version, connection-grade labels and probe persistence now match the UI.
 ## [0.6.32]
 - **actions**: one owned action runner replaces the global worker; the bounded queue rejects visibly, a panicking job cannot kill the worker, and shutdown joins it.
 - **actions**: every process action returns per-member ok/skipped/failed with reclaimed bytes; Trim, End, Freeze/Thaw and Quiet/Unquiet now use structured requests.
