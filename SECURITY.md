@@ -24,8 +24,10 @@ The single optional network feature is the **TCP latency probe** used by the Net
   sends no HTTP request body, no headers, no cookies, no hostnames, and no identifiers. The
   TCP handshake itself necessarily exposes the machine's IP address to that resolver, exactly
   like any DNS or HTTPS lookup.
-- **No data returned home**: probe results stay in RAM for the live chart and are never
-  persisted or transmitted. A blocked probe silently shows `--` instead of retrying elsewhere.
+- **No data returned home**: probe results are not stored in the background and are never
+  transmitted. Ping and jitter values reach disk only when the user manually exports a
+  `Lag-Receipt` (CSV/JSON) to the local config directory. A blocked probe silently shows `--`
+  instead of retrying elsewhere.
 
 Everything else stays on the local machine:
 

@@ -22,7 +22,7 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 - **Group Clone Fleet Management.** Collapse duplicate processes into one row with `[Nx]` badges, then trim, eco-mode, suspend, or end the whole group at once.
 - **RAM Composition.** See In Use, OS Cache, and Free RAM plus Commit Charge and Kernel Pools (paged / non-paged).
 - **Physical Disk & Top-8 I/O.** Per-disk read/write rates and the top consumers, with fresh-spike detection.
-- **Network Ping/Jitter Grade.** Live throughput plus an OPTIMAL / DEGRADED / CRITICAL connection grade.
+- **Network Ping/Jitter Grade.** Live throughput plus a `TOURNAMENT READY` / `STABLE` / `BUFFERBLOAT / JITTER` / `PACKET LOSS` / `OFFLINE` / `PROBE OFF` connection grade.
 - **3-Point Identity Safety Gate.** Basename, creation time, and full path verified before any trim or kill. Frozen target lists on confirmation.
 - **Honest health pills.** `Nominal` / `Elevated` / `Low Space` come from live RAM, commit and volume thresholds -- never hardcoded greens.
 - **Minimize Hibernation & Startup Trim.** Zero FPS when minimized; trims its own working set once at startup and on minimize.
