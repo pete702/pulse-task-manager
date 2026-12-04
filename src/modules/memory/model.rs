@@ -95,6 +95,21 @@ impl MemorySnapshot {
         }
     }
 
+    /// Physical-RAM split for the 3-segment bar: `(in use, standby/cache, free)`.
+    /// The three parts never overlap and never exceed the total.
+    #[inline]
+    pub fn ram_breakdown_bytes(&self) -> (f64, f64, f64) {
+        let total = self.ram_total_bytes as f64;
+        if total <= 0.0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let used = (self.ram_used_bytes as f64).clamp(0.0, total);
+        let available = (self.ram_available_bytes as f64).clamp(0.0, total - used);
+        let cache = (self.ram_cached_bytes() as f64).clamp(0.0, available);
+        let free = (available - cache).max(0.0);
+        (used, cache, free)
+    }
+
     /// Returns RAM usage as percentage, clamped to `[0.0, 100.0]`.
     #[inline]
     pub fn ram_usage_percent(&self) -> f32 {
@@ -142,6 +157,19 @@ impl MemorySnapshot {
 mod tests {
     use super::*;
 
+    const G: u64 = 1 << 30;
+
+    fn warm(used: u64, available: u64, cached: u64) -> MemorySnapshot {
+        MemorySnapshot {
+            ram_total_bytes: 16 * G,
+            ram_used_bytes: used,
+            ram_available_bytes: available,
+            ram_cached_bytes_override: cached,
+            kernel_metrics_valid: true,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn valid_zero_system_cache_is_not_replaced_by_a_fallback() {
         let mut m = MemorySnapshot {
@@ -154,5 +182,34 @@ mod tests {
         assert_eq!(m.ram_cached_bytes(), 0, "a valid zero SystemCache stays zero");
         m.ram_cached_bytes_override = 1_u64 << 30;
         assert_eq!(m.ram_cached_bytes(), 1_u64 << 30);
+    }
+
+    #[test]
+    fn ram_breakdown_splits_used_cache_and_free() {
+        let (used, cache, free) = warm(7 * G, 9 * G, 8 * G).ram_breakdown_bytes();
+        assert_eq!((used, cache, free), (7.0 * G as f64, 8.0 * G as f64, 1.0 * G as f64));
+        assert!((used + cache + free - 16.0 * G as f64).abs() < 1.0);
+    }
+
+    #[test]
+    fn ram_breakdown_never_overlaps_or_exceeds_total() {
+        // available claims more than what is left after used.
+        let (used, cache, free) = warm(10 * G, 10 * G, 4 * G).ram_breakdown_bytes();
+        assert_eq!((used, cache, free), (10.0 * G as f64, 4.0 * G as f64, 2.0 * G as f64));
+        // cache larger than the available remainder.
+        let (_, cache, free) = warm(10 * G, 6 * G, 9 * G).ram_breakdown_bytes();
+        assert_eq!((cache, free), (6.0 * G as f64, 0.0));
+        // used above total.
+        let m = MemorySnapshot {
+            ram_total_bytes: 4 * G,
+            ram_used_bytes: 9 * G,
+            ram_available_bytes: 9 * G,
+            ram_cached_bytes_override: G,
+            kernel_metrics_valid: true,
+            ..Default::default()
+        };
+        assert_eq!(m.ram_breakdown_bytes(), (4.0 * G as f64, 0.0, 0.0));
+        // unknown total.
+        assert_eq!(MemorySnapshot::default().ram_breakdown_bytes(), (0.0, 0.0, 0.0));
     }
 }

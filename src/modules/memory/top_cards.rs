@@ -49,15 +49,14 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             });
             ui.add_space(8.0);
             let t = m.ram_total_bytes.max(1) as f64;
-            let iu = (m.ram_used_bytes as f64).clamp(0.0, t);
-            let av = (m.ram_available_bytes as f64).clamp(0.0, (t - iu).max(0.0));
-            // Windows often reports free == available; derive cache from the
-            // same value printed in "OS Cache / Peak" and split Available once.
-            let ca = (m.ram_cached_bytes() as f64).min(av).max(0.0);
-            let fr = (av - ca).max(0.0);
+            let (iu, ca, fr) = m.ram_breakdown_bytes();
             let pf = |v: f64| (v / t * 100.0) as f32;
             let parts = [iu, ca, fr];
-            let tints = [load_color(pf(iu)), colors::ACCENT_CYAN, colors::TEXT_MUTED];
+            // In use is the bright accent; standby/cache is muted; free is the
+            // dark track itself, so the bar reads as "filled / cached / empty".
+            let fill =
+                [load_color(pf(iu)), colors::ACCENT_CYAN.gamma_multiply(0.38), colors::ELEVATED];
+            let label = [colors::TEXT_PRIMARY, colors::TEXT_SECONDARY, colors::TEXT_MUTED];
             let names = ["In Use", "OS Cache", "Free"];
             let bw = ui.available_width().max(80.0);
             let (r, rs) = ui.allocate_exact_size(egui::vec2(bw, 12.0), egui::Sense::hover());
@@ -67,7 +66,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             for (i, &v) in parts.iter().enumerate() {
                 let end = (x + r.width() * (v / t).clamp(0.0, 1.0) as f32).min(r.right());
                 if end > x {
-                    fill_seg(ui, r, x, end, tints[i]);
+                    fill_seg(ui, r, x, end, fill[i]);
                 }
                 x = end;
             }
@@ -82,7 +81,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                     crate::ui::primitives::pill_badge(
                         ui,
                         &format!("{} {:.1} GB", names[i], v / 1_073_741_824.0),
-                        tints[i],
+                        label[i],
                     );
                 }
             });
