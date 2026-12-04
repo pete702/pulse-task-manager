@@ -4,6 +4,9 @@
 pub mod actions;
 #[cfg(test)]
 mod actions_tests;
+pub mod deep_clean;
+#[cfg(target_os = "windows")]
+mod deep_clean_win;
 pub mod dxgi_gpu;
 #[cfg(any(target_os = "windows", test))]
 mod eco_priority;

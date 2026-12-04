@@ -13,6 +13,7 @@ use eframe::egui;
 mod app;
 mod app_cmd;
 mod app_ingest;
+mod app_memory_deep_clean;
 mod app_memory_trim;
 mod app_persist;
 mod app_render;

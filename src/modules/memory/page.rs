@@ -51,6 +51,12 @@ pub fn render_memory_page(
                 if pill_button(ui, "Trim Memory").clicked() {
                     cmds.push(AppCommand::TrimInactiveProcesses);
                 }
+                if crate::app_memory_deep_clean::render_deep_clean_button(
+                    ui,
+                    crate::platform::handle::is_app_elevated(),
+                ) {
+                    cmds.push(AppCommand::DeepCleanMemory);
+                }
                 if pill_button(ui, "View Processes ->")
                     .on_hover_text("Open the master process table")
                     .clicked()
@@ -63,6 +69,16 @@ pub fn render_memory_page(
         });
         if let Some(msg) = cpu_table_state.memory_trim_msg.as_deref() {
             ui.label(egui::RichText::new(msg).monospace().size(10.0).color(colors::ACCENT_CYAN));
+        }
+        if let Some(msg) = cpu_table_state.memory_deep_clean_msg.as_deref() {
+            let color = if msg.starts_with(crate::app_memory_deep_clean::DEEP_CLEAN_ABORT_PREFIX)
+                || msg.contains("Error:")
+            {
+                colors::ACCENT_RED
+            } else {
+                colors::ACCENT_CYAN
+            };
+            ui.label(egui::RichText::new(msg).monospace().size(10.0).color(color));
         }
         ui.label(
             egui::RichText::new(crate::app_memory_trim::TRIM_TRUTH_NOTE)

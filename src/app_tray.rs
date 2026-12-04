@@ -68,6 +68,7 @@ impl PulseApp {
                 self.worker.request_process_scan();
             }
             AppCommand::TrimInactiveProcesses => self.begin_memory_trim(),
+            AppCommand::DeepCleanMemory => self.begin_memory_deep_clean(),
             AppCommand::HideToTray => hide_window_to_tray(self),
         }
     }

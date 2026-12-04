@@ -9,5 +9,6 @@ pub enum AppCommand {
     TogglePause,
     RequestProcessScan,
     TrimInactiveProcesses,
+    DeepCleanMemory,
     HideToTray,
 }

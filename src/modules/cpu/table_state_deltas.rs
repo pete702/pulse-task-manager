@@ -162,7 +162,15 @@ impl CpuTableState {
             if !rollbacks.is_empty() {
                 self.apply_eco_rollbacks(&rollbacks);
             }
-            self.last_action_msg = Some((msg, Instant::now()));
+            let display =
+                match msg.strip_prefix(crate::app_memory_deep_clean::DEEP_CLEAN_MSG_PREFIX) {
+                    Some(rest) => {
+                        self.memory_deep_clean_msg = Some(rest.to_owned());
+                        rest.to_owned()
+                    }
+                    None => msg,
+                };
+            self.last_action_msg = Some((display, Instant::now()));
             self.dirty = true;
         }
         for report in reports {

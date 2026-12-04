@@ -46,6 +46,10 @@ pub struct CpuTableState {
     pub(crate) memory_trim_msg: Option<String>,
     /// Scope of the in-flight Memory-tab trim, used to match its report.
     pub(crate) memory_trim_scope: Option<ProcessId>,
+    /// Memory-tab deep-clean status; the legacy job carries a private prefix.
+    pub(crate) memory_deep_clean_msg: Option<String>,
+    /// Open deep-clean confirmation, including its checkbox state.
+    pub(crate) memory_deep_clean_pending: Option<crate::app_memory_deep_clean::DeepCleanConfirm>,
     /// Owned runner; created lazily on the first action.
     actions: Option<ActionService>,
     /// Number of submitted jobs whose result has not been polled yet.
@@ -88,6 +92,8 @@ impl Default for CpuTableState {
             last_action_msg: None,
             memory_trim_msg: None,
             memory_trim_scope: None,
+            memory_deep_clean_msg: None,
+            memory_deep_clean_pending: None,
             actions: None,
             pending_actions: 0,
             #[cfg(test)]

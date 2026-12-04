@@ -15,6 +15,8 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_QUERY_LIM
 pub struct KernelMetrics {
     pub commit_total_bytes: u64,
     pub commit_limit_bytes: u64,
+    pub physical_total_bytes: u64,
+    pub physical_available_bytes: u64,
     pub kernel_paged_bytes: u64,
     pub kernel_nonpaged_bytes: u64,
     pub system_handles: u32,
@@ -46,6 +48,8 @@ pub fn collect_windows_kernel_metrics() -> KernelMetrics {
     KernelMetrics {
         commit_total_bytes: info.CommitTotal as u64 * page_size,
         commit_limit_bytes: info.CommitLimit as u64 * page_size,
+        physical_total_bytes: info.PhysicalTotal as u64 * page_size,
+        physical_available_bytes: info.PhysicalAvailable as u64 * page_size,
         kernel_paged_bytes: info.KernelPaged as u64 * page_size,
         kernel_nonpaged_bytes: info.KernelNonpaged as u64 * page_size,
         system_handles: info.HandleCount,

@@ -307,6 +307,24 @@ impl eframe::App for PulseApp {
                 }
             }
         }
+        if let Some(decision) = crate::app_memory_deep_clean::render_deep_clean_modal(
+            ctx,
+            &mut self.cpu_table_state.memory_deep_clean_pending,
+        ) {
+            match decision {
+                crate::app_memory_deep_clean::DeepCleanDecision::Confirm => {
+                    if let Some(confirm) = self.cpu_table_state.memory_deep_clean_pending.take() {
+                        crate::app_memory_deep_clean::submit_deep_clean(
+                            &mut self.cpu_table_state,
+                            confirm,
+                        );
+                    }
+                }
+                crate::app_memory_deep_clean::DeepCleanDecision::Cancel => {
+                    self.cpu_table_state.memory_deep_clean_pending = None;
+                }
+            }
+        }
         self.last_ui_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.pointer_down = ctx.input(|i| i.pointer.any_down());
         self.save_state_if_needed(false);
