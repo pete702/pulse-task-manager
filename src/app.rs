@@ -12,6 +12,9 @@ use crate::core::{spawn_telemetry_worker_with_wakeup, SystemSnapshot, Wakeup};
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::page::CpuSubView;
 use crate::modules::cpu::table_state::CpuTableState;
+use crate::modules::fleet::build::{build_fleets, FleetInput};
+use crate::modules::fleet::model::FleetRow;
+use crate::modules::fleet::view_state::FleetsViewState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::network::latency_probe::LatencyProbe;
 use crate::modules::network::view::NetworkViewState;
@@ -33,6 +36,9 @@ pub struct PulseApp {
     pub(crate) latency_probe: LatencyProbe,
     pub(crate) storage_view_state: StorageViewState,
     pub(crate) network_view_state: NetworkViewState,
+    pub(crate) fleets: Option<Arc<[FleetRow]>>,
+    pub(crate) fleets_scan_id: u64,
+    pub(crate) fleets_view: FleetsViewState,
     pub(crate) was_minimized: bool,
     pub(crate) startup_frames: u8,
     pub(crate) telemetry_paused: bool,
@@ -114,6 +120,9 @@ impl PulseApp {
             latency_probe: LatencyProbe::new(),
             storage_view_state: StorageViewState::new(),
             network_view_state: NetworkViewState::new(),
+            fleets: None,
+            fleets_scan_id: 0,
+            fleets_view: FleetsViewState::default(),
             was_minimized: false,
             startup_frames: 0,
             telemetry_paused: false,
@@ -147,6 +156,31 @@ impl PulseApp {
         crate::modules::memory::chart_view::set_window(ctx, app.memory_history.chart_window);
         crate::modules::cpu::chart_axis::set_window(ctx, app.cpu_history.chart_window);
         app
+    }
+
+    /// Rebuilds the pure fleet model once per process scan. A missing CPU or
+    /// memory slice is an empty input, never a panic.
+    fn refresh_fleets(&mut self) {
+        let Some(snapshot) = self.latest_snapshot.clone() else { return };
+        let scan_id = snapshot.memory.as_ref().map_or(0, |m| m.process_scan_id);
+        if scan_id == self.fleets_scan_id {
+            return;
+        }
+        let cpu: &[crate::modules::cpu::model::RawProcessCpuRow] =
+            snapshot.cpu.as_ref().map_or(&[], |c| c.raw_processes.as_ref());
+        let memory: &[crate::modules::memory::model::RawProcessRow] =
+            snapshot.memory.as_ref().map_or(&[], |m| m.processes.as_ref());
+        let leaks = crate::modules::memory::leak_detector::leak_rates();
+        let suspended = crate::platform::suspend::suspended_pairs();
+        let fleets = build_fleets(&FleetInput {
+            cpu,
+            memory,
+            gpu: snapshot.gpu.as_ref(),
+            leaks: &leaks,
+            suspended: &suspended,
+        });
+        self.fleets = Some(fleets);
+        self.fleets_scan_id = scan_id;
     }
 }
 
@@ -182,6 +216,7 @@ impl eframe::App for PulseApp {
             // Tray-hidden windows are event-driven; only a taskbar-minimized
             // window gets a rare periodic repaint.
             let _ = self.poll_snapshots();
+            self.refresh_fleets();
             self.cpu_table_state.poll_menu_action();
             if let Some(delay) = repaint_delay(tray_hidden, is_minimized) {
                 ctx.request_repaint_after(delay);
@@ -213,6 +248,7 @@ impl eframe::App for PulseApp {
             self.telemetry_paused,
         ));
         let ingested = self.poll_snapshots();
+        self.refresh_fleets();
         self.cpu_table_state.poll_menu_action();
         if ingested {
             ctx.request_repaint();
@@ -288,6 +324,8 @@ impl eframe::App for PulseApp {
             &mut self.cpu_history,
             &mut self.storage_view_state,
             &mut self.network_view_state,
+            &self.fleets,
+            &mut self.fleets_view,
             &latest_snapshot,
             uptime,
             &mut self.telemetry_paused,

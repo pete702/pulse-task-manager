@@ -3,6 +3,9 @@ pub mod build;
 pub mod model;
 mod outlier;
 mod selftest;
+pub mod view;
+mod view_row;
+pub mod view_state;
 
 pub use selftest::run_selftest;
 
@@ -15,3 +18,6 @@ mod model_tests;
 #[cfg(test)]
 #[path = "outlier_tests.rs"]
 mod outlier_tests;
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod view_tests;

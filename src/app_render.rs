@@ -10,6 +10,9 @@ use crate::core::SystemSnapshot;
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::page::{self as cpu_page, CpuSubView};
 use crate::modules::cpu::table_state::CpuTableState;
+use crate::modules::fleet::model::FleetRow;
+use crate::modules::fleet::view as fleet_view;
+use crate::modules::fleet::view_state::FleetsViewState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::page::{self as mem_page};
 use crate::theme::layout;
@@ -34,6 +37,8 @@ pub fn render_central_panel(
     cpu_history: &mut CpuHistory,
     storage_state: &mut crate::modules::storage::view::StorageViewState,
     network_state: &mut crate::modules::network::view::NetworkViewState,
+    fleets: &Option<Arc<[FleetRow]>>,
+    fleets_view: &mut FleetsViewState,
     snapshot: &Option<Arc<SystemSnapshot>>,
     uptime_secs: u64,
     _telemetry_paused: &mut bool,
@@ -42,6 +47,12 @@ pub fn render_central_panel(
     ui.add_space(4.0);
     match *active_tab {
         ActiveTab::Processes => {
+            fleet_view::render_mode_toggle(ui, fleets_view);
+            ui.add_space(4.0);
+            if !fleets_view.show_table {
+                let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
+                return fleet_view::render_fleets(ui, rows, fleets_view);
+            }
             let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
             let Some((snap, cpu)) = pair else { return render_awaiting(ui) };
             let id = s_cpu_scan_id(snap);
@@ -169,6 +180,8 @@ pub fn render_chrome(
     cpu_history: &mut CpuHistory,
     storage_state: &mut crate::modules::storage::view::StorageViewState,
     network_state: &mut crate::modules::network::view::NetworkViewState,
+    fleets: &Option<Arc<[FleetRow]>>,
+    fleets_view: &mut FleetsViewState,
     snapshot: &Option<Arc<SystemSnapshot>>,
     uptime_secs: u64,
     telemetry_paused: &mut bool,
@@ -284,6 +297,8 @@ pub fn render_chrome(
                     cpu_history,
                     storage_state,
                     network_state,
+                    fleets,
+                    fleets_view,
                     snapshot,
                     uptime_secs,
                     telemetry_paused,
