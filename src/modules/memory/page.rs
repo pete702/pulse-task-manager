@@ -49,7 +49,7 @@ pub fn render_memory_page(
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if pill_button(ui, "Trim Memory").clicked() {
-                    cmds.push(AppCommand::RequestMemoryTrim);
+                    cmds.push(AppCommand::TrimInactiveProcesses);
                 }
                 if pill_button(ui, "View Processes ->")
                     .on_hover_text("Open the master process table")
@@ -61,6 +61,14 @@ pub fn render_memory_page(
                 }
             });
         });
+        if let Some(msg) = cpu_table_state.memory_trim_msg.as_deref() {
+            ui.label(egui::RichText::new(msg).monospace().size(10.0).color(colors::ACCENT_CYAN));
+        }
+        ui.label(
+            egui::RichText::new(crate::app_memory_trim::TRIM_TRUTH_NOTE)
+                .size(10.0)
+                .color(colors::TEXT_SECONDARY),
+        );
     });
     ui.add_space(6.0);
 

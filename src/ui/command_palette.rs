@@ -69,7 +69,7 @@ fn execute(
                 !crate::platform::hotkey::is_mini_hud_active(),
             );
         }
-        PaletteAction::TrimRam => cmds.push(AppCommand::RequestMemoryTrim),
+        PaletteAction::TrimRam => cmds.push(AppCommand::TrimInactiveProcesses),
         PaletteAction::ExportReceipt => {
             let _ = crate::core::blackbox::export_lag_receipt();
         }

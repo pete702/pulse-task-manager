@@ -46,6 +46,7 @@ pub struct PulseApp {
     pub(crate) dirty_state_snapshot: Option<persist::PersistedState>,
     pub(crate) pointer_down: bool,
     pub(crate) last_self_trim: Instant,
+    pub(crate) memory_trim_pending: Option<Vec<crate::core::action::model::ActionTarget>>,
     #[cfg(target_os = "windows")]
     pub(crate) main_hwnd: isize,
     pub(crate) tray: Option<crate::platform::tray::TrayGuard>,
@@ -124,6 +125,7 @@ impl PulseApp {
             dirty_state_snapshot: None,
             pointer_down: false,
             last_self_trim: Instant::now(),
+            memory_trim_pending: None,
             #[cfg(target_os = "windows")]
             main_hwnd: 0,
             tray: None,
@@ -177,6 +179,7 @@ impl eframe::App for PulseApp {
             // Tray-hidden windows are event-driven; only a taskbar-minimized
             // window gets a rare periodic repaint.
             let _ = self.poll_snapshots();
+            self.cpu_table_state.poll_menu_action();
             if let Some(delay) = repaint_delay(tray_hidden, is_minimized) {
                 ctx.request_repaint_after(delay);
             }
@@ -207,6 +210,7 @@ impl eframe::App for PulseApp {
             self.telemetry_paused,
         ));
         let ingested = self.poll_snapshots();
+        self.cpu_table_state.poll_menu_action();
         if ingested {
             ctx.request_repaint();
         }
@@ -288,6 +292,20 @@ impl eframe::App for PulseApp {
         );
         for cmd in cmds {
             self.apply_command(cmd);
+        }
+        if let Some(decision) =
+            crate::app_memory_trim::render_confirm_modal(ctx, &self.memory_trim_pending)
+        {
+            match decision {
+                crate::app_memory_trim::MemoryTrimDecision::Confirm => {
+                    if let Some(targets) = self.memory_trim_pending.take() {
+                        self.submit_memory_trim(targets);
+                    }
+                }
+                crate::app_memory_trim::MemoryTrimDecision::Cancel => {
+                    self.memory_trim_pending = None;
+                }
+            }
         }
         self.last_ui_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.pointer_down = ctx.input(|i| i.pointer.any_down());

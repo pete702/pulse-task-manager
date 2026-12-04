@@ -67,11 +67,7 @@ impl PulseApp {
             AppCommand::RequestProcessScan => {
                 self.worker.request_process_scan();
             }
-            AppCommand::RequestMemoryTrim => {
-                let ok = crate::core::win32::self_trim_working_set();
-                self.last_self_trim =
-                    crate::app_trim::next_last_after_attempt(std::time::Instant::now(), ok);
-            }
+            AppCommand::TrimInactiveProcesses => self.begin_memory_trim(),
             AppCommand::HideToTray => hide_window_to_tray(self),
         }
     }

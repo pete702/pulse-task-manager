@@ -168,6 +168,12 @@ impl CpuTableState {
         for report in reports {
             self.pending_actions = self.pending_actions.saturating_sub(1);
             self.apply_action_report(&report);
+            if report.verb == ActionVerb::Trim
+                && self.memory_trim_scope == Some(report.scope.primary())
+            {
+                self.memory_trim_msg = Some(crate::app_memory_trim::format_trim_result(&report));
+                self.memory_trim_scope = None;
+            }
             self.last_action_msg = Some((report.summary, Instant::now()));
             self.dirty = true;
             crate::core::request_process_scan();

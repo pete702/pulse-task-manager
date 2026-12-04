@@ -8,6 +8,6 @@ pub enum AppCommand {
     SetTab(ActiveTab),
     TogglePause,
     RequestProcessScan,
-    RequestMemoryTrim,
+    TrimInactiveProcesses,
     HideToTray,
 }

@@ -1,6 +1,6 @@
 pub(crate) use crate::core::action::ActionMsg;
 use crate::core::action::ActionService;
-use crate::modules::cpu::model::{ProcessCpuItem, RawProcessCpuRow};
+use crate::modules::cpu::model::{ProcessCpuItem, ProcessId, RawProcessCpuRow};
 use crate::modules::cpu::table_sort::{filter_group_and_sort, sort_slice};
 use crate::modules::cpu::table_tree::CpuViewMode;
 use std::collections::{HashMap, VecDeque};
@@ -42,6 +42,10 @@ pub struct CpuTableState {
     pub selected_exe_path: Option<String>,
     pub paused: bool,
     pub last_action_msg: Option<(String, Instant)>,
+    /// Memory-tab trim status, kept separate from the process-table action line.
+    pub(crate) memory_trim_msg: Option<String>,
+    /// Scope of the in-flight Memory-tab trim, used to match its report.
+    pub(crate) memory_trim_scope: Option<ProcessId>,
     /// Owned runner; created lazily on the first action.
     actions: Option<ActionService>,
     /// Number of submitted jobs whose result has not been polled yet.
@@ -82,6 +86,8 @@ impl Default for CpuTableState {
             selected_exe_path: None,
             paused: false,
             last_action_msg: None,
+            memory_trim_msg: None,
+            memory_trim_scope: None,
             actions: None,
             pending_actions: 0,
             #[cfg(test)]
@@ -262,6 +268,14 @@ impl CpuTableState {
     }
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
+    }
+    #[cfg(test)]
+    pub(crate) fn with_test_actions(service: ActionService) -> Self {
+        Self { actions: Some(service), ..Default::default() }
+    }
+    #[cfg(test)]
+    pub(crate) fn with_rejecting_actions() -> Self {
+        Self { force_reject_actions: true, ..Default::default() }
     }
     /// Stops the owned action runner so an in-flight Suspend finishes and registers
     /// its target before exit-time cleanup resumes frozen processes. Safe to repeat;
