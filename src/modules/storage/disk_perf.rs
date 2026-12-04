@@ -70,16 +70,21 @@ pub fn activity(prev: &PerfSample, cur: &PerfSample) -> Option<DiskActivity> {
     let d_busy = (cur.read_time_100ns - prev.read_time_100ns)
         + (cur.write_time_100ns - prev.write_time_100ns);
     let dq_f = dq as f64;
-    let active = if d_idle > 0 && d_idle <= dq {
+    // A driver that keeps no time counters reports dq > 0 with zero idle and
+    // zero busy. That is unknown, never 100% (nor a fake 0%).
+    let usable_idle = d_idle > 0 && d_idle <= dq;
+    if !usable_idle && d_busy == 0 {
+        return Some(DiskActivity { active_pct: None, latency_ms: None });
+    }
+    let active = if usable_idle {
         100.0 * (1.0 - d_idle as f64 / dq_f)
     } else {
-        // No idle delta (driver may not track IdleTime) or idle past the window:
-        // busy time is the only bounded proof. An idle window stays 0%, never 100%.
+        // No trustworthy idle delta: busy time is the only bounded proof.
         100.0 * d_busy as f64 / dq_f
     };
     let ops =
         i64::from(cur.read_count - prev.read_count) + i64::from(cur.write_count - prev.write_count);
-    let latency_ms = if ops == 0 {
+    let latency_ms = if ops == 0 || d_busy == 0 {
         None
     } else {
         // Busy time is 100-ns units: 10_000 units per millisecond.
@@ -127,13 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn zero_idle_without_busy_time_is_not_a_fake_hundred() {
-        // A driver that never fills IdleTime must not claim a fully busy disk.
+    fn missing_time_counters_are_unknown_not_zero_or_hundred() {
+        // A driver that never fills IdleTime/ReadTime/WriteTime must not claim
+        // 100% (idle formula) or 0% (busy fallback): both are guesses.
         let prev = sample();
         let mut cur = sample();
         cur.query_time_100ns += 100_000;
         let act = activity(&prev, &cur).expect("valid window");
-        assert_eq!(act.active_pct, Some(0.0));
+        assert_eq!(act.active_pct, None);
+        assert_eq!(act.latency_ms, None);
     }
 
     #[test]
@@ -186,12 +193,36 @@ mod tests {
     }
 
     #[test]
-    fn zero_ops_has_no_latency() {
+    fn zero_ops_with_time_counters_has_no_latency() {
         let prev = sample();
         let mut cur = sample();
         cur.query_time_100ns += 50_000;
+        cur.idle_time_100ns += 50_000;
         let act = activity(&prev, &cur).expect("valid window");
-        assert!(act.active_pct.is_some());
+        assert_eq!(act.active_pct, Some(0.0));
+        assert_eq!(act.latency_ms, None);
+    }
+
+    #[test]
+    fn op_without_busy_time_has_no_fake_zero_latency() {
+        let prev = sample();
+        let mut cur = sample();
+        cur.query_time_100ns += 50_000;
+        cur.idle_time_100ns += 50_000;
+        cur.read_count += 1;
+        let act = activity(&prev, &cur).expect("valid window");
+        assert_eq!(act.active_pct, Some(0.0));
+        assert_eq!(act.latency_ms, None, "no measured busy time is unknown, not 0 ms");
+    }
+
+    #[test]
+    fn idle_past_window_without_busy_time_is_unknown() {
+        let prev = sample();
+        let mut cur = sample();
+        cur.query_time_100ns += 1_000;
+        cur.idle_time_100ns += 5_000;
+        let act = activity(&prev, &cur).expect("valid window");
+        assert_eq!(act.active_pct, None);
         assert_eq!(act.latency_ms, None);
     }
 
