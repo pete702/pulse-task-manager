@@ -1,6 +1,6 @@
 //! PULSE main application state: UI, telemetry handling, tabs.
 use std::sync::{mpsc, Arc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 
@@ -74,6 +74,19 @@ pub(crate) fn scan_mode_for(
         ScanMode::Active
     } else {
         ScanMode::Background
+    }
+}
+
+/// Periodic repaint cadence for a hidden window. Tray-hidden relies on real
+/// events only (tray menu, hotkey, tab/command, data arrival), so it never
+/// schedules a periodic repaint. A taskbar-minimized window still refreshes on
+/// a rare interval. A visible window returns `None`; worker wakeups and input
+/// keep it current.
+pub(crate) fn repaint_delay(tray_hidden: bool, minimized: bool) -> Option<Duration> {
+    match (tray_hidden, minimized) {
+        (true, _) => None,
+        (false, true) => Some(Duration::from_secs(5)),
+        (false, false) => None,
     }
 }
 
@@ -160,9 +173,13 @@ impl eframe::App for PulseApp {
             just_minimized,
             is_minimized,
         );
-        if is_minimized {
+        if tray_hidden || is_minimized {
+            // Tray-hidden windows are event-driven; only a taskbar-minimized
+            // window gets a rare periodic repaint.
             let _ = self.poll_snapshots();
-            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+            if let Some(delay) = repaint_delay(tray_hidden, is_minimized) {
+                ctx.request_repaint_after(delay);
+            }
             return;
         }
         let mut pause_requested = false;

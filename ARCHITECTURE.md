@@ -10,7 +10,7 @@ Current release: **0.6.32**.
    - **UI Thread** (`src/app.rs`, `src/ui/`): renders egui widgets, handles input, never calls blocking Win32/sysinfo. Holds `Arc<SystemSnapshot>` for zero-copy per-frame access.
    - **Worker Thread** (`src/core/worker.rs`, `worker_loop.rs`): RAM at 1 Hz (`snapshot_id`), process scans every 3 s fast / 5 s background (`process_scan_id`).
 2. **Live UI Structure**: Processes, Memory, Processor, Storage, Network, System & GPU.
-3. **Startup Trim & Minimize Hibernation** (`app_trim.rs`): one safe self-trim ~5 s after startup; 0 FPS when minimized.
+3. **Startup Trim & Minimize Hibernation** (`app_trim.rs`): one safe self-trim ~5 s after startup; tray-hidden runs at 0 FPS with event-driven repaints only, while a taskbar-minimized window keeps a rare ~5 s repaint.
 4. **Non-Blocking Actions & Cached Elevation**: Open Location and the Restart Manager file-lock finder run on background threads; `is_app_elevated()` is cached via `OnceLock`.
 
 ## 2. Hard Modularity & Hygiene Guards

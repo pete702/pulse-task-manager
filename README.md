@@ -25,7 +25,7 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 - **Network Ping/Jitter Grade.** Live throughput plus a `TOURNAMENT READY` / `STABLE` / `BUFFERBLOAT / JITTER` / `PACKET LOSS` / `OFFLINE` / `PROBE OFF` connection grade.
 - **3-Point Identity Safety Gate.** Basename, creation time, and full path verified before any trim or kill. Frozen target lists on confirmation.
 - **Honest health pills.** `Nominal` / `Elevated` / `Low Space` come from live RAM, commit and volume thresholds -- never hardcoded greens.
-- **Minimize Hibernation & Startup Trim.** Zero FPS when minimized; trims its own working set once at startup and on minimize.
+- **Minimize Hibernation & Startup Trim.** Tray-hidden draws nothing (0 FPS) and reacts only to real events; a taskbar-minimized window keeps a rare repaint. Trims its own working set once at startup and on minimize.
 
 ## Comparison
 

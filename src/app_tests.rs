@@ -164,6 +164,17 @@ fn test_scan_mode_selection_from_ui_state() {
 }
 
 #[test]
+fn test_repaint_delay_for_hidden_windows() {
+    use crate::app::repaint_delay;
+    use std::time::Duration;
+
+    assert_eq!(repaint_delay(true, false), None, "tray-hidden renders on real events only");
+    assert_eq!(repaint_delay(true, true), None, "tray-hidden wins over taskbar-minimized");
+    assert_eq!(repaint_delay(false, true), Some(Duration::from_secs(5)));
+    assert_eq!(repaint_delay(false, false), None, "visible windows repaint from input and data");
+}
+
+#[test]
 fn test_failed_trim_backoff_window() {
     use crate::app_trim::{
         next_last_after_attempt, should_trigger_self_trim, SELF_TRIM_FAIL_BACKOFF_SECS,
