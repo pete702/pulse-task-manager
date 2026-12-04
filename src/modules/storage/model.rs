@@ -135,6 +135,10 @@ pub struct StorageSnapshot {
     pub volumes: Arc<[DiskVolumeInfo]>,
     pub read_mb_s: f32,
     pub write_mb_s: f32,
+    /// Process I/O with no real per-disk counter behind it. It is included in
+    /// the total but never guessed onto a volume by executable drive letter.
+    pub unattributed_read_mb_s: f32,
+    pub unattributed_write_mb_s: f32,
     pub top_io_process: Option<(u32, Arc<str>, f32)>,
     pub last_io_spike: Option<IoSpikeEvent>,
 }

@@ -1,7 +1,6 @@
 //! Storage I/O helpers split from collector for the 280-line guard.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use sysinfo::{DiskKind, Disks};
@@ -96,104 +95,15 @@ pub fn aggregate_io(raw: &[RawProcessCpuRow]) -> (f32, f32, Option<(u32, Arc<str
     (read_total, write_total, top)
 }
 
-/// Per-physical-disk process I/O fallback when IOCTL counters are missing.
-/// Known letters of unmapped volumes never fall through to Disk 0.
-#[allow(clippy::type_complexity)]
-pub fn aggregate_io_by_disk(
-    raw: &[RawProcessCpuRow],
-    volumes: &[DiskVolumeInfo],
-) -> HashMap<u32, (f64, f64)> {
-    let mut drive_to_disk: HashMap<char, u32> = HashMap::new();
-    let mut unmapped: Vec<char> = Vec::new();
-    for vol in volumes {
-        let letter = crate::modules::storage::physical_disk::drive_letter(vol.mount_point.as_ref());
-        if let Some(disk) = vol.physical_disk {
-            if let Some(letter) = letter {
-                drive_to_disk.entry(letter).or_insert(disk);
-            }
-        } else if let Some(letter) = letter {
-            unmapped.push(letter);
-        }
-    }
-    let mut out: HashMap<u32, (f64, f64)> = HashMap::new();
-    for row in raw {
-        let r = f64::from(clamp_rate(row.disk_read_mb_s));
-        let w = f64::from(clamp_rate(row.disk_write_mb_s));
-        if r + w <= 0.0 {
-            continue;
-        }
-        let letter = row.drive_letter.map(|b| (b as char).to_ascii_uppercase());
-        if let Some(l) = letter {
-            if unmapped.contains(&l) {
-                continue;
-            }
-        }
-        let Some(disk) = letter.and_then(|l| drive_to_disk.get(&l).copied()) else {
-            continue;
-        };
-        let entry = out.entry(disk).or_insert((0.0, 0.0));
-        entry.0 += r;
-        entry.1 += w;
-    }
-    out
-}
-
-pub(super) fn aggregate_io_by_letter(raw: &[RawProcessCpuRow]) -> HashMap<char, (f64, f64)> {
-    let mut out: HashMap<char, (f64, f64)> = HashMap::new();
-    for row in raw {
-        let Some(b) = row.drive_letter else { continue };
-        let letter = (b as char).to_ascii_uppercase();
-        if !letter.is_ascii_alphabetic() {
-            continue;
-        }
-        let r = f64::from(clamp_rate(row.disk_read_mb_s));
-        let w = f64::from(clamp_rate(row.disk_write_mb_s));
-        if r + w <= 0.0 {
-            continue;
-        }
-        let e = out.entry(letter).or_insert((0.0, 0.0));
-        e.0 += r;
-        e.1 += w;
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::cpu::model::RawProcessCpuRow;
-    use crate::modules::storage::model::DiskVolumeInfo;
-    use std::sync::Arc;
 
     #[test]
-    fn unmapped_or_unc_does_not_hit_disk_zero() {
-        let mut vol = DiskVolumeInfo::new(
-            Arc::from("C:\\"),
-            Arc::from("C"),
-            Arc::from("NTFS"),
-            crate::modules::storage::model::DiskMediaKind::Ssd,
-            100,
-            50,
-        );
-        vol.physical_disk = Some(1);
-        let raw = RawProcessCpuRow {
-            pid: 1,
-            name: Arc::from("app.exe"),
-            cpu_usage: 0.0,
-            raw_cpu_usage: 0.0,
-            ram_bytes: 0,
-            disk_read_mb_s: 10.0,
-            disk_write_mb_s: 0.0,
-            eco_qos: None,
-            exe_path: None,
-            drive_letter: None,
-            creation_time: None,
-            start_time: 1,
-            parent_pid: None,
-            command_line: None,
-            user: None,
-        };
-        let out = aggregate_io_by_disk(&[raw], &[vol]);
-        assert!(!out.contains_key(&0));
+    fn clamp_rate_rejects_non_finite_and_negative() {
+        assert_eq!(clamp_rate(f32::NAN), 0.0);
+        assert_eq!(clamp_rate(-5.0), 0.0);
+        assert_eq!(clamp_rate(12.5), 12.5);
+        assert_eq!(clamp_rate(200_000.0), 100_000.0);
     }
 }

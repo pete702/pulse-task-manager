@@ -14,6 +14,31 @@ fn drive_letter_extraction() {
 }
 
 #[test]
+fn folder_mount_is_not_the_host_drive() {
+    assert_eq!(classify_mount("C:\\"), MountKind::DriveRoot('C'));
+    assert_eq!(classify_mount("c:"), MountKind::DriveRoot('C'));
+    assert_eq!(classify_mount("D:\\"), MountKind::DriveRoot('D'));
+    assert_eq!(classify_mount("C:\\Mounts\\Data"), MountKind::FolderMount);
+    assert_eq!(classify_mount("C:\\Mounts\\Data\\"), MountKind::FolderMount);
+    assert_eq!(classify_mount("D:\\Mnt"), MountKind::FolderMount);
+    assert_eq!(drive_letter("C:\\Mounts\\Data"), None);
+    assert_eq!(drive_letter("C:\\Mounts\\Data\\"), None);
+}
+
+#[test]
+fn volume_guid_identity() {
+    let guid = "\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\";
+    assert!(is_volume_guid(guid));
+    assert!(is_volume_guid(guid.trim_end_matches('\\')));
+    assert_eq!(classify_mount(guid), MountKind::VolumeGuid);
+    assert!(!is_volume_guid("C:\\"));
+    assert!(!is_volume_guid("\\\\?\\Volume{}"));
+    assert!(!is_volume_guid("\\\\Host\\Share"));
+    assert_eq!(classify_mount("\\\\Host\\Share"), MountKind::Other);
+    assert_eq!(classify_mount(""), MountKind::Other);
+}
+
+#[test]
 fn fallback_handling_empty() {
     assert_eq!(physical_disk_for_mount(""), None);
     assert_eq!(perf_counters_for_mount(""), None);

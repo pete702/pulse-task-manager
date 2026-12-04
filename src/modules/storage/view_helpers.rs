@@ -151,6 +151,8 @@ mod tests {
             volumes: Arc::from(vec![vol]),
             read_mb_s: 0.0,
             write_mb_s: 0.0,
+            unattributed_read_mb_s: 0.0,
+            unattributed_write_mb_s: 0.0,
             top_io_process: None,
             last_io_spike: None,
         };

@@ -1,8 +1,6 @@
 //! Storage collector: volume metadata plus aggregated process I/O.
 use crate::modules::cpu::model::RawProcessCpuRow;
-use crate::modules::storage::io_agg::{
-    aggregate_io, aggregate_io_by_letter, clamp_rate, volumes_from_disks,
-};
+use crate::modules::storage::io_agg::{aggregate_io, volumes_from_disks};
 use crate::modules::storage::model::{DiskVolumeInfo, IoSpikeEvent, StorageSnapshot};
 use crate::modules::storage::physical_disk;
 use std::collections::HashMap;
@@ -54,39 +52,31 @@ impl StorageCollector {
             .iter()
             .map(|v| (v.mount_point.to_string(), v.physical_disk))
             .collect();
-        let vr = Arc::clone(&self.cached_volumes);
-        let (read_total, write_total, per_disk) =
-            crate::modules::storage::collector_io::per_disk_rates(
-                &all,
-                raw_processes,
-                &vr,
-                agg_read,
-                agg_write,
-                &mut self.prev_per_disk,
-                &mut self.last_per_disk_rates,
-            );
-        let read_total = clamp_rate(read_total);
-        let write_total = clamp_rate(write_total);
-        let by_letter = aggregate_io_by_letter(raw_processes);
+        let rates = crate::modules::storage::collector_io::per_disk_rates(
+            &all,
+            agg_read,
+            agg_write,
+            &mut self.prev_per_disk,
+            &mut self.last_per_disk_rates,
+        );
+        let read_total = rates.read_mb_s;
+        let write_total = rates.write_mb_s;
         let volumes: Arc<[DiskVolumeInfo]> = Arc::from(
             self.cached_volumes
                 .iter()
                 .map(|v| {
                     let mut info = v.clone();
                     if let Some(d) = v.physical_disk {
-                        if let Some((r, w)) = per_disk.get(&d) {
+                        if let Some((r, w)) = rates.per_disk.get(&d) {
                             info.read_mb_s = *r;
                             info.write_mb_s = *w;
                         }
                     } else if let Some(letter) = physical_disk::drive_letter(v.mount_point.as_ref())
                     {
                         let key = 0x8000_0000 | (letter as u32);
-                        if let Some((r, w)) = per_disk.get(&key) {
+                        if let Some((r, w)) = rates.per_disk.get(&key) {
                             info.read_mb_s = *r;
                             info.write_mb_s = *w;
-                        } else if let Some((r, w)) = by_letter.get(&letter) {
-                            info.read_mb_s = clamp_rate(*r as f32);
-                            info.write_mb_s = clamp_rate(*w as f32);
                         }
                     }
                     info
@@ -124,6 +114,8 @@ impl StorageCollector {
             volumes: Arc::clone(&volumes),
             read_mb_s: read_total,
             write_mb_s: write_total,
+            unattributed_read_mb_s: rates.unattributed_read_mb_s,
+            unattributed_write_mb_s: rates.unattributed_write_mb_s,
             top_io_process: top,
             last_io_spike: self.last_io_spike.clone(),
         };
