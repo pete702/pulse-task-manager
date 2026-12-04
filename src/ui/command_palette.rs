@@ -136,12 +136,18 @@ pub fn render_command_palette(
         guard.selected = move_selected(&visible, guard.selected, -1);
     }
     if escape {
+        ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+        });
         close_state(&mut guard);
         return;
     }
     if enter {
         if let Some(idx) = guard.selected {
             let action = guard.catalog[idx].action;
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+            });
             close_state(&mut guard);
             execute(action, ctx, active_tab, cpu_state, cmds);
         }

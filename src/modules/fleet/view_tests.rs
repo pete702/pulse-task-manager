@@ -5,12 +5,14 @@ use crate::modules::cpu::model::ProcessId;
 
 use super::model::{FleetCoverage, FleetKey, FleetMember, FleetRow, Outlier, OutlierKind};
 use super::view_actions::FleetScope;
+use super::view_keys::{map_key, FleetKeyAction};
 use super::view_row::{
     coverage_text, gib_text, member_disk_text, outlier_chip, pct_text, rate_text,
 };
 use super::view_state::{
-    fleet_has_outlier, fleet_is_active, matches_filter, search_match, sort_fleets, FleetFilter,
-    FleetSortCol, FleetsViewState, SearchMatch,
+    fleet_has_outlier, fleet_is_active, matches_filter, ordered_keys, search_match,
+    selection_fleet_key, sort_fleets, step_selection, FleetFilter, FleetSelection, FleetSortCol,
+    FleetsViewState, SearchMatch,
 };
 
 fn member(pid: u32, name: &str, cpu: f32, ram: u64, gpu: Option<f32>) -> FleetMember {
@@ -94,7 +96,7 @@ fn defaults_keep_the_read_only_screen_compact_and_fleet_first() {
     assert_eq!(state.filter, FleetFilter::All);
     assert!(state.search.is_empty());
     assert!(state.compact);
-    assert!(!state.show_table);
+    assert!(!state.focus_search_next_frame);
     assert!(state.expanded.is_empty());
     assert!(state.selected.is_none());
     assert_eq!(state.scope, FleetScope::Fleet);
@@ -212,4 +214,114 @@ fn outlier_chip_and_member_disk_text_use_the_same_compact_style() {
     m.disk_read_mb_s = 3.1;
     m.disk_write_mb_s = 0.4;
     assert_eq!(member_disk_text(&m), "3.1+0.4 MB/s");
+}
+
+fn names(keys: &[FleetKey]) -> Vec<&str> {
+    keys.iter().map(|k| k.name_lower.as_ref()).collect()
+}
+
+#[test]
+fn ordered_keys_respect_filter_search_and_sort() {
+    let busy = fleet("busy", vec![member(1, "busy.exe", 30.0, 0, None)], None, vec![]);
+    let idle = fleet("idle", vec![member(2, "idle.exe", 0.1, 0, None)], None, vec![]);
+    let bad =
+        fleet("culprit", vec![member(3, "culprit.exe", 0.0, 0, None)], None, vec![outlier(3)]);
+    let rows = vec![idle, busy, bad];
+
+    let all = ordered_keys(&rows, FleetFilter::All, "", FleetSortCol::Cpu, false);
+    assert_eq!(names(&all), vec!["busy", "idle", "culprit"]);
+
+    let active = ordered_keys(&rows, FleetFilter::Active, "", FleetSortCol::Cpu, false);
+    assert_eq!(names(&active), vec!["busy"]);
+
+    let outliers = ordered_keys(&rows, FleetFilter::Outliers, "", FleetSortCol::Cpu, false);
+    assert_eq!(names(&outliers), vec!["culprit"]);
+
+    let searched = ordered_keys(&rows, FleetFilter::All, "cul", FleetSortCol::Cpu, false);
+    assert_eq!(names(&searched), vec!["culprit"]);
+
+    let by_app = ordered_keys(&rows, FleetFilter::All, "", FleetSortCol::App, true);
+    assert_eq!(names(&by_app), vec!["busy", "culprit", "idle"]);
+}
+
+#[test]
+fn ordered_keys_include_member_search_matches() {
+    let chrome = fleet("chrome", vec![member(1, "Renderer.exe", 0.0, 0, None)], None, vec![]);
+    let other = fleet("other", vec![member(2, "other.exe", 0.0, 0, None)], None, vec![]);
+    let rows = vec![other, chrome];
+    let keys = ordered_keys(&rows, FleetFilter::All, "render", FleetSortCol::Cpu, false);
+    assert_eq!(names(&keys), vec!["chrome"]);
+}
+
+#[test]
+fn step_selection_wraps_at_both_ends() {
+    let rows = vec![
+        fleet("alpha", vec![member(1, "a.exe", 0.0, 0, None)], None, vec![]),
+        fleet("beta", vec![member(2, "b.exe", 0.0, 0, None)], None, vec![]),
+        fleet("gamma", vec![member(3, "c.exe", 0.0, 0, None)], None, vec![]),
+    ];
+    let keys = ordered_keys(&rows, FleetFilter::All, "", FleetSortCol::App, true);
+    let beta = Some(FleetSelection::Fleet(keys[1].clone()));
+
+    let next = step_selection(&keys, &beta, 1).expect("next fleet");
+    assert_eq!(next.name_lower.as_ref(), "gamma");
+    let wrapped = step_selection(&keys, &Some(FleetSelection::Fleet(next)), 1);
+    assert_eq!(wrapped.expect("wrapped fleet").name_lower.as_ref(), "alpha");
+    let back = step_selection(&keys, &beta, -1).expect("previous fleet");
+    assert_eq!(back.name_lower.as_ref(), "alpha");
+    let back_wrapped = step_selection(&keys, &Some(FleetSelection::Fleet(back)), -1);
+    assert_eq!(back_wrapped.expect("wrapped fleet").name_lower.as_ref(), "gamma");
+}
+
+#[test]
+fn step_selection_starts_at_first_or_last_without_a_selection() {
+    let rows = vec![
+        fleet("alpha", vec![member(1, "a.exe", 0.0, 0, None)], None, vec![]),
+        fleet("beta", vec![member(2, "b.exe", 0.0, 0, None)], None, vec![]),
+    ];
+    let keys = ordered_keys(&rows, FleetFilter::All, "", FleetSortCol::App, true);
+    let down = step_selection(&keys, &None, 1).expect("first fleet");
+    assert_eq!(down.name_lower.as_ref(), "alpha");
+    let up = step_selection(&keys, &None, -1).expect("last fleet");
+    assert_eq!(up.name_lower.as_ref(), "beta");
+}
+
+#[test]
+fn member_selection_steps_from_its_fleet() {
+    let rows = vec![
+        fleet("alpha", vec![member(1, "a.exe", 0.0, 0, None)], None, vec![]),
+        fleet("beta", vec![member(2, "b.exe", 0.0, 0, None)], None, vec![]),
+        fleet("gamma", vec![member(3, "c.exe", 0.0, 0, None)], None, vec![]),
+    ];
+    let keys = ordered_keys(&rows, FleetFilter::All, "", FleetSortCol::App, true);
+    let selected = Some(FleetSelection::Member(ProcessId::new(2, 1)));
+    let owner = selection_fleet_key(&rows, &selected).expect("member owner");
+    assert_eq!(owner.name_lower.as_ref(), "beta");
+    let next = step_selection(&keys, &Some(FleetSelection::Fleet(owner)), 1);
+    assert_eq!(next.expect("next fleet").name_lower.as_ref(), "gamma");
+}
+
+#[test]
+fn step_selection_on_an_empty_list_is_none() {
+    assert_eq!(step_selection(&[], &None, 1), None);
+    assert_eq!(step_selection(&[], &None, -1), None);
+}
+
+#[test]
+fn keyboard_map_keeps_letters_plain_and_navigation_global() {
+    assert_eq!(map_key(egui::Key::T, false, false), Some(FleetKeyAction::Trim));
+    assert_eq!(map_key(egui::Key::F, false, false), Some(FleetKeyAction::Freeze));
+    assert_eq!(map_key(egui::Key::Q, false, false), Some(FleetKeyAction::Quiet));
+    assert_eq!(map_key(egui::Key::T, true, false), None);
+    assert_eq!(map_key(egui::Key::F, false, true), None);
+    assert_eq!(map_key(egui::Key::Slash, false, false), Some(FleetKeyAction::FocusSearch));
+    assert_eq!(map_key(egui::Key::Questionmark, false, false), Some(FleetKeyAction::FocusSearch));
+    assert_eq!(map_key(egui::Key::ArrowDown, true, false), Some(FleetKeyAction::Step(1)));
+    assert_eq!(map_key(egui::Key::ArrowUp, false, false), Some(FleetKeyAction::Step(-1)));
+    assert_eq!(map_key(egui::Key::ArrowLeft, false, false), Some(FleetKeyAction::Collapse));
+    assert_eq!(map_key(egui::Key::ArrowRight, false, false), Some(FleetKeyAction::Expand));
+    assert_eq!(map_key(egui::Key::Enter, false, false), Some(FleetKeyAction::Toggle));
+    assert_eq!(map_key(egui::Key::Delete, false, false), Some(FleetKeyAction::End));
+    assert_eq!(map_key(egui::Key::Escape, false, false), Some(FleetKeyAction::Escape));
+    assert_eq!(map_key(egui::Key::A, false, false), None);
 }

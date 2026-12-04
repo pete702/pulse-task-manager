@@ -10,7 +10,6 @@ use crate::core::persist;
 use crate::core::worker_policy::ScanMode;
 use crate::core::{spawn_telemetry_worker_with_wakeup, SystemSnapshot, Wakeup};
 use crate::modules::cpu::history::CpuHistory;
-use crate::modules::cpu::page::CpuSubView;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::fleet::build::{build_fleets, FleetInput};
 use crate::modules::fleet::model::FleetRow;
@@ -28,8 +27,6 @@ pub struct PulseApp {
     pub(crate) latest_snapshot_at: Option<Instant>,
     pub(crate) active_tab: crate::app_tabs::ActiveTab,
     pub(crate) prev_active_tab: crate::app_tabs::ActiveTab,
-    pub(crate) cpu_sub_view: CpuSubView,
-    pub(crate) prev_cpu_sub_view: CpuSubView,
     pub(crate) cpu_table_state: CpuTableState,
     pub(crate) last_ui_ms: f32,
     pub(crate) memory_history: MemoryHistory,
@@ -112,8 +109,6 @@ impl PulseApp {
             latest_snapshot_at: None,
             active_tab: crate::app_tabs::ActiveTab::Processes,
             prev_active_tab: crate::app_tabs::ActiveTab::Processes,
-            cpu_sub_view: CpuSubView::default(),
-            prev_cpu_sub_view: CpuSubView::default(),
             cpu_table_state: CpuTableState::default(),
             last_ui_ms: 0.0,
             memory_history: MemoryHistory::new(),
@@ -229,6 +224,7 @@ impl eframe::App for PulseApp {
             ctx,
             &mut self.active_tab,
             &mut self.cpu_table_state,
+            &mut self.fleets_view,
             &mut pause_requested,
         ) || crate::app_tabs::handle_navigation_hotkeys(
             ctx,
@@ -268,12 +264,6 @@ impl eframe::App for PulseApp {
             crate::modules::storage::collector::request_storage_refresh();
         }
         self.prev_active_tab = self.active_tab;
-        if self.prev_cpu_sub_view != self.cpu_sub_view {
-            if self.cpu_sub_view == CpuSubView::Processes {
-                self.worker.request_process_scan();
-            }
-            self.prev_cpu_sub_view = self.cpu_sub_view;
-        }
         let _ = &self.latency_probe;
         // A maximized window reports screen-sized bounds; keeping them would
         // overwrite the normal size that an unmaximized relaunch should use.
@@ -326,7 +316,6 @@ impl eframe::App for PulseApp {
         render_chrome(
             ctx,
             &mut self.active_tab,
-            &mut self.cpu_sub_view,
             &mut self.cpu_table_state,
             &mut self.memory_history,
             &mut self.cpu_history,

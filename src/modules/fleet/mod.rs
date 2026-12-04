@@ -6,6 +6,7 @@ mod selftest;
 pub mod view;
 mod view_action_ui;
 pub mod view_actions;
+mod view_keys;
 mod view_row;
 pub mod view_state;
 pub mod view_truth;

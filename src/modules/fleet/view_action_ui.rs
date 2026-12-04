@@ -81,7 +81,7 @@ fn render_buttons(
             trim = trim.on_hover_text(text);
         }
         if trim.clicked() {
-            submit(ActionVerb::Trim, targets.clone(), Vec::new(), cpu_state);
+            run_verb(fleets, state, cpu_state, ActionVerb::Trim);
         }
         let mut freeze_button =
             pill::state_button(ui, freeze.label(), ButtonKind::Secondary, can_act);
@@ -89,7 +89,7 @@ fn render_buttons(
             freeze_button = freeze_button.on_hover_text(text);
         }
         if freeze_button.clicked() {
-            submit(freeze, targets.clone(), Vec::new(), cpu_state);
+            run_verb(fleets, state, cpu_state, freeze);
         }
         let mut quiet_button =
             pill::state_button(ui, quiet.label(), ButtonKind::Secondary, can_act);
@@ -97,16 +97,45 @@ fn render_buttons(
             quiet_button = quiet_button.on_hover_text(text);
         }
         if quiet_button.clicked() {
-            submit(quiet, targets.clone(), eco.clone(), cpu_state);
+            run_verb(fleets, state, cpu_state, quiet);
         }
         let mut end = pill::state_button(ui, "End", ButtonKind::Danger, can_act);
         if let Some(text) = reason {
             end = end.on_hover_text(text);
         }
         if end.clicked() {
-            state.pending_end = Some(targets.clone());
+            request_end(fleets, state);
         }
     });
+}
+
+/// Single submit path shared by the action bar buttons and the keyboard.
+/// Recomputes targets from the current scope and silently does nothing when
+/// the scope has no targets or the action service is busy.
+pub(crate) fn run_verb(
+    fleets: &[FleetRow],
+    state: &FleetsViewState,
+    cpu_state: &mut CpuTableState,
+    verb: ActionVerb,
+) {
+    let targets = action_targets(fleets, &state.selected, state.scope);
+    if disabled_reason(state.scope, &targets, cpu_state.actions_busy()).is_some() {
+        return;
+    }
+    let prev_eco = if matches!(verb, ActionVerb::Quiet | ActionVerb::Unquiet) {
+        action_members(fleets, &state.selected, state.scope).iter().map(|m| m.eco).collect()
+    } else {
+        Vec::new()
+    };
+    submit(verb, targets, prev_eco, cpu_state);
+}
+
+/// Opens the End confirmation for the current scope when it has targets.
+pub(crate) fn request_end(fleets: &[FleetRow], state: &mut FleetsViewState) {
+    let targets = action_targets(fleets, &state.selected, state.scope);
+    if !targets.is_empty() {
+        state.pending_end = Some(targets);
+    }
 }
 
 fn submit(

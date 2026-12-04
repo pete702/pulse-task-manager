@@ -12,89 +12,44 @@ use crate::theme::{card_frame, colors, load_color};
 use crate::ui::primitives::pill_button;
 use eframe::egui;
 
-/// Legacy sub-view selector kept for API/test compatibility.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CpuSubView {
-    #[default]
-    Overview,
-    Processes,
-}
-
-impl CpuSubView {
-    pub fn label(self, process_count: usize) -> String {
-        match self {
-            Self::Overview => "Overview & Charts".to_owned(),
-            Self::Processes => format!("CPU Processes ({process_count})"),
-        }
-    }
-}
-
-pub(crate) fn toggle_sub_view(sub_view: &mut CpuSubView) {
-    *sub_view = match *sub_view {
-        CpuSubView::Overview => CpuSubView::Processes,
-        CpuSubView::Processes => CpuSubView::Overview,
-    };
-}
-
 /// Renders the CPU hardware cockpit.
 #[allow(clippy::too_many_arguments)]
 pub fn render_cpu_page(
     ui: &mut egui::Ui,
     cpu: &CpuSnapshot,
     history: &mut CpuHistory,
-    sub_view: &mut CpuSubView,
     table_state: &mut CpuTableState,
     _uptime_secs: u64,
     active_tab: &mut ActiveTab,
-    scan_generation: u64,
+    _scan_generation: u64,
 ) {
-    match *sub_view {
-        CpuSubView::Overview => {
-            card_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("02 Processor (CPU)")
-                            .font(egui::FontId::proportional(14.0))
-                            .color(colors::TEXT_PRIMARY),
-                    )
-                    .on_hover_text(sub_view.label(cpu.process_count));
-                    ui.label(
-                        egui::RichText::new(format!("{:.1}%", cpu.total_pct))
-                            .monospace()
-                            .size(13.0)
-                            .color(load_color(cpu.total_pct)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if pill_button(ui, "View Processes ->")
-                            .on_hover_text("Open the master process table")
-                            .clicked()
-                        {
-                            table_state.ensure_sort(CpuSortCol::CpuPct, false);
-                            *active_tab = ActiveTab::Processes;
-                            crate::core::request_process_scan();
-                        }
-                    });
-                });
+    card_frame().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("02 Processor (CPU)")
+                    .font(egui::FontId::proportional(14.0))
+                    .color(colors::TEXT_PRIMARY),
+            );
+            ui.label(
+                egui::RichText::new(format!("{:.1}%", cpu.total_pct))
+                    .monospace()
+                    .size(13.0)
+                    .color(load_color(cpu.total_pct)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if pill_button(ui, "View Processes ->")
+                    .on_hover_text("Open the master process table")
+                    .clicked()
+                {
+                    table_state.ensure_sort(CpuSortCol::CpuPct, false);
+                    *active_tab = ActiveTab::Processes;
+                    crate::core::request_process_scan();
+                }
             });
-            ui.add_space(6.0);
-            render_overview(ui, cpu, history);
-        }
-        CpuSubView::Processes => {
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new(sub_view.label(cpu.process_count))
-                        .font(egui::FontId::proportional(11.0))
-                        .color(colors::TEXT_SECONDARY),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if pill_button(ui, "<- Back to Overview").clicked() {
-                        toggle_sub_view(sub_view);
-                    }
-                });
-            });
-            render_processes_page(ui, cpu, table_state, scan_generation);
-        }
-    }
+        });
+    });
+    ui.add_space(6.0);
+    render_overview(ui, cpu, history);
 }
 
 /// Renders the full-screen unified process table.
@@ -141,28 +96,12 @@ fn render_overview(ui: &mut egui::Ui, cpu: &CpuSnapshot, history: &mut CpuHistor
 mod tests {
     use super::*;
     #[test]
-    fn test_cpu_subview_default() {
-        assert_eq!(CpuSubView::default(), CpuSubView::Overview);
-    }
-    #[test]
-    fn test_cpu_subview_labels() {
-        assert_eq!(CpuSubView::Overview.label(0), "Overview & Charts");
-        assert_eq!(CpuSubView::Processes.label(123), "CPU Processes (123)");
-    }
-    #[test]
-    fn test_cpu_history_grid_toggle_and_labels() {
+    fn test_cpu_history_grid_toggle() {
         let mut h = CpuHistory::new();
         assert!(!h.show_core_grid());
         h.set_show_core_grid(true);
         assert!(h.show_core_grid());
         h.set_show_core_grid(false);
         assert!(!h.show_core_grid());
-        assert!(!CpuSubView::Overview.label(42).is_empty());
-        assert!(!CpuSubView::Processes.label(42).is_empty());
-        let mut v = CpuSubView::Overview;
-        toggle_sub_view(&mut v);
-        assert_eq!(v, CpuSubView::Processes);
-        toggle_sub_view(&mut v);
-        assert_eq!(v, CpuSubView::Overview);
     }
 }

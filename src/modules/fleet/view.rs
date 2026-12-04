@@ -1,4 +1,4 @@
-//! Read-only Fleets screen: fleet rows, member rows and the temporary table switch.
+//! Read-only Fleets screen: fleet rows, member rows and keyboard handling.
 //! Rendering only; all selection, filter and sort logic lives in `view_state`.
 use eframe::egui;
 
@@ -19,25 +19,6 @@ use super::view_state::{
 };
 use super::view_truth::TruthClock;
 
-/// `[ Fleets | Table ]` pills. The switch is temporary until the fleet screen
-/// reaches parity with the old PID table.
-pub fn render_mode_toggle(ui: &mut egui::Ui, state: &mut FleetsViewState) {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("[").color(colors::TEXT_MUTED));
-        let fleets_kind =
-            if state.show_table { ButtonKind::Secondary } else { ButtonKind::Primary };
-        if pill::state_button(ui, "Fleets", fleets_kind, true).clicked() {
-            state.show_table = false;
-        }
-        ui.label(egui::RichText::new("|").color(colors::TEXT_MUTED));
-        let table_kind = if state.show_table { ButtonKind::Primary } else { ButtonKind::Secondary };
-        if pill::state_button(ui, "Table", table_kind, true).clicked() {
-            state.show_table = true;
-        }
-        ui.label(egui::RichText::new("]").color(colors::TEXT_MUTED));
-    });
-}
-
 /// Header, filters, action bar and the vertically scrolling fleet list.
 pub fn render_fleets(
     ui: &mut egui::Ui,
@@ -46,6 +27,7 @@ pub fn render_fleets(
     cpu_state: &mut CpuTableState,
     clock: TruthClock,
 ) {
+    super::view_keys::handle_keys(ui.ctx(), fleets, state, cpu_state);
     render_controls(ui, fleets, state);
     ui.add_space(4.0);
     render_action_bar(ui, fleets, state, cpu_state);
@@ -114,11 +96,16 @@ fn render_controls(ui: &mut egui::Ui, fleets: &[FleetRow], state: &mut FleetsVie
                 }
             }
             ui.add_space(8.0);
-            ui.add(
+            let search = ui.add(
                 egui::TextEdit::singleline(&mut state.search)
+                    .id(super::view_keys::search_id())
                     .hint_text("Search")
                     .desired_width(180.0),
             );
+            if state.focus_search_next_frame {
+                search.request_focus();
+                state.focus_search_next_frame = false;
+            }
         });
     });
 }

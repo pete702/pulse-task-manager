@@ -8,7 +8,7 @@ use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
 use crate::core::SystemSnapshot;
 use crate::modules::cpu::history::CpuHistory;
-use crate::modules::cpu::page::{self as cpu_page, CpuSubView};
+use crate::modules::cpu::page as cpu_page;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::fleet::model::FleetRow;
 use crate::modules::fleet::view as fleet_view;
@@ -32,7 +32,6 @@ fn s_cpu_scan_id(snap: &SystemSnapshot) -> u64 {
 pub fn render_central_panel(
     ui: &mut egui::Ui,
     active_tab: &mut ActiveTab,
-    cpu_sub_view: &mut CpuSubView,
     cpu_table_state: &mut CpuTableState,
     memory_history: &mut MemoryHistory,
     cpu_history: &mut CpuHistory,
@@ -47,24 +46,13 @@ pub fn render_central_panel(
     cmds: &mut Vec<AppCommand>,
 ) {
     ui.add_space(4.0);
+    // The legacy PID table has no UI entry in this release. Referencing its
+    // renderer keeps the old modules compiled until step 5b deletes them.
+    let _legacy_table = cpu_page::render_processes_page;
     match *active_tab {
         ActiveTab::Processes => {
-            fleet_view::render_mode_toggle(ui, fleets_view);
-            ui.add_space(4.0);
-            if !fleets_view.show_table {
-                let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
-                return fleet_view::render_fleets(
-                    ui,
-                    rows,
-                    fleets_view,
-                    cpu_table_state,
-                    fleet_clock,
-                );
-            }
-            let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
-            let Some((snap, cpu)) = pair else { return render_awaiting(ui) };
-            let id = s_cpu_scan_id(snap);
-            cpu_page::render_processes_page(ui, cpu, cpu_table_state, id);
+            let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
+            fleet_view::render_fleets(ui, rows, fleets_view, cpu_table_state, fleet_clock);
         }
         ActiveTab::Memory => {
             let mem = snapshot.as_deref().and_then(|s| s.memory.as_ref());
@@ -87,7 +75,6 @@ pub fn render_central_panel(
                 ui,
                 cpu,
                 cpu_history,
-                cpu_sub_view,
                 cpu_table_state,
                 uptime_secs,
                 active_tab,
@@ -182,7 +169,6 @@ pub fn render_sidebar(
 pub fn render_chrome(
     ctx: &egui::Context,
     active_tab: &mut ActiveTab,
-    cpu_sub_view: &mut CpuSubView,
     cpu_table_state: &mut CpuTableState,
     memory_history: &mut MemoryHistory,
     cpu_history: &mut CpuHistory,
@@ -300,7 +286,6 @@ pub fn render_chrome(
                 render_central_panel(
                     ui,
                     active_tab,
-                    cpu_sub_view,
                     cpu_table_state,
                     memory_history,
                     cpu_history,

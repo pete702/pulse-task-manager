@@ -1,6 +1,7 @@
 //! Tab definitions for PULSE application.
 
 use crate::modules::cpu::table_state::CpuTableState;
+use crate::modules::fleet::view_state::FleetsViewState;
 use eframe::egui;
 
 /// Active tab in the left sidebar.
@@ -65,7 +66,7 @@ impl ActiveTab {
 /// Applies Escape to the active tab only. Returns true if persisted/filter state changed.
 pub(crate) fn apply_escape(active_tab: ActiveTab, cpu_table_state: &mut CpuTableState) -> bool {
     match active_tab {
-        ActiveTab::Cpu | ActiveTab::Processes => {
+        ActiveTab::Cpu => {
             if !cpu_table_state.search_query.is_empty() {
                 cpu_table_state.search_query.clear();
                 cpu_table_state.mark_dirty();
@@ -85,7 +86,11 @@ pub(crate) fn apply_escape(active_tab: ActiveTab, cpu_table_state: &mut CpuTable
                 false
             }
         }
-        ActiveTab::Memory | ActiveTab::Storage | ActiveTab::Network | ActiveTab::System => false,
+        ActiveTab::Processes
+        | ActiveTab::Memory
+        | ActiveTab::Storage
+        | ActiveTab::Network
+        | ActiveTab::System => false,
     }
 }
 
@@ -95,6 +100,7 @@ pub fn handle_global_hotkeys(
     ctx: &egui::Context,
     active_tab: &mut ActiveTab,
     cpu_table_state: &mut CpuTableState,
+    fleets_view: &mut FleetsViewState,
     pause_toggle: &mut bool,
 ) -> bool {
     let (ctrl_f, ctrl_z, esc, num_idx, f5, f10) = ctx.input(|i| {
@@ -128,10 +134,10 @@ pub fn handle_global_hotkeys(
         *pause_toggle = true;
         handled = true;
     }
-    // Ctrl+F: Focus search in the master Processes tab
+    // Ctrl+F: focus the Fleets search in the master Processes tab.
     if ctrl_f {
         *active_tab = ActiveTab::Processes;
-        cpu_table_state.focus_search_next_frame = true;
+        fleets_view.focus_search_next_frame = true;
         ctx.request_repaint();
         handled = true;
     }
@@ -144,7 +150,7 @@ pub fn handle_global_hotkeys(
     // Escape: tab-scoped clear search or selection only for active tab.
     // The command palette consumes Escape itself when open.
     if esc && !crate::ui::command_palette::is_open() {
-        if matches!(*active_tab, ActiveTab::Cpu | ActiveTab::Processes) {
+        if *active_tab == ActiveTab::Cpu {
             ctx.memory_mut(|m| {
                 let id = egui::Id::new("cpu_search_filter");
                 if m.focused() == Some(id) {
@@ -223,5 +229,18 @@ mod tests {
         cpu.search_query = "cpuq".to_owned();
         assert!(!apply_escape(ActiveTab::Storage, &mut cpu));
         assert_eq!(cpu.search_query, "cpuq");
+    }
+
+    #[test]
+    fn escape_leaves_the_processes_table_to_the_fleet_view() {
+        let mut cpu = CpuTableState::default();
+        cpu.search_query = "fleetq".to_owned();
+        cpu.selected_pid = Some(22);
+        cpu.selected_name = Some("proc".to_owned());
+
+        assert!(!apply_escape(ActiveTab::Processes, &mut cpu));
+        assert_eq!(cpu.search_query, "fleetq");
+        assert_eq!(cpu.selected_pid, Some(22));
+        assert_eq!(cpu.selected_name.as_deref(), Some("proc"));
     }
 }

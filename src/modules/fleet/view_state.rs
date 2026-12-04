@@ -50,8 +50,8 @@ pub struct FleetsViewState {
     pub details_open: bool,
     /// Targets waiting in the End confirmation modal.
     pub pending_end: Option<Vec<ActionTarget>>,
-    /// Temporary switch back to the old PID table while parity is incomplete.
-    pub show_table: bool,
+    /// Requests keyboard focus for the search field on the next frame.
+    pub focus_search_next_frame: bool,
     /// Metric cell whose truth popover is open, if any.
     pub truth: Option<(TruthOwner, TruthMetric)>,
 }
@@ -69,7 +69,7 @@ impl Default for FleetsViewState {
             scope: FleetScope::Fleet,
             details_open: false,
             pending_end: None,
-            show_table: false,
+            focus_search_next_frame: false,
             truth: None,
         }
     }
@@ -168,4 +168,56 @@ pub fn sort_fleets(fleets: &mut [FleetRow], col: FleetSortCol, asc: bool) {
             .then_with(|| first_pid(a).cmp(&first_pid(b)))
             .then_with(|| gpu_order(a.gpu_pct, b.gpu_pct, asc))
     });
+}
+
+/// Fleet keys in the same order the list renders them: filter, search, sort.
+pub fn ordered_keys(
+    fleets: &[FleetRow],
+    filter: FleetFilter,
+    query: &str,
+    sort: FleetSortCol,
+    asc: bool,
+) -> Vec<FleetKey> {
+    let mut rows: Vec<FleetRow> =
+        fleets.iter().filter(|f| matches_filter(f, filter, query)).cloned().collect();
+    sort_fleets(&mut rows, sort, asc);
+    rows.into_iter().map(|f| f.key).collect()
+}
+
+/// The fleet that owns the current selection. A member row maps to its parent
+/// fleet, so keyboard navigation always moves between fleet rows.
+pub fn selection_fleet_key(
+    fleets: &[FleetRow],
+    selected: &Option<FleetSelection>,
+) -> Option<FleetKey> {
+    match selected.as_ref()? {
+        FleetSelection::Fleet(key) => Some(key.clone()),
+        FleetSelection::Member(id) => {
+            fleets.iter().find(|f| f.members.iter().any(|m| &m.id == id)).map(|f| f.key.clone())
+        }
+    }
+}
+
+/// Next/previous key from the current fleet selection. With no current
+/// selection a forward step starts at the first row and a backward step at the
+/// last. Both ends wrap around; an empty list yields `None`.
+pub fn step_selection(
+    keys: &[FleetKey],
+    selected: &Option<FleetSelection>,
+    delta: isize,
+) -> Option<FleetKey> {
+    if keys.is_empty() {
+        return None;
+    }
+    let len = keys.len() as isize;
+    let current = match selected {
+        Some(FleetSelection::Fleet(key)) => keys.iter().position(|k| k == key).map(|i| i as isize),
+        _ => None,
+    };
+    let index = match current {
+        Some(index) => (index + delta).rem_euclid(len),
+        None if delta < 0 => len - 1,
+        None => 0,
+    };
+    keys.get(index as usize).cloned()
 }
