@@ -3,6 +3,7 @@
 pub mod chart_view;
 pub mod collector;
 pub mod collector_io;
+pub mod disk_extents;
 pub mod disk_perf;
 pub mod disk_props;
 pub mod history;

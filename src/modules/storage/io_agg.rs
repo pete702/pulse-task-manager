@@ -36,18 +36,20 @@ pub fn volumes_from_disks(disks: &Disks) -> Vec<DiskVolumeInfo> {
                 d.total_space(),
                 d.available_space(),
             );
-            if let Some((disk, _partition)) =
-                crate::modules::storage::physical_disk::physical_disk_for_mount(&mount)
+            if let Some(disks) =
+                crate::modules::storage::disk_extents::physical_disks_for_mount(&mount)
             {
-                info.physical_disk = Some(disk);
+                info.physical_disks = Arc::from(disks);
             }
             info
         })
         .collect();
     volumes.sort_by(|a, b| {
-        a.physical_disk
+        a.physical_disks
+            .first()
+            .copied()
             .unwrap_or(99)
-            .cmp(&b.physical_disk.unwrap_or(99))
+            .cmp(&b.physical_disks.first().copied().unwrap_or(99))
             .then_with(|| a.mount_point.as_ref().cmp(b.mount_point.as_ref()))
     });
     volumes

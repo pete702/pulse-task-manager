@@ -22,22 +22,9 @@ use crate::modules::storage::disk_perf::{DiskActivity, PerfSample};
 pub use crate::modules::storage::disk_props::props_for_mount;
 
 #[cfg(target_os = "windows")]
-const IOCTL_STORAGE_GET_DEVICE_NUMBER: u32 = 0x002D1080;
-#[cfg(target_os = "windows")]
 const IOCTL_DISK_PERFORMANCE: u32 = 0x00070020;
 #[cfg(target_os = "windows")]
-const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
-#[cfg(target_os = "windows")]
 const INVALID_HANDLE: HANDLE = -1isize as HANDLE;
-
-#[cfg(target_os = "windows")]
-#[repr(C)]
-#[derive(Default)]
-struct StorageDeviceNumber {
-    device_type: u32,
-    device_number: u32,
-    partition_number: u32,
-}
 
 /// Classification of a mount string without touching the filesystem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,54 +251,6 @@ fn volume_target_for_mount(mount: &str) -> Option<VolumeTarget> {
     }
 }
 
-/// Returns (physical_disk, partition) for a mount point, or None on failure.
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
-pub fn physical_disk_for_mount(mount: &str) -> Option<(u32, u32)> {
-    let target = volume_target_for_mount(mount)?;
-    let handle = cached_volume(&target.cache_key, &target.open_path)? as HANDLE;
-    let mut out = StorageDeviceNumber::default();
-    let mut returned: u32 = 0;
-    let ok = unsafe {
-        DeviceIoControl(
-            handle,
-            IOCTL_STORAGE_GET_DEVICE_NUMBER,
-            std::ptr::null(),
-            0,
-            &mut out as *mut _ as *mut _,
-            std::mem::size_of::<StorageDeviceNumber>() as u32,
-            &mut returned,
-            std::ptr::null_mut(),
-        )
-    };
-    if ok == 0 || returned < 12 {
-        let mut buf = [0u8; 32];
-        let mut returned2: u32 = 0;
-        let ok2 = unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
-                std::ptr::null(),
-                0,
-                buf.as_mut_ptr() as *mut _,
-                buf.len() as u32,
-                &mut returned2,
-                std::ptr::null_mut(),
-            )
-        };
-        if ok2 != 0 && returned2 >= 12 {
-            let num_extents = u32::from_ne_bytes(buf[0..4].try_into().unwrap_or([0; 4]));
-            let disk_num = u32::from_ne_bytes(buf[8..12].try_into().unwrap_or([0; 4]));
-            if num_extents >= 1 {
-                return Some((disk_num, 0));
-            }
-        }
-        evict_handle(&target.cache_key);
-        return None;
-    }
-    Some((out.device_number, out.partition_number))
-}
-
 /// Returns (bytes_read, bytes_written) counters from DISK_PERFORMANCE, if any.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -400,10 +339,6 @@ pub fn activity_for_mount(mount: &str) -> Option<DiskActivity> {
     result
 }
 
-#[cfg(not(target_os = "windows"))]
-pub fn physical_disk_for_mount(_mount: &str) -> Option<(u32, u32)> {
-    None
-}
 #[cfg(not(target_os = "windows"))]
 pub fn perf_counters_for_mount(_mount: &str) -> Option<(i64, i64)> {
     None

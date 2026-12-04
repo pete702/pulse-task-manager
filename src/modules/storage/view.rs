@@ -3,8 +3,7 @@ use crate::core::SystemSnapshot;
 use crate::modules::cpu::model::RawProcessCpuRow;
 use crate::modules::storage::chart_view::render_storage_chart;
 use crate::modules::storage::inspector::render_selection_split;
-use crate::modules::storage::model::{DiskVolumeInfo, StorageHistory, StorageSnapshot};
-use crate::modules::storage::physical_disk::drive_letter;
+use crate::modules::storage::model::{rate_key_for_volume, StorageHistory, StorageSnapshot};
 use crate::modules::storage::view_helpers::{render_status_and_kpis, scope_label_for};
 use crate::modules::storage::volume_cards::{render_all_selector, render_volume_cards};
 use eframe::egui;
@@ -61,7 +60,7 @@ pub fn ingest_storage_snapshot(
     guard.history.push(elapsed, snap.storage.read_mb_s, snap.storage.write_mb_s);
     let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
     for vol in snap.storage.volumes.iter() {
-        if let Some(d) = history_key_for_volume(vol) {
+        if let Some(d) = rate_key_for_volume(vol) {
             if !seen.insert(d) {
                 continue;
             }
@@ -69,11 +68,6 @@ pub fn ingest_storage_snapshot(
         }
     }
     guard.last_sample_ts = Some(elapsed);
-}
-
-fn history_key_for_volume(v: &DiskVolumeInfo) -> Option<u32> {
-    v.physical_disk
-        .or_else(|| drive_letter(v.mount_point.as_ref()).map(|ch| 0x8000_0000 | (ch as u32)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,18 +109,18 @@ pub fn render_storage_tab(
         }
     }
     let scope_disk: Option<u32> = selected.as_ref().and_then(|sel| {
-        snap.volumes.iter().find(|v| &v.mount_point == sel).and_then(history_key_for_volume)
+        snap.volumes.iter().find(|v| &v.mount_point == sel).and_then(rate_key_for_volume)
     });
     let kpi = match scope_disk {
         Some(d) => snap
             .volumes
             .iter()
-            .find(|v| history_key_for_volume(v) == Some(d))
+            .find(|v| rate_key_for_volume(v) == Some(d))
             .map(|v| (v.read_mb_s, v.write_mb_s))
             .unwrap_or((snap.read_mb_s, snap.write_mb_s)),
         None => (snap.read_mb_s, snap.write_mb_s),
     };
-    let scope_label = scope_label_for(snap, scope_disk, history_key_for_volume);
+    let scope_label = scope_label_for(snap, scope_disk);
     let (rs, ws, window, sr, sw) = {
         let win = state.window_secs;
         let (r, w) = state.history.series_points_scoped(scope_disk, win);

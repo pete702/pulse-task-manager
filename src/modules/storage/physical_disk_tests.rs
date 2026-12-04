@@ -49,7 +49,7 @@ fn volume_open_path_has_no_trailing_backslash() {
 
 #[test]
 fn fallback_handling_empty() {
-    assert_eq!(physical_disk_for_mount(""), None);
+    assert_eq!(crate::modules::storage::disk_extents::physical_disks_for_mount(""), None);
     assert_eq!(perf_counters_for_mount(""), None);
     assert_eq!(perf_counters_for_mount("invalid"), None);
 }

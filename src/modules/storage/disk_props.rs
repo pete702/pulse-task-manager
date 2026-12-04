@@ -96,13 +96,57 @@ pub struct DiskProps {
     pub model: Option<Arc<str>>,
 }
 
+/// Merges per-disk props for a spanned volume. Every member must be known;
+/// known labels that differ become `MIXED`, unknown labels stay `None` (`--`).
+pub fn merge_span_props(items: &[Option<DiskProps>]) -> Option<DiskProps> {
+    let props: Vec<&DiskProps> =
+        items.iter().map(|item| item.as_ref()).collect::<Option<Vec<_>>>()?;
+    if props.is_empty() {
+        return None;
+    }
+    Some(DiskProps {
+        bus: merge_label(props.iter().map(|p| p.bus.as_deref())),
+        model: merge_label(props.iter().map(|p| p.model.as_deref())),
+    })
+}
+
+fn merge_label<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Option<Arc<str>> {
+    let mut known: Option<&'a str> = None;
+    let mut unknown = false;
+    let mut mixed = false;
+    for value in values {
+        match value {
+            None => unknown = true,
+            Some(text) => match known {
+                None => known = Some(text),
+                Some(prev) if prev == text => {}
+                Some(_) => mixed = true,
+            },
+        }
+    }
+    if unknown {
+        return None;
+    }
+    if mixed {
+        return Some(Arc::from("MIXED"));
+    }
+    known.map(Arc::from)
+}
+
 #[cfg(target_os = "windows")]
 pub use windows_impl::clear_props_cache;
 #[cfg(target_os = "windows")]
 pub use windows_impl::props_for_mount;
+#[cfg(target_os = "windows")]
+pub use windows_impl::props_for_physical_disk;
 
 #[cfg(not(target_os = "windows"))]
 pub fn props_for_mount(_mount: &str) -> Option<DiskProps> {
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn props_for_physical_disk(_index: u32) -> Option<DiskProps> {
     None
 }
 
@@ -115,6 +159,10 @@ mod windows_impl {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
 
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
     use windows_sys::Win32::System::IO::DeviceIoControl;
 
     const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
@@ -122,6 +170,7 @@ mod windows_impl {
     const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
     const PROPERTY_STANDARD_QUERY: u32 = 0;
     const MAX_CACHE: usize = 32;
+    const INVALID_HANDLE: HANDLE = -1isize as HANDLE;
 
     #[repr(C)]
     struct StoragePropertyQuery {
@@ -205,6 +254,64 @@ mod windows_impl {
         }
         props
     }
+
+    /// Owns a raw `\\.\PhysicalDriveN` handle and closes it on drop.
+    struct DriveHandle(HANDLE);
+
+    impl Drop for DriveHandle {
+        #[allow(unsafe_code)]
+        fn drop(&mut self) {
+            if self.0 != 0 && self.0 != INVALID_HANDLE {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    /// Opens a physical drive with zero access, matching `open_volume_path`.
+    #[allow(unsafe_code)]
+    fn open_physical_drive(index: u32) -> Option<DriveHandle> {
+        let path = format!("\\\\.\\PhysicalDrive{index}");
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        let handle = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                0,
+            )
+        };
+        if handle == 0 || handle == INVALID_HANDLE {
+            None
+        } else {
+            Some(DriveHandle(handle))
+        }
+    }
+
+    /// Returns bus/model for `\\.\PhysicalDrive{index}`, cached per index.
+    pub fn props_for_physical_disk(index: u32) -> Option<DiskProps> {
+        let key = format!("disk:{index}");
+        {
+            let cache = props_cache().lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(cached) = cache.get(&key) {
+                return cached.clone();
+            }
+        }
+        let handle = open_physical_drive(index)?;
+        let props = read_props(handle.0);
+        let mut cache = props_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= MAX_CACHE && !cache.contains_key(&key) {
+            cache.clear();
+        }
+        if props.is_some() {
+            let _ = cache.insert(key, props.clone());
+        }
+        props
+    }
 }
 
 #[cfg(test)]
@@ -281,5 +388,54 @@ mod tests {
         put(&mut buffer, 4, b"Only Vendor\0");
         assert_eq!(model_from_offsets(&buffer, 4, 0).as_deref(), Some("Only Vendor"));
         assert_eq!(model_from_offsets(&buffer, 0, 0), None);
+    }
+
+    fn props(bus: Option<&str>, model: Option<&str>) -> DiskProps {
+        DiskProps { bus: bus.map(Arc::from), model: model.map(Arc::from) }
+    }
+
+    #[test]
+    fn merge_span_keeps_equal_labels() {
+        let merged = merge_span_props(&[
+            Some(props(Some("NVMe"), Some("Samsung 990"))),
+            Some(props(Some("NVMe"), Some("Samsung 990"))),
+        ])
+        .expect("equal props merge");
+        assert_eq!(merged.bus.as_deref(), Some("NVMe"));
+        assert_eq!(merged.model.as_deref(), Some("Samsung 990"));
+    }
+
+    #[test]
+    fn merge_span_marks_differing_bus_as_mixed() {
+        let merged = merge_span_props(&[
+            Some(props(Some("NVMe"), Some("Samsung 990"))),
+            Some(props(Some("SATA SSD"), Some("Samsung 990"))),
+        ])
+        .expect("known props merge");
+        assert_eq!(merged.bus.as_deref(), Some("MIXED"));
+        assert_eq!(merged.model.as_deref(), Some("Samsung 990"));
+    }
+
+    #[test]
+    fn merge_span_marks_differing_model_as_mixed() {
+        let merged = merge_span_props(&[
+            Some(props(Some("NVMe"), Some("Samsung 990"))),
+            Some(props(Some("NVMe"), Some("WD Black"))),
+        ])
+        .expect("known props merge");
+        assert_eq!(merged.bus.as_deref(), Some("NVMe"));
+        assert_eq!(merged.model.as_deref(), Some("MIXED"));
+    }
+
+    #[test]
+    fn merge_span_any_unknown_is_none() {
+        assert!(merge_span_props(&[]).is_none());
+        assert!(merge_span_props(&[Some(props(Some("NVMe"), Some("X"))), None]).is_none());
+        // An unknown field never turns into a fake "MIXED".
+        let merged =
+            merge_span_props(&[Some(props(Some("NVMe"), Some("X"))), Some(props(None, Some("X")))])
+                .expect("known members merge");
+        assert_eq!(merged.bus, None);
+        assert_eq!(merged.model.as_deref(), Some("X"));
     }
 }

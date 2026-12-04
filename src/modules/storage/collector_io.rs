@@ -49,8 +49,8 @@ where
     let mut per_disk: HashMap<u32, (f32, f32)> = HashMap::new();
     let mut sums: HashMap<u32, (i64, i64)> = HashMap::new();
     let mut visited: Vec<u32> = Vec::new();
-    for (mount, disk) in all {
-        let key = match disk {
+    for (mount, rate_key) in all {
+        let key = match rate_key {
             Some(d) => Some(*d),
             None => physical_disk::drive_letter(mount).map(|ch| 0x8000_0000 | (ch as u32)),
         };

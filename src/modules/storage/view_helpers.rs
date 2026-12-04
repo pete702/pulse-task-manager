@@ -1,5 +1,7 @@
 //! Storage view helpers split from view for the 280-line guard.
-use crate::modules::storage::model::{DiskVolumeInfo, StorageSnapshot};
+use crate::modules::storage::model::{
+    rate_key_for_volume, span_label, StorageSnapshot, SPANNED_KEY_BASE, UNMAPPED_KEY_BASE,
+};
 use crate::theme::{card_frame, colors};
 use eframe::egui;
 
@@ -21,21 +23,28 @@ pub(super) fn truncate(text: &str, max_chars: usize) -> String {
     out.push('~');
     out
 }
-/// Scope label like `Disk 0` or `Disk [L:]` (max 14 chars).
-pub(crate) fn scope_label_for(
-    snap: &StorageSnapshot,
-    disk: Option<u32>,
-    key: impl Fn(&DiskVolumeInfo) -> Option<u32>,
-) -> Option<String> {
+/// Scope label like `Disk 0`, `Disk 0+1` or `VOLUME [L:]` (max 14 chars).
+pub(crate) fn scope_label_for(snap: &StorageSnapshot, disk: Option<u32>) -> Option<String> {
     disk.map(|d| {
-        if d >= 0x8000_0000 {
+        if d >= UNMAPPED_KEY_BASE {
             let ch = ((d & 0xFF) as u8) as char;
             return format!("VOLUME [{ch}:]");
+        }
+        if d >= SPANNED_KEY_BASE {
+            let mut indices: Vec<u32> = snap
+                .volumes
+                .iter()
+                .filter(|v| rate_key_for_volume(v) == Some(d))
+                .flat_map(|v| v.physical_disks.iter().copied())
+                .collect();
+            indices.sort_unstable();
+            indices.dedup();
+            return truncate(&span_label(&indices), 14);
         }
         let m: Vec<String> = snap
             .volumes
             .iter()
-            .filter(|v| key(v) == Some(d))
+            .filter(|v| rate_key_for_volume(v) == Some(d))
             .map(|v| v.mount_point.to_string())
             .collect();
         let full = if m.len() == 1 { format!("Disk {d} ({})", m[0]) } else { format!("Disk {d}") };
@@ -157,8 +166,24 @@ mod tests {
             last_io_spike: None,
         };
         let key = 0x8000_0000 | (b'L' as u32);
-        let label = scope_label_for(&snap, Some(key), |_| Some(key)).unwrap();
+        let label = scope_label_for(&snap, Some(key)).unwrap();
         assert_eq!(label, "VOLUME [L:]");
         assert!(!label.contains("214748"));
+    }
+
+    #[test]
+    fn spanned_scope_label_uses_the_disk_set() {
+        let mut vol = DiskVolumeInfo::new(
+            Arc::from("L:\\"),
+            Arc::from("L"),
+            Arc::from("NTFS"),
+            DiskMediaKind::Unknown,
+            100,
+            50,
+        );
+        vol.physical_disks = Arc::from(vec![0u32, 1]);
+        let key = SPANNED_KEY_BASE | (b'L' as u32);
+        let snap = StorageSnapshot { volumes: Arc::from(vec![vol]), ..Default::default() };
+        assert_eq!(scope_label_for(&snap, Some(key)).as_deref(), Some("Disk 0+1"));
     }
 }

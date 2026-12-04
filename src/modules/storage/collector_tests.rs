@@ -101,7 +101,7 @@ fn folder_mount_keeps_zero_rates_and_reports_unattributed() {
         100 * gb,
         50 * gb,
     );
-    vol.physical_disk = None;
+    vol.physical_disks = Arc::from(Vec::new());
     let mut collector = StorageCollector::new();
     collector.tick_counter = 1;
     collector.cached_volumes = Arc::from(vec![vol]);

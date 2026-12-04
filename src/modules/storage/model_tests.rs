@@ -77,29 +77,29 @@ fn volume_critical_detection() {
 fn group_by_disk_merges_partitions() {
     let gb = GIB;
     let mut c = volume("C:\\", DiskMediaKind::Ssd, 100 * gb, 60 * gb);
-    c.physical_disk = Some(0);
+    c.physical_disks = Arc::from(vec![0u32]);
     c.read_mb_s = 14.2;
     c.write_mb_s = 3.1;
     let mut d = volume("D:\\", DiskMediaKind::Ssd, 200 * gb, 100 * gb);
-    d.physical_disk = Some(0);
+    d.physical_disks = Arc::from(vec![0u32]);
     d.read_mb_s = 14.2;
     d.write_mb_s = 3.1;
     let mut h = volume("H:\\", DiskMediaKind::Hdd, 500 * gb, 250 * gb);
-    h.physical_disk = Some(1);
+    h.physical_disks = Arc::from(vec![1u32]);
     let groups = group_physical_disks(&[c, d, h]);
     assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].disk_index, Some(0));
+    assert_eq!(groups[0].disk_indices.as_ref(), &[0]);
     assert_eq!(groups[0].volumes.len(), 2);
     assert!((groups[0].read_mb_s - 14.2).abs() < 0.5);
     assert!((groups[0].write_mb_s - 3.1).abs() < 0.5);
-    assert_eq!(groups[1].disk_index, Some(1));
+    assert_eq!(groups[1].disk_indices.as_ref(), &[1]);
 }
 
 #[test]
 fn two_partitions_use_disk_rate_once() {
     let mk = |mount: &str, read: f32, write: f32| {
         let mut v = volume(mount, DiskMediaKind::Ssd, GIB, 0);
-        v.physical_disk = Some(7);
+        v.physical_disks = Arc::from(vec![7u32]);
         v.read_mb_s = read;
         v.write_mb_s = write;
         v
@@ -109,4 +109,67 @@ fn two_partitions_use_disk_rate_once() {
     assert_eq!(groups[0].volumes.len(), 2);
     assert!((groups[0].read_mb_s - 120.0).abs() < 0.01);
     assert!((groups[0].write_mb_s - 40.0).abs() < 0.01);
+}
+
+#[test]
+fn spanned_volume_groups_once_by_exact_disk_set() {
+    let mut spanned = volume("L:\\", DiskMediaKind::Ssd, 465 * GIB, 400 * GIB);
+    spanned.physical_disks = Arc::from(vec![0u32, 1]);
+    spanned.read_mb_s = 9.0;
+    let mut mate = volume("N:\\", DiskMediaKind::Ssd, 100 * GIB, 50 * GIB);
+    mate.physical_disks = Arc::from(vec![0u32, 1]);
+    let mut other = volume("M:\\", DiskMediaKind::Hdd, 200 * GIB, 100 * GIB);
+    other.physical_disks = Arc::from(vec![0u32, 2]);
+    let groups = group_physical_disks(&[spanned, mate, other]);
+    assert_eq!(groups.len(), 2, "different disk sets must not merge");
+    assert_eq!(groups[0].disk_indices.as_ref(), &[0, 1]);
+    assert_eq!(groups[0].volumes.len(), 2, "the equal set shares one group");
+    assert!((groups[0].read_mb_s - 9.0).abs() < 0.01, "first volume seeds the group rate");
+    assert_eq!(groups[1].disk_indices.as_ref(), &[0, 2]);
+}
+
+#[test]
+fn empty_disk_sets_stay_separate() {
+    let a = volume("C:\\Mounts\\A", DiskMediaKind::Unknown, GIB, GIB);
+    let b = volume("C:\\Mounts\\B", DiskMediaKind::Unknown, GIB, GIB);
+    let groups = group_physical_disks(&[a, b]);
+    assert_eq!(groups.len(), 2);
+    assert!(groups.iter().all(|g| g.disk_indices.is_empty()));
+    assert!(groups.iter().all(|g| g.volumes.len() == 1));
+}
+
+#[test]
+fn rate_key_single_disk_uses_index_even_for_folder_mounts() {
+    let mut folder = volume("C:\\Mounts\\Data", DiskMediaKind::Ssd, GIB, GIB);
+    folder.physical_disks = Arc::from(vec![3u32]);
+    assert_eq!(rate_key_for_volume(&folder), Some(3));
+}
+
+#[test]
+fn rate_key_spanned_uses_drive_letter() {
+    let mut spanned = volume("L:\\", DiskMediaKind::Ssd, GIB, GIB);
+    spanned.physical_disks = Arc::from(vec![0u32, 1]);
+    assert_eq!(rate_key_for_volume(&spanned), Some(SPANNED_KEY_BASE | b'L' as u32));
+}
+
+#[test]
+fn rate_key_unmapped_drive_root_uses_letter() {
+    let unmapped = volume("D:\\", DiskMediaKind::Unknown, GIB, GIB);
+    assert_eq!(rate_key_for_volume(&unmapped), Some(UNMAPPED_KEY_BASE | b'D' as u32));
+}
+
+#[test]
+fn rate_key_spanned_folder_mount_is_none() {
+    let mut folder = volume("C:\\Mounts\\Data", DiskMediaKind::Ssd, GIB, GIB);
+    folder.physical_disks = Arc::from(vec![0u32, 1]);
+    assert_eq!(rate_key_for_volume(&folder), None);
+    let unknown_folder = volume("C:\\Mounts\\Unknown", DiskMediaKind::Unknown, GIB, GIB);
+    assert_eq!(rate_key_for_volume(&unknown_folder), None);
+}
+
+#[test]
+fn span_labels_render_disk_sets() {
+    assert_eq!(span_label(&[0]), "Disk 0");
+    assert_eq!(span_label(&[0, 1]), "Disk 0+1");
+    assert_eq!(span_label(&[]), "Disk");
 }

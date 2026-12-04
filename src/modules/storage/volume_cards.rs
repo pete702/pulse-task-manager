@@ -1,6 +1,8 @@
 //! Physical disk cards grouped by Disk N for `[03] Storage`.
 use crate::modules::memory::formatters::format_bytes;
-use crate::modules::storage::model::{group_physical_disks, DiskVolumeInfo, PhysicalDiskGroup};
+use crate::modules::storage::model::{
+    group_physical_disks, span_label, DiskVolumeInfo, PhysicalDiskGroup,
+};
 use crate::theme::{card_frame, colors};
 use eframe::egui;
 use std::sync::Arc;
@@ -83,8 +85,13 @@ fn total_gib(volumes: &[DiskVolumeInfo]) -> u64 {
 }
 fn disk_title(group: &PhysicalDiskGroup) -> String {
     let gib = total_gib(&group.volumes);
-    match group.disk_index {
-        Some(d) => {
+    match group.disk_indices.len() {
+        0 => {
+            let m = group.volumes.first().map(|v| v.mount_point.as_ref()).unwrap_or("?");
+            format!("VOLUME [{}] ({gib}G)", m.trim_end_matches('\\'))
+        }
+        1 => {
+            let d = group.disk_indices[0];
             let badge = group.kind.badge();
             if badge == "DISK" {
                 format!("DISK {d} ({gib}G)")
@@ -92,9 +99,9 @@ fn disk_title(group: &PhysicalDiskGroup) -> String {
                 format!("DISK {d} {badge} ({gib}G)")
             }
         }
-        None => {
-            let m = group.volumes.first().map(|v| v.mount_point.as_ref()).unwrap_or("?");
-            format!("VOLUME [{}] ({gib}G)", m.trim_end_matches('\\'))
+        _ => {
+            // Never claim SSD/HDD for a span: the media may differ per member.
+            format!("{} ({gib}G)", span_label(&group.disk_indices).to_ascii_uppercase())
         }
     }
 }
@@ -233,13 +240,19 @@ fn render_partition(
     let left = format!("{} {}", vol.mount_point.trim_end_matches('\\'), vol.fs_type);
     let col = if is_sel { colors::ACCENT_CYAN } else { colors::TEXT_PRIMARY };
     let used = vol.total_bytes.saturating_sub(vol.available_bytes);
-    let tip = format!(
+    let mut tip = format!(
         "Used {} / Total {} - Free {} - {}",
         format_bytes(used),
         format_bytes(vol.total_bytes),
         format_bytes(vol.available_bytes),
         vol.fs_type
     );
+    if vol.physical_disks.len() > 1 {
+        tip.push_str(&format!(
+            "\nspans {} physical disks; per-disk split unavailable",
+            vol.physical_disks.len()
+        ));
+    }
     let w = ui.available_width().max(120.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 15.0), egui::Sense::click());
     let p = ui.painter();
@@ -280,6 +293,7 @@ fn render_bar(ui: &mut egui::Ui, vol: &DiskVolumeInfo) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::storage::model::DiskMediaKind;
 
     #[test]
     fn unknown_activity_uses_dashes_for_every_slot() {
@@ -310,5 +324,26 @@ mod tests {
         assert_eq!(truncate_chars("abcdef", 1), "~");
         assert_eq!(truncate_chars("abcdef", 3), "ab~");
         assert_eq!(truncate_chars("abc", 3), "abc");
+    }
+
+    #[test]
+    fn spanned_title_has_no_media_badge() {
+        let gb = 1024 * 1024 * 1024u64;
+        let vol = DiskVolumeInfo::new(
+            Arc::from("L:\\"),
+            Arc::from("L"),
+            Arc::from("NTFS"),
+            DiskMediaKind::Ssd,
+            465 * gb,
+            100 * gb,
+        );
+        let group = PhysicalDiskGroup {
+            disk_indices: Arc::from(vec![0u32, 1]),
+            kind: DiskMediaKind::Ssd,
+            read_mb_s: 0.0,
+            write_mb_s: 0.0,
+            volumes: vec![vol],
+        };
+        assert_eq!(disk_title(&group), "DISK 0+1 (465G)");
     }
 }

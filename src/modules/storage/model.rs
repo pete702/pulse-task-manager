@@ -3,7 +3,13 @@
 
 use std::sync::Arc;
 
+use crate::modules::storage::physical_disk::drive_letter;
+
 pub const GIB: u64 = 1024 * 1024 * 1024;
+/// History/rate key base for a volume that spans more than one physical disk.
+pub const SPANNED_KEY_BASE: u32 = 0x4000_0000;
+/// History/rate key base for a drive root that could not be mapped to a disk.
+pub const UNMAPPED_KEY_BASE: u32 = 0x8000_0000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiskMediaKind {
@@ -35,7 +41,8 @@ pub struct DiskVolumeInfo {
     pub available_bytes: u64,
     pub used_pct: f32,
     pub is_critical_space: bool,
-    pub physical_disk: Option<u32>,
+    /// Physical disks backing the volume, sorted and deduped. Empty means unknown.
+    pub physical_disks: Arc<[u32]>,
     pub read_mb_s: f32,
     pub write_mb_s: f32,
     /// Share of the sample window the device was busy. None means unknown.
@@ -50,31 +57,32 @@ pub struct DiskVolumeInfo {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PhysicalDiskGroup {
-    pub disk_index: Option<u32>,
+    pub disk_indices: Arc<[u32]>,
     pub kind: DiskMediaKind,
     pub read_mb_s: f32,
     pub write_mb_s: f32,
     pub volumes: Vec<DiskVolumeInfo>,
 }
 
-/// Groups volumes by physical disk (None entries stay distinct).
+/// Groups volumes by their exact physical-disk set. A volume with no known
+/// disk stays in its own single-volume group.
 pub fn group_physical_disks(volumes: &[DiskVolumeInfo]) -> Vec<PhysicalDiskGroup> {
     let mut groups: Vec<PhysicalDiskGroup> = Vec::new();
     for vol in volumes {
-        let disk = vol.physical_disk;
-        if let Some(existing) =
-            disk.and_then(|idx| groups.iter_mut().find(|g| g.disk_index == Some(idx)))
-        {
-            existing.volumes.push(vol.clone());
-        } else {
-            groups.push(PhysicalDiskGroup {
-                disk_index: disk,
-                kind: vol.kind,
-                read_mb_s: vol.read_mb_s,
-                write_mb_s: vol.write_mb_s,
-                volumes: vec![vol.clone()],
-            });
+        let indices = Arc::clone(&vol.physical_disks);
+        if !indices.is_empty() {
+            if let Some(existing) = groups.iter_mut().find(|g| g.disk_indices == indices) {
+                existing.volumes.push(vol.clone());
+                continue;
+            }
         }
+        groups.push(PhysicalDiskGroup {
+            disk_indices: indices,
+            kind: vol.kind,
+            read_mb_s: vol.read_mb_s,
+            write_mb_s: vol.write_mb_s,
+            volumes: vec![vol.clone()],
+        });
     }
     for group in &mut groups {
         // Every volume on one physical disk carries a copy of the disk rate.
@@ -86,6 +94,30 @@ pub fn group_physical_disks(volumes: &[DiskVolumeInfo]) -> Vec<PhysicalDiskGroup
         }
     }
     groups
+}
+
+/// Rate/history key: one disk -> its index; spanned -> `SPANNED_KEY_BASE | drive
+/// letter`; unmapped drive root -> `UNMAPPED_KEY_BASE | drive letter`.
+/// Spanned or unknown folder mounts without a drive letter return `None`.
+pub fn rate_key_for_volume(v: &DiskVolumeInfo) -> Option<u32> {
+    if v.physical_disks.len() == 1 {
+        return Some(v.physical_disks[0]);
+    }
+    let letter = drive_letter(v.mount_point.as_ref())? as u32;
+    if v.physical_disks.is_empty() {
+        Some(UNMAPPED_KEY_BASE | letter)
+    } else {
+        Some(SPANNED_KEY_BASE | letter)
+    }
+}
+
+/// Human label for a disk set: `Disk 0`, `Disk 0+1`, or `Disk` when unknown.
+pub fn span_label(indices: &[u32]) -> String {
+    if indices.is_empty() {
+        return "Disk".to_owned();
+    }
+    let body = indices.iter().map(|index| index.to_string()).collect::<Vec<_>>().join("+");
+    format!("Disk {body}")
 }
 
 impl DiskVolumeInfo {
@@ -108,7 +140,7 @@ impl DiskVolumeInfo {
             available_bytes,
             used_pct,
             is_critical_space,
-            physical_disk: None,
+            physical_disks: Arc::from(Vec::new()),
             read_mb_s: 0.0,
             write_mb_s: 0.0,
             active_pct: None,

@@ -1,7 +1,10 @@
 //! Storage collector: volume metadata plus aggregated process I/O.
 use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::storage::disk_props::{self, DiskProps};
 use crate::modules::storage::io_agg::{aggregate_io, volumes_from_disks};
-use crate::modules::storage::model::{DiskVolumeInfo, IoSpikeEvent, StorageSnapshot};
+use crate::modules::storage::model::{
+    rate_key_for_volume, DiskVolumeInfo, IoSpikeEvent, StorageSnapshot,
+};
 use crate::modules::storage::physical_disk;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,7 +53,7 @@ impl StorageCollector {
         let all: Vec<(String, Option<u32>)> = self
             .cached_volumes
             .iter()
-            .map(|v| (v.mount_point.to_string(), v.physical_disk))
+            .map(|v| (v.mount_point.to_string(), rate_key_for_volume(v)))
             .collect();
         let rates = crate::modules::storage::collector_io::per_disk_rates(
             &all,
@@ -66,14 +69,7 @@ impl StorageCollector {
                 .iter()
                 .map(|v| {
                     let mut info = v.clone();
-                    if let Some(d) = v.physical_disk {
-                        if let Some((r, w)) = rates.per_disk.get(&d) {
-                            info.read_mb_s = *r;
-                            info.write_mb_s = *w;
-                        }
-                    } else if let Some(letter) = physical_disk::drive_letter(v.mount_point.as_ref())
-                    {
-                        let key = 0x8000_0000 | (letter as u32);
+                    if let Some(key) = rate_key_for_volume(v) {
                         if let Some((r, w)) = rates.per_disk.get(&key) {
                             info.read_mb_s = *r;
                             info.write_mb_s = *w;
@@ -85,10 +81,7 @@ impl StorageCollector {
                         info.active_pct = activity.active_pct;
                         info.latency_ms = activity.latency_ms;
                     }
-                    if let Some(props) = physical_disk::props_for_mount(v.mount_point.as_ref()) {
-                        info.bus = props.bus;
-                        info.model = props.model;
-                    }
+                    apply_props(&mut info, v);
                     info
                 })
                 .collect::<Vec<_>>(),
@@ -133,6 +126,26 @@ impl StorageCollector {
         snapshot
     }
 }
+
+/// Bus/model for one volume. A spanned volume merges per-disk props; any
+/// unknown member keeps the merged field unknown instead of guessing.
+fn apply_props(info: &mut DiskVolumeInfo, v: &DiskVolumeInfo) {
+    if v.physical_disks.len() > 1 {
+        let items: Vec<Option<DiskProps>> = v
+            .physical_disks
+            .iter()
+            .map(|&index| disk_props::props_for_physical_disk(index))
+            .collect();
+        if let Some(props) = disk_props::merge_span_props(&items) {
+            info.bus = props.bus;
+            info.model = props.model;
+        }
+    } else if let Some(props) = physical_disk::props_for_mount(v.mount_point.as_ref()) {
+        info.bus = props.bus;
+        info.model = props.model;
+    }
+}
+
 fn prune_per_disk_maps(
     prev: &mut HashMap<u32, (i64, i64, Instant)>,
     rates: &mut HashMap<u32, (f32, f32)>,

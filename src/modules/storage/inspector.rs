@@ -18,12 +18,10 @@ pub fn render_selection_split(
 ) {
     let vol = snap.volumes.iter().find(|v| selected.as_ref() == Some(&v.mount_point)).cloned();
     let disk_volumes: Vec<DiskVolumeInfo> = match vol.as_ref() {
-        Some(v) => match v.physical_disk {
-            Some(d) => {
-                snap.volumes.iter().filter(|x| x.physical_disk == Some(d)).cloned().collect()
-            }
-            None => vec![v.clone()],
-        },
+        Some(v) if !v.physical_disks.is_empty() => {
+            snap.volumes.iter().filter(|x| x.physical_disks == v.physical_disks).cloned().collect()
+        }
+        Some(v) => vec![v.clone()],
         None => Vec::new(),
     };
     let letters = disk_letters(&disk_volumes);
