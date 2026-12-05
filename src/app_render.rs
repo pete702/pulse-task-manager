@@ -55,6 +55,7 @@ pub fn render_central_panel(
             fleet_view::render_fleets(
                 ui,
                 rows,
+                fleets.is_none(),
                 fleets_view,
                 cpu_table_state,
                 fleet_clock,
@@ -201,7 +202,12 @@ pub fn render_chrome(
         palette_processes,
         cmds,
     );
-    crate::modules::cpu::table_tools::handle_dropped_files(ctx, cpu_table_state, cmds);
+    crate::modules::cpu::table_tools::handle_dropped_files(
+        ctx,
+        cpu_table_state,
+        palette_processes,
+        cmds,
+    );
     let mini_hud_active = crate::platform::hotkey::is_mini_hud_active();
     crate::ui::mini_hud::sync_viewport(ctx, mini_hud_active);
     if mini_hud_active {
@@ -219,13 +225,7 @@ pub fn render_chrome(
         crate::ui::command_palette::toggle();
         ctx.request_repaint();
     }
-    crate::ui::command_palette::render_command_palette(
-        ctx,
-        active_tab,
-        cpu_table_state,
-        cmds,
-        palette_processes,
-    );
+    crate::ui::command_palette::render_command_palette(ctx, active_tab, cmds, palette_processes);
     let screen = ctx.screen_rect();
     let top_h = layout::top_bar_h(screen.width(), screen.height());
     let status_h = layout::status_bar_h(screen.height());

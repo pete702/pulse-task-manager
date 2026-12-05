@@ -174,3 +174,92 @@ pub fn outlier_chip(f: &FleetRow) -> Option<String> {
 pub fn member_disk_text(m: &FleetMember) -> String {
     rate_text(m.disk_read_mb_s, m.disk_write_mb_s)
 }
+
+/// One status badge category; the caller maps it to a theme colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipKind {
+    Protected,
+    Hog,
+    Leak,
+    Suspended,
+    Eco,
+}
+
+const CHIP_PAD: f32 = 8.0;
+const CHIP_CHAR_W: f32 = 5.5;
+const CHIP_GAP: f32 = 3.0;
+
+/// Badge width for the monospace 9 pt status chips, including padding.
+pub(crate) fn chip_width(text: &str) -> f32 {
+    text.chars().count() as f32 * CHIP_CHAR_W + CHIP_PAD
+}
+
+/// EcoQoS wording. Partial EcoQoS is named as mixed instead of pretending the
+/// whole fleet is eco, and the count is the number of eco members, not `f.count`.
+pub fn eco_status_text(f: &FleetRow) -> Option<String> {
+    if f.eco_mixed {
+        return Some("ECO MIX".to_owned());
+    }
+    if !f.eco {
+        return None;
+    }
+    let count = f.members.iter().filter(|m| m.eco == Some(true)).count();
+    Some(format!("ECO {count}"))
+}
+
+/// Status badges in display priority. `SYS PROT` is the compact form of
+/// `SYSTEM PROTECTED` so protection does not push out the other signals.
+pub fn status_candidates(f: &FleetRow) -> Vec<(String, ChipKind)> {
+    let mut out = Vec::new();
+    if fleet_all_protected(f) {
+        out.push(("SYS PROT".to_owned(), ChipKind::Protected));
+    }
+    if f.hog_count > 0 {
+        out.push((format!("HOG {}", f.hog_count), ChipKind::Hog));
+    }
+    if f.leak_count > 0 {
+        out.push((format!("LEAK {}", f.leak_count), ChipKind::Leak));
+    }
+    if f.suspended_count > 0 {
+        out.push((format!("SUSP {}", f.suspended_count), ChipKind::Suspended));
+    }
+    if let Some(label) = eco_status_text(f) {
+        out.push((label, ChipKind::Eco));
+    }
+    out
+}
+
+/// Trailing status labels that did not fit, in priority order. The caller shows
+/// them in the `+N` tooltip so no badge disappears without a trace.
+pub fn hidden_status_labels(f: &FleetRow, shown: usize) -> Vec<String> {
+    status_candidates(f).into_iter().skip(shown).map(|(label, _)| label).collect()
+}
+
+/// Fits the priority list into `width`. Everything after the first badge that
+/// does not fit is counted as overflow, so the caller can render `+N` instead of
+/// silently dropping signals. Room for the overflow badge is reserved by giving
+/// back trailing badges when needed.
+pub fn status_chips(f: &FleetRow, width: f32) -> (Vec<(String, ChipKind)>, usize) {
+    let all = status_candidates(f);
+    let mut shown: Vec<(String, ChipKind)> = Vec::new();
+    let mut used = 0.0_f32;
+    for (label, kind) in &all {
+        let w = chip_width(label);
+        if used + w > width {
+            break;
+        }
+        used += w + CHIP_GAP;
+        shown.push((label.clone(), *kind));
+    }
+    let mut hidden = all.len() - shown.len();
+    while hidden > 0 && !shown.is_empty() {
+        let token = format!("+{hidden}");
+        if used + chip_width(&token) <= width {
+            break;
+        }
+        shown.pop();
+        hidden += 1;
+        used = shown.iter().map(|(label, _)| chip_width(label) + CHIP_GAP).sum();
+    }
+    (shown, hidden)
+}

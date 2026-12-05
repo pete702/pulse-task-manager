@@ -91,6 +91,17 @@ fn status_chart(
     state: &mut StorageViewState,
 ) {
     render_status_and_kpis(ui, snap, kr, kw, disk);
+    if let Some(note) = crate::modules::storage::view_helpers::unattributed_note(snap) {
+        ui.label(
+            egui::RichText::new(note)
+                .monospace()
+                .size(10.0)
+                .color(crate::theme::colors::TEXT_SECONDARY),
+        )
+        .on_hover_text(
+            "No per-disk counter produced a rate; the total is process I/O whose disk is unknown",
+        );
+    }
     ui.add_space(8.0);
     render_storage_chart(ui, r, w, window, scope.as_deref(), sr, sw, state);
     let _ = (selected, init);

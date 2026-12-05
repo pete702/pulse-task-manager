@@ -51,6 +51,22 @@ pub(crate) fn scope_label_for(snap: &StorageSnapshot, disk: Option<u32>) -> Opti
         truncate(&full, 14)
     })
 }
+/// Total process I/O whose physical disk no counter could prove. `None` when it
+/// is zero or the sample is non-finite, so the row never invents an unknown disk.
+pub(crate) fn unattributed_note(snap: &StorageSnapshot) -> Option<String> {
+    let read = snap.unattributed_read_mb_s;
+    let write = snap.unattributed_write_mb_s;
+    if !read.is_finite() || !write.is_finite() {
+        return None;
+    }
+    let read = read.max(0.0);
+    let write = write.max(0.0);
+    if read + write <= 0.005 {
+        return None;
+    }
+    Some(format!("UNATTRIBUTED R {read:.1} / W {write:.1} MB/s"))
+}
+
 /// Fixed 4-column KPI strip with top padding.
 pub(crate) fn render_status_and_kpis(
     ui: &mut egui::Ui,
@@ -185,5 +201,19 @@ mod tests {
         let key = SPANNED_KEY_BASE | (b'L' as u32);
         let snap = StorageSnapshot { volumes: Arc::from(vec![vol]), ..Default::default() };
         assert_eq!(scope_label_for(&snap, Some(key)).as_deref(), Some("Disk 0+1"));
+    }
+
+    #[test]
+    fn unattributed_note_is_shown_only_for_proven_unattributed_io() {
+        let mut snap = StorageSnapshot::default();
+        assert!(unattributed_note(&snap).is_none());
+        snap.unattributed_read_mb_s = 6.3;
+        snap.unattributed_write_mb_s = 0.4;
+        assert_eq!(unattributed_note(&snap).as_deref(), Some("UNATTRIBUTED R 6.3 / W 0.4 MB/s"));
+        snap.unattributed_read_mb_s = f32::NAN;
+        assert!(unattributed_note(&snap).is_none());
+        snap.unattributed_read_mb_s = -1.0;
+        snap.unattributed_write_mb_s = 0.0;
+        assert!(unattributed_note(&snap).is_none(), "negative is unknown, not a note");
     }
 }

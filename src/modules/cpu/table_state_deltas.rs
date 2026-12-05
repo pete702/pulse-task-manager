@@ -161,6 +161,8 @@ impl CpuTableState {
         let result = svc.undo_last();
         match result {
             Ok(()) if had_undo => {
+                self.pending_actions = self.pending_actions.saturating_add(1);
+                self.last_action_report = None;
                 self.last_action_msg = Some(("Undo queued".to_owned(), Instant::now()));
                 Ok(())
             }

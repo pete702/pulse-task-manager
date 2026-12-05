@@ -2,7 +2,6 @@ use crate::core::action::model::ActionReport;
 pub(crate) use crate::core::action::ActionMsg;
 use crate::core::action::ActionService;
 use crate::modules::cpu::model::ProcessId;
-use crate::modules::cpu::table_tree::CpuViewMode;
 use std::time::Instant;
 
 pub use super::quick_filter::ProcessQuickFilter;
@@ -12,14 +11,8 @@ pub use super::quick_filter::ProcessQuickFilter;
 #[derive(Debug)]
 pub struct CpuTableState {
     pub comfort_density: bool,
-    pub search_query: String,
     pub quick_filter: ProcessQuickFilter,
     pub group_clones: bool,
-    pub view_mode: CpuViewMode,
-    pub selected_pid: Option<u32>,
-    pub selected_start_time: Option<u64>,
-    pub selected_name: Option<String>,
-    pub selected_exe_path: Option<String>,
     pub last_action_msg: Option<(String, Instant)>,
     /// Most recent structured report, kept for the Fleet action result strip.
     pub last_action_report: Option<ActionReport>,
@@ -47,14 +40,8 @@ impl Default for CpuTableState {
     fn default() -> Self {
         Self {
             comfort_density: false,
-            search_query: String::new(),
             quick_filter: ProcessQuickFilter::All,
             group_clones: true,
-            view_mode: CpuViewMode::Clones,
-            selected_pid: None,
-            selected_start_time: None,
-            selected_name: None,
-            selected_exe_path: None,
             last_action_msg: None,
             last_action_report: None,
             memory_trim_msg: None,
@@ -75,10 +62,7 @@ impl Default for CpuTableState {
 
 impl CpuTableState {
     pub fn set_group_clones(&mut self, value: bool) {
-        if self.group_clones != value {
-            self.group_clones = value;
-            self.view_mode = if value { CpuViewMode::Clones } else { CpuViewMode::Flat };
-        }
+        self.group_clones = value;
     }
     #[cfg(test)]
     pub(crate) fn with_test_actions(service: ActionService) -> Self {

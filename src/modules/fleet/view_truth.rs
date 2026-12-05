@@ -127,11 +127,18 @@ fn member_value(m: &FleetMember, metric: TruthMetric) -> (String, u16) {
 pub fn fleet_truth(f: &FleetRow, metric: TruthMetric, clock: TruthClock) -> TruthInfo {
     let (value, covered) = fleet_value(f, metric);
     let total = f.coverage.total;
+    // CPU, RAM and disk are summed across members; GPU is the max engine.
+    let scope = match metric {
+        TruthMetric::Gpu => format!("fleet max of {} processes", f.count),
+        TruthMetric::Cpu | TruthMetric::Ram | TruthMetric::Disk => {
+            format!("fleet sum of {} processes", f.count)
+        }
+    };
     TruthInfo {
         title: format!("{} {value}", metric_label(metric)),
         source: metric_source(metric),
         age_secs: clock.snapshot_age_secs,
-        scope: format!("fleet sum of {} processes", f.count),
+        scope,
         covered,
         total,
         note: metric_note(metric),

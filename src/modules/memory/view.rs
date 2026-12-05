@@ -10,7 +10,7 @@ use crate::modules::memory::model::MemorySnapshot;
 use crate::modules::memory::top_cards::render_memory_top_cards;
 use crate::ui::consumer_table::{self, ConsumerTableState};
 
-const MEMORY_COLUMNS: &[&str] = &["PID", "NAME", "RAM", "DELTA 10s"];
+const MEMORY_COLUMNS: &[&str] = &["PID", "NAME", "RAM", consumer_table::DELTA_HEADER];
 
 static MEMORY_CONSUMER: OnceLock<Mutex<ConsumerTableState>> = OnceLock::new();
 

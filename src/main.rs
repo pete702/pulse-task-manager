@@ -77,7 +77,7 @@ fn build_pulse_icon() -> Arc<egui::IconData> {
 }
 
 fn print_version() {
-    println!("PULSE {} (pulse_manager)", env!("CARGO_PKG_VERSION"));
+    println!("PULSE v{} (pulse_manager)", env!("CARGO_PKG_VERSION"));
     println!("Copyright (c) 2026 Petro (pete702). Licensed under the MIT License.");
 }
 

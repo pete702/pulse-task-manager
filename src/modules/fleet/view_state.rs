@@ -35,6 +35,44 @@ pub enum FleetSelection {
     Member(ProcessId),
 }
 
+/// Frozen targets and their scope when the End confirmation opened. The modal
+/// must not follow later scope changes made elsewhere on the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndSnapshot {
+    pub scope: FleetScope,
+    pub targets: Vec<ActionTarget>,
+}
+
+impl EndSnapshot {
+    pub fn scope_label(&self) -> &'static str {
+        self.scope.label()
+    }
+}
+
+pub fn end_snapshot(scope: FleetScope, targets: Vec<ActionTarget>) -> EndSnapshot {
+    EndSnapshot { scope, targets }
+}
+
+/// Message for the fleet list when nothing is drawn. `awaiting` is true while
+/// the very first process scan has not produced rows yet; an empty filtered
+/// list after a real scan means "no matches", not "no fleets".
+pub fn fleet_empty_text(
+    awaiting: bool,
+    source_len: usize,
+    visible_len: usize,
+) -> Option<&'static str> {
+    if visible_len > 0 {
+        return None;
+    }
+    if awaiting {
+        return Some("Awaiting telemetry");
+    }
+    if source_len > 0 {
+        return Some("No matches");
+    }
+    Some("No fleets")
+}
+
 /// Everything the read-only Fleets screen remembers between frames.
 #[derive(Clone, Debug)]
 pub struct FleetsViewState {
@@ -49,8 +87,8 @@ pub struct FleetsViewState {
     pub scope: FleetScope,
     /// Whether the bounded per-process outcome list is expanded.
     pub details_open: bool,
-    /// Targets waiting in the End confirmation modal.
-    pub pending_end: Option<Vec<ActionTarget>>,
+    /// Targets waiting in the End confirmation modal, frozen with their scope.
+    pub pending_end: Option<EndSnapshot>,
     /// Requests keyboard focus for the search field on the next frame.
     pub focus_search_next_frame: bool,
     /// Member that the next render should scroll into view.
@@ -87,6 +125,10 @@ impl FleetsViewState {
         let Some(fleet) = fleets.iter().find(|f| f.members.iter().any(|m| m.id == id)) else {
             return false;
         };
+        // A filter or search that hides the target would leave the expanded and
+        // selected row invisible, so inspection always reveals it.
+        self.filter = FleetFilter::All;
+        self.search.clear();
         self.expanded.insert(fleet.key.clone());
         self.selected = Some(FleetSelection::Member(id));
         self.scroll_to_member = Some(id);

@@ -159,6 +159,19 @@ fn member_scope_is_the_member_pid() {
 }
 
 #[test]
+fn fleet_scope_line_follows_the_metric_aggregation() {
+    let f = full();
+    let summed = "fleet sum of 3 processes";
+    for metric in [TruthMetric::Cpu, TruthMetric::Ram, TruthMetric::Disk] {
+        assert_eq!(fleet_truth(&f, metric, CLOCK).scope, summed);
+    }
+    let gpu = fleet_truth(&f, TruthMetric::Gpu, CLOCK);
+    assert_eq!(gpu.scope, "fleet max of 3 processes");
+    let m = member(12345, 1.0, 0, Some(1.0));
+    assert_eq!(member_truth(&f, &m, TruthMetric::Gpu, CLOCK).scope, "member 12345");
+}
+
+#[test]
 fn member_missing_values_are_dash() {
     let f = full();
     let m = member(7, f32::NAN, 0, None);

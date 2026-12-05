@@ -114,7 +114,7 @@ pub fn evaluate_stutter_verdict(input: &VerdictInput<'_>) -> Option<String> {
             input.commit_pct
         )),
         VerdictKind::Cpu => Some(format!(
-            "{} | 1-Core {:.0}%: {}",
+            "{} | 1-Core {:.0}% | top raw CPU: {}",
             input.time,
             input.peak_core_pct,
             culprit_or_unknown(input.cpu_culprit)

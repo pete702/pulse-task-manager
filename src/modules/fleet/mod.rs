@@ -26,6 +26,9 @@ mod model_tests;
 #[path = "outlier_tests.rs"]
 mod outlier_tests;
 #[cfg(test)]
+#[path = "view_status_tests.rs"]
+mod view_status_tests;
+#[cfg(test)]
 #[path = "view_tests.rs"]
 mod view_tests;
 #[cfg(test)]

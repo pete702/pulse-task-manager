@@ -2,7 +2,7 @@
 
 PULSE (`pulse_manager`) is a native Windows 10/11 hardware telemetry HUD and process manager
 written in Rust (`Edition 2021`, `rust-version = "1.88"`) using `eframe` / `egui` (`0.27.2`).
-Current release: **0.6.32**.
+Current release: **0.6.37**.
 
 ## 1. Core Architectural Principles
 
@@ -24,11 +24,12 @@ Current release: **0.6.32**.
 ## 3. Module Boundaries (`src/`)
 
 - `src/core/`: worker, `SystemSnapshot` channel, state persistence, CLI self-test, 60 s blackbox ring, guards.
-- `src/modules/cpu/`: Processor cockpit, per-core grid, process table (flat/clones/tree), EcoQoS, safety gate.
+- `src/modules/cpu/`: Processor cockpit, per-core grid, top CPU consumers, EcoQoS, safety gate.
+- `src/modules/fleet/`: pure fleet model, outlier rules, Fleets view, action bar, truth popovers.
 - `src/modules/memory/`: RAM/Swap collector, kernel metrics, spike blackbox, leak hunter.
 - `src/modules/storage/`: physical disk I/O, volume handles, freeze spike blackbox.
 - `src/modules/network/`: adapter throughput, optional TCP RTT probe, connection grade.
-- `src/ui/`: root panel layout, theme, top bar, sidebar, status bar, `chart_kit`, `table_kit`.
+- `src/ui/`: root panel layout, theme, top bar, sidebar, status bar, charts, consumer table.
 - `src/platform/`: Win32 adapters (process, disk, GPU, hotkey, OS locale badge, tray).
 - `src/app_cmd.rs`: `AppCommand` enum for clean UI-to-state dispatch.
 

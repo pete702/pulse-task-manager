@@ -13,12 +13,12 @@ use crate::ui::pill::{self, ButtonKind};
 use super::model::{fleet_all_protected, FleetMember, FleetRow};
 use super::view_action_ui::render_action_bar;
 use super::view_row::{
-    coverage_text, gib_text, member_disk_text, member_name_text, outlier_chip, pct_text, rate_text,
-    FleetCols,
+    chip_width, coverage_text, gib_text, hidden_status_labels, member_disk_text, member_name_text,
+    outlier_chip, pct_text, rate_text, status_chips, ChipKind, FleetCols,
 };
 use super::view_state::{
-    matches_filter, search_match, sort_fleets, FleetFilter, FleetSelection, FleetSortCol,
-    FleetsViewState, SearchMatch,
+    fleet_empty_text, matches_filter, search_match, sort_fleets, FleetFilter, FleetSelection,
+    FleetSortCol, FleetsViewState, SearchMatch,
 };
 use super::view_text::truncate;
 use super::view_truth::TruthClock;
@@ -28,6 +28,7 @@ use super::view_truth::TruthClock;
 pub fn render_fleets(
     ui: &mut egui::Ui,
     fleets: &[FleetRow],
+    awaiting: bool,
     state: &mut FleetsViewState,
     cpu_state: &mut CpuTableState,
     clock: TruthClock,
@@ -38,10 +39,11 @@ pub fn render_fleets(
     if let Some(id) = focus.take() {
         state.focus_member(fleets, id);
     }
-    super::view_keys::handle_keys(ui.ctx(), fleets, state, cpu_state);
     render_controls(ui, fleets, state, back, cmds);
     ui.add_space(4.0);
     render_action_bar(ui, fleets, state, cpu_state);
+    // The End modal consumes Escape before this handler can clear selection.
+    super::view_keys::handle_keys(ui.ctx(), fleets, state, cpu_state);
     ui.add_space(4.0);
     let mut sorted = fleets.to_vec();
     sort_fleets(&mut sorted, state.sort, state.sort_asc);
@@ -59,9 +61,9 @@ pub fn render_fleets(
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let cols = FleetCols::new(ui.available_width());
         render_column_header(ui, &cols, state);
-        if visible.is_empty() {
+        if let Some(text) = fleet_empty_text(awaiting, fleets.len(), visible.len()) {
             ui.add_space(12.0);
-            ui.label(egui::RichText::new("No fleets").color(colors::TEXT_MUTED));
+            ui.label(egui::RichText::new(text).color(colors::TEXT_MUTED));
             return;
         }
         let fleet_h = if state.compact { 24.0 } else { 30.0 };
@@ -371,21 +373,27 @@ fn paint_fleet_status(ui: &egui::Ui, rect: egui::Rect, f: &FleetRow, cols: &Flee
     }
     let mut x = rect.left() + cols.status_x;
     let max_x = x + cols.status_w;
-    if fleet_all_protected(f) {
-        x = chip(ui, x, rect, "SYSTEM PROTECTED", colors::TEXT_SECONDARY, max_x);
+    let (chips, overflow) = status_chips(f, cols.status_w);
+    for (label, kind) in &chips {
+        let (next, _) = chip(ui, x, rect, label, chip_color(*kind), max_x);
+        x = next;
     }
-    if f.hog_count > 0 {
-        x = chip(ui, x, rect, &format!("HOG {}", f.hog_count), colors::ACCENT_RED, max_x);
+    if overflow == 0 {
+        return;
     }
-    if f.leak_count > 0 {
-        x = chip(ui, x, rect, &format!("LEAK {}", f.leak_count), colors::ACCENT_RED, max_x);
+    let (_, response) = chip(ui, x, rect, &format!("+{overflow}"), colors::TEXT_MUTED, max_x);
+    let hidden = hidden_status_labels(f, chips.len());
+    if let Some(response) = response {
+        response.on_hover_text(hidden.join(", "));
     }
-    if f.suspended_count > 0 {
-        x = chip(ui, x, rect, &format!("SUSP {}", f.suspended_count), colors::ACCENT_AMBER, max_x);
-    }
-    if f.eco {
-        let eco_count = f.members.iter().filter(|m| m.eco == Some(true)).count();
-        chip(ui, x, rect, &format!("ECO {eco_count}"), colors::EMERALD, max_x);
+}
+
+fn chip_color(kind: ChipKind) -> egui::Color32 {
+    match kind {
+        ChipKind::Protected => colors::TEXT_SECONDARY,
+        ChipKind::Hog | ChipKind::Leak => colors::ACCENT_RED,
+        ChipKind::Suspended => colors::ACCENT_AMBER,
+        ChipKind::Eco => colors::EMERALD,
     }
 }
 
@@ -396,7 +404,8 @@ fn paint_member_status(ui: &egui::Ui, rect: egui::Rect, m: &FleetMember, cols: &
     let mut x = rect.left() + cols.status_x;
     let max_x = x + cols.status_w;
     if m.eco == Some(true) {
-        x = chip(ui, x, rect, "ECO", colors::EMERALD, max_x);
+        let (next, _) = chip(ui, x, rect, "ECO", colors::EMERALD, max_x);
+        x = next;
     }
     if m.suspended {
         chip(ui, x, rect, "SUSP", colors::ACCENT_AMBER, max_x);
@@ -420,21 +429,22 @@ fn chip(
     text: &str,
     color: egui::Color32,
     max_x: f32,
-) -> f32 {
-    let w = text.chars().count() as f32 * 5.5 + 8.0;
+) -> (f32, Option<egui::Response>) {
+    let w = chip_width(text);
     if x + w > max_x {
-        return x;
+        return (x, None);
     }
     let r =
         egui::Rect::from_center_size(egui::pos2(x + w * 0.5, row.center().y), egui::vec2(w, 14.0));
-    let painter = ui.painter();
-    painter.rect_filled(r, egui::Rounding::same(3.0_f32), color.gamma_multiply(0.16));
-    painter.text(
+    ui.painter().rect_filled(r, egui::Rounding::same(3.0_f32), color.gamma_multiply(0.16));
+    ui.painter().text(
         r.center(),
         egui::Align2::CENTER_CENTER,
         text,
         egui::FontId::monospace(9.0),
         color,
     );
-    x + w + 3.0
+    let id = ui.id().with((r.left().to_bits(), r.top().to_bits(), text));
+    let response = ui.interact(r, id, egui::Sense::hover());
+    (x + w + 3.0, Some(response))
 }

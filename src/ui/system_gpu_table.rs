@@ -8,6 +8,7 @@ use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::{card_frame, colors};
+use crate::ui::pill::{self, ButtonKind};
 use colors::ACCENT_CYAN;
 use eframe::egui;
 use std::sync::{Mutex, OnceLock};
@@ -88,6 +89,8 @@ pub fn render_gpu_table(
         (st.sort, st.asc, st.active_only, st.search.clone(), st.selected)
     };
     let mut selected = stored_selected;
+    let mut search_ui = search.clone();
+    let mut active_ui = active_only;
     let mut rows = filter_rows(build_rows(processes, snap, adapters), active_only, &search);
     sort_rows(&mut rows, sort, asc);
     let total_rows = rows.len();
@@ -124,6 +127,22 @@ pub fn render_gpu_table(
                     "At least one adapter counter was unreadable; * marks a partial sum",
                 );
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut search_ui)
+                        .hint_text("Search")
+                        .desired_width(110.0),
+                );
+                let active_kind =
+                    if active_ui { ButtonKind::Primary } else { ButtonKind::Secondary };
+                if pill::state_button(ui, "Active", active_kind, true).clicked() {
+                    active_ui = true;
+                }
+                let all_kind = if active_ui { ButtonKind::Secondary } else { ButtonKind::Primary };
+                if pill::state_button(ui, "All", all_kind, true).clicked() {
+                    active_ui = false;
+                }
+            });
         });
         let height = ui.available_height().max(200.0);
         egui::ScrollArea::vertical().max_height(height).auto_shrink([false, false]).show(
@@ -253,6 +272,8 @@ pub fn render_gpu_table(
             st.set_sort(col);
         }
         st.selected = selected;
+        st.search = search_ui;
+        st.active_only = active_ui;
     }
 }
 

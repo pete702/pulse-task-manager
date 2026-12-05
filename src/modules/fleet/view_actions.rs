@@ -172,6 +172,25 @@ pub fn report_line(report: &ActionReport) -> String {
     format!("Last: {}", report.summary)
 }
 
+/// What the End confirmation should do after one frame of input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndModalAction {
+    Submit,
+    Close,
+    Stay,
+}
+
+/// Escape always closes and wins over the buttons; Cancel closes; End submits.
+pub fn end_modal_action(confirm: bool, cancel: bool, escape: bool) -> EndModalAction {
+    if escape || cancel {
+        EndModalAction::Close
+    } else if confirm {
+        EndModalAction::Submit
+    } else {
+        EndModalAction::Stay
+    }
+}
+
 #[cfg(test)]
 #[path = "view_actions_tests.rs"]
 mod view_actions_tests;

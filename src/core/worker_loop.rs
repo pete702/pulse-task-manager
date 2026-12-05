@@ -191,7 +191,9 @@ pub fn spawn_worker(wakeup: Option<Wakeup>, scan_mode: Arc<AtomicU8>) -> Spawned
                         last_gpu = None;
                     }
                     let elapsed = tick_start.elapsed();
-                    let base_sleep = worker_tick_interval(is_min);
+                    let base_sleep = worker_tick_interval(
+                        crate::core::worker_policy::telemetry_slowdown(is_min, is_tray_hidden()),
+                    );
                     let since_scan = now_ticks.saturating_sub(last_scan_tick);
                     let until_scan = scan_guard
                         .interval_ticks(mode, now_ticks)

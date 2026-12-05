@@ -1,9 +1,7 @@
 //! UI helpers for window picking and dropped-file lock reports.
 use crate::app_cmd::AppCommand;
-use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::modules::cpu::table_state::CpuTableState;
-use crate::modules::cpu::table_tree::CpuViewMode;
 use eframe::egui;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -17,52 +15,33 @@ pub fn render_pick_mode_feedback(ctx: &egui::Context) {
     }
 }
 
-/// Cross-tab selection when only a PID is known (lock reports, service rows).
-pub(crate) fn select_pid(state: &mut CpuTableState, pid: u32, message: String) {
-    select_pid_with_start(state, pid, None, message);
+/// Exact identity for a PID from the current frame; a reused PID cannot bind.
+fn exact_id(raw: &[RawProcessCpuRow], pid: u32) -> Option<ProcessId> {
+    raw.iter().find(|row| row.pid == pid).map(|row| ProcessId::new(row.pid, row.start_time))
 }
 
-/// Cross-tab selection with the row's start time when the caller has it, so a
-/// reused PID cannot bind the wrong process after the next scan.
-pub(crate) fn select_pid_with_start(
-    state: &mut CpuTableState,
-    pid: u32,
-    start_time: Option<u64>,
-    message: String,
-) {
-    state.set_view_mode(CpuViewMode::Flat);
-    state.quick_filter = crate::modules::cpu::quick_filter::ProcessQuickFilter::All;
-    state.search_query.clear();
-    state.selected_pid = Some(pid);
-    state.selected_start_time = start_time;
-    state.selected_name = None;
-    state.selected_exe_path = None;
-    state.last_action_msg = Some((message, Instant::now()));
-}
-
-/// The live snapshot supplies the identity for a picked PID; `None` means the
-/// process is not in the current frame and the next scan will resolve it.
-fn start_time_for_pick(raw: &[RawProcessCpuRow], pid: u32) -> Option<u64> {
-    raw.iter().find(|row| row.pid == pid).map(|row| row.start_time)
-}
-
-/// Resolves a picked window and selects its owning process in the table.
+/// Resolves a picked window and asks Fleets to reveal its exact process.
 pub fn poll_pick_into_table(
     state: &mut CpuTableState,
     raw: &[RawProcessCpuRow],
     cmds: &mut Vec<AppCommand>,
 ) {
     if let Some(pid) = crate::platform::pick_window::poll_picked_window_pid(std::process::id()) {
-        let start = start_time_for_pick(raw, pid);
-        select_pid_with_start(state, pid, start, format!("Picked window -> PID {pid}"));
-        cmds.push(AppCommand::SetTab(ActiveTab::Processes));
+        match exact_id(raw, pid) {
+            Some(id) => cmds.push(AppCommand::InspectInFleets(id)),
+            None => {
+                state.last_action_msg =
+                    Some((format!("Picked PID {pid} is not in the current scan"), Instant::now()));
+            }
+        }
     }
 }
 
-/// Runs the read-only lock finder on dropped paths and selects the first holder.
+/// Runs the read-only lock finder on dropped paths and reveals the first holder.
 pub fn handle_dropped_files(
     ctx: &egui::Context,
     state: &mut CpuTableState,
+    raw: &[RawProcessCpuRow],
     cmds: &mut Vec<AppCommand>,
 ) {
     let paths: Vec<PathBuf> =
@@ -70,7 +49,7 @@ pub fn handle_dropped_files(
     if !paths.is_empty() {
         start_lock_lookup(paths);
     }
-    poll_lock_lookup(ctx, state, cmds);
+    poll_lock_lookup(ctx, state, raw, cmds);
 }
 
 type LockJob = std::thread::JoinHandle<crate::platform::file_lock::FileLockReport>;
@@ -90,15 +69,23 @@ pub fn start_lock_lookup(paths: Vec<PathBuf>) {
     *lock_job_slot().lock().unwrap_or_else(|e| e.into_inner()) = handle;
 }
 
-/// Applies a finished lookup: selects the first holder or shows the honest summary.
+/// Applies a finished lookup: reveals the exact holder or shows the honest summary.
 pub fn apply_lock_report(
     state: &mut CpuTableState,
+    raw: &[RawProcessCpuRow],
     cmds: &mut Vec<AppCommand>,
     report: crate::platform::file_lock::FileLockReport,
 ) {
-    if let Some(&(pid, _)) = report.holders.first() {
-        select_pid(state, pid, format!("Picked lock holder -> PID {pid}"));
-        cmds.push(AppCommand::SetTab(ActiveTab::Processes));
+    if let Some((pid, _name)) = report.holders.first() {
+        match exact_id(raw, *pid) {
+            Some(id) => cmds.push(AppCommand::InspectInFleets(id)),
+            None => {
+                state.last_action_msg = Some((
+                    format!("Lock holder PID {pid} is not in the current scan"),
+                    Instant::now(),
+                ));
+            }
+        }
     } else {
         state.last_action_msg = Some((report.summary, Instant::now()));
     }
@@ -108,6 +95,7 @@ pub fn apply_lock_report(
 pub fn poll_lock_lookup(
     ctx: &egui::Context,
     state: &mut CpuTableState,
+    raw: &[RawProcessCpuRow],
     cmds: &mut Vec<AppCommand>,
 ) -> bool {
     let mut slot = lock_job_slot().lock().unwrap_or_else(|e| e.into_inner());
@@ -125,7 +113,7 @@ pub fn poll_lock_lookup(
     let report = handle.join().unwrap_or_else(|_| {
         crate::platform::file_lock::FileLockReport::with_flags(Vec::new(), false, true, false)
     });
-    apply_lock_report(state, cmds, report);
+    apply_lock_report(state, raw, cmds, report);
     true
 }
 
@@ -134,42 +122,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picked_pid_selects_row_and_clears_non_matching_filter() {
-        let mut state = CpuTableState::default();
-        state.search_query = "zzz_no_match".to_owned();
-        select_pid_with_start(&mut state, 4242, Some(9182), "Picked window -> PID 4242".to_owned());
-        assert_eq!(state.selected_pid, Some(4242));
-        assert_eq!(state.selected_start_time, Some(9182));
-        assert!(state.search_query.is_empty());
-        assert_eq!(
-            state.last_action_msg.as_ref().map(|m| m.0.as_str()),
-            Some("Picked window -> PID 4242")
-        );
-    }
-
-    #[test]
-    fn picked_pid_uses_the_snapshot_start_time() {
+    fn exact_id_requires_the_pid_from_the_current_frame() {
         let raw = vec![
             RawProcessCpuRow { pid: 10, start_time: 111, ..Default::default() },
             RawProcessCpuRow { pid: 20, start_time: 222, ..Default::default() },
         ];
-        assert_eq!(start_time_for_pick(&raw, 20), Some(222));
-        assert_eq!(start_time_for_pick(&raw, 99), None, "missing rows stay unresolved");
+        assert_eq!(exact_id(&raw, 10), Some(ProcessId::new(10, 111)));
+        assert_eq!(exact_id(&raw, 20), Some(ProcessId::new(20, 222)));
+        assert_eq!(exact_id(&raw, 99), None, "missing rows stay unresolved");
     }
 
     #[test]
-    fn lock_report_selects_the_first_holder() {
+    fn lock_report_opens_the_exact_holder_in_fleets() {
+        use crate::platform::file_lock::FileLockReport;
+        let raw = vec![RawProcessCpuRow { pid: 77, start_time: 555, ..Default::default() }];
+        let mut state = CpuTableState::default();
+        let mut cmds = Vec::new();
+        apply_lock_report(
+            &mut state,
+            &raw,
+            &mut cmds,
+            FileLockReport::new(vec![(77, "locker.exe".to_owned())], false),
+        );
+        assert!(matches!(
+            cmds.first(),
+            Some(AppCommand::InspectInFleets(id)) if *id == ProcessId::new(77, 555)
+        ));
+    }
+
+    #[test]
+    fn lock_holder_outside_the_scan_is_reported_not_navigated() {
         use crate::platform::file_lock::FileLockReport;
         let mut state = CpuTableState::default();
         let mut cmds = Vec::new();
         apply_lock_report(
             &mut state,
+            &[],
             &mut cmds,
             FileLockReport::new(vec![(77, "locker.exe".to_owned())], false),
         );
-        assert_eq!(state.selected_pid, Some(77));
-        assert!(state.last_action_msg.as_ref().unwrap().0.contains("PID 77"));
-        assert!(matches!(cmds.first(), Some(AppCommand::SetTab(ActiveTab::Processes))));
+        assert!(cmds.is_empty());
+        assert!(state.last_action_msg.as_ref().unwrap().0.contains("not in the current scan"));
     }
 
     #[test]
@@ -177,10 +170,11 @@ mod tests {
         use crate::platform::file_lock::FileLockReport;
         let mut state = CpuTableState::default();
         let mut cmds = Vec::new();
-        apply_lock_report(&mut state, &mut cmds, FileLockReport::new(Vec::new(), false));
+        apply_lock_report(&mut state, &[], &mut cmds, FileLockReport::new(Vec::new(), false));
         assert!(state.last_action_msg.as_ref().unwrap().0.contains("No file lock holders"));
         apply_lock_report(
             &mut state,
+            &[],
             &mut cmds,
             FileLockReport::with_flags(Vec::new(), false, true, true),
         );

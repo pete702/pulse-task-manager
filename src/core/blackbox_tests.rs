@@ -87,7 +87,10 @@ fn verdict_core_signal() {
     let mut i = input("01:02:03");
     i.peak_core_pct = 96.0;
     i.cpu_culprit = "game.exe";
-    assert_eq!(evaluate_stutter_verdict(&i).as_deref(), Some("01:02:03 | 1-Core 96%: game.exe"));
+    assert_eq!(
+        evaluate_stutter_verdict(&i).as_deref(),
+        Some("01:02:03 | 1-Core 96% | top raw CPU: game.exe")
+    );
 }
 
 #[test]

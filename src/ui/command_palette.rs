@@ -2,7 +2,6 @@
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
 use crate::modules::cpu::model::RawProcessCpuRow;
-use crate::modules::cpu::table_state::CpuTableState;
 use crate::theme::colors;
 use eframe::egui;
 use std::sync::{Mutex, OnceLock};
@@ -59,7 +58,6 @@ fn execute(
     action: PaletteAction,
     ctx: &egui::Context,
     active_tab: &mut ActiveTab,
-    cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
     match action {
@@ -83,15 +81,8 @@ fn execute(
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         PaletteAction::SelectProcess(id) => {
-            *active_tab = ActiveTab::Processes;
             crate::core::request_process_scan();
-            cpu_state.quick_filter = crate::modules::cpu::table_state::ProcessQuickFilter::All;
-            cpu_state.set_view_mode(crate::modules::cpu::table_tree::CpuViewMode::Flat);
-            cpu_state.search_query.clear();
-            cpu_state.selected_pid = Some(id.pid);
-            cpu_state.selected_start_time = Some(id.start_time);
-            cpu_state.selected_name = None;
-            cpu_state.selected_exe_path = None;
+            cmds.push(AppCommand::InspectInFleets(id));
         }
     }
     ctx.request_repaint();
@@ -101,7 +92,6 @@ fn execute(
 pub fn render_command_palette(
     ctx: &egui::Context,
     active_tab: &mut ActiveTab,
-    cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
     processes: &[RawProcessCpuRow],
 ) {
@@ -148,7 +138,7 @@ pub fn render_command_palette(
                 i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
             });
             close_state(&mut guard);
-            execute(action, ctx, active_tab, cpu_state, cmds);
+            execute(action, ctx, active_tab, cmds);
         }
         return;
     }
@@ -251,7 +241,7 @@ pub fn render_command_palette(
     guard.query = query;
     if let Some(action) = pending {
         close_state(&mut guard);
-        execute(action, ctx, active_tab, cpu_state, cmds);
+        execute(action, ctx, active_tab, cmds);
     }
 }
 
@@ -260,12 +250,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn select_process_opens_processes_tab_with_the_same_identity() {
+    fn select_process_opens_the_exact_identity_in_fleets() {
         let ctx = egui::Context::default();
-        let (mut tab, mut cpu, mut cmds) = (ActiveTab::Cpu, CpuTableState::default(), Vec::new());
+        let (mut tab, mut cmds) = (ActiveTab::Cpu, Vec::new());
         let id = crate::modules::cpu::model::ProcessId::new(4242, 987);
-        execute(PaletteAction::SelectProcess(id), &ctx, &mut tab, &mut cpu, &mut cmds);
-        assert_eq!((tab, cpu.selected_pid), (ActiveTab::Processes, Some(4242)));
-        assert_eq!(cpu.selected_start_time, Some(987), "the pickup keeps the start time");
+        execute(PaletteAction::SelectProcess(id), &ctx, &mut tab, &mut cmds);
+        assert!(matches!(
+            cmds.first(),
+            Some(AppCommand::InspectInFleets(got)) if *got == id
+        ));
     }
 }

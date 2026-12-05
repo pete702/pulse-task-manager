@@ -52,7 +52,8 @@ fn memory_ties_sort_by_name_then_pid() {
 #[test]
 fn memory_row_cells_use_gib_and_signed_delta() {
     let out = build_memory_rows(&[mem(7, 8, "x.exe", 1_073_741_824, -419_430)]);
-    let expected = ["7".to_owned(), "x.exe".to_owned(), "1.0 GiB".to_owned(), "-0.4 MB".to_owned()];
+    let expected =
+        ["7".to_owned(), "x.exe".to_owned(), "1.0 GiB".to_owned(), "-0.4 MB/s".to_owned()];
     assert_eq!(out[0].cells, expected);
 }
 
@@ -102,11 +103,12 @@ fn gib_units_are_binary_with_one_decimal() {
 }
 
 #[test]
-fn delta_carries_sign_and_binary_megabytes() {
-    assert_eq!(delta_text(0), "0.0 MB");
-    assert_eq!(delta_text(1_258_291), "+1.2 MB");
-    assert_eq!(delta_text(-419_430), "-0.4 MB");
-    assert_eq!(delta_text(1_048_576), "+1.0 MB");
+fn delta_carries_sign_and_binary_megabytes_per_second() {
+    assert_eq!(delta_text(0), "0.0 MB/s");
+    assert_eq!(delta_text(1_258_291), "+1.2 MB/s");
+    assert_eq!(delta_text(-419_430), "-0.4 MB/s");
+    assert_eq!(delta_text(1_048_576), "+1.0 MB/s");
+    assert_eq!(DELTA_HEADER, "DELTA/s");
 }
 
 #[test]

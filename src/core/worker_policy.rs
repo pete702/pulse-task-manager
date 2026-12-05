@@ -29,6 +29,12 @@ pub fn worker_tick_interval(minimized: bool) -> Duration {
     }
 }
 
+/// Telemetry slows for both a minimized window and a tray-hidden one: `ScanMode::Tray`
+/// covers both, so the tick interval must not look at the minimized flag alone.
+pub fn telemetry_slowdown(is_minimized: bool, tray_hidden: bool) -> bool {
+    is_minimized || tray_hidden
+}
+
 /// Process cadence selected from the UI state. One cadence tick is one second.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanMode {
@@ -200,6 +206,14 @@ mod tests {
         assert_eq!(WORKER_INTERVAL_MINIMIZED, Duration::from_millis(2000));
         assert_eq!(worker_tick_interval(false), WORKER_INTERVAL_VISIBLE);
         assert_eq!(worker_tick_interval(true), WORKER_INTERVAL_MINIMIZED);
+    }
+
+    #[test]
+    fn tray_hidden_also_slows_telemetry_without_minimizing() {
+        assert!(!telemetry_slowdown(false, false));
+        assert!(telemetry_slowdown(true, false));
+        assert!(telemetry_slowdown(false, true), "tray-hidden is not minimized but must slow");
+        assert!(telemetry_slowdown(true, true));
     }
 
     #[test]

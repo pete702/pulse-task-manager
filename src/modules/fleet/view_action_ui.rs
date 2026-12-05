@@ -9,10 +9,11 @@ use crate::ui::pill::{self, ButtonKind};
 
 use super::model::FleetRow;
 use super::view_actions::{
-    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb,
-    members_all_protected, outcome_line, quiet_verb, report_line, request_for, FleetScope,
+    action_members, action_targets, anchor_scope, disabled_reason, end_modal_action, freeze_verb,
+    members_all_protected, outcome_line, quiet_verb, report_line, request_for, EndModalAction,
+    FleetScope,
 };
-use super::view_state::FleetsViewState;
+use super::view_state::{end_snapshot, FleetsViewState};
 
 /// Enough rows to keep the detail list bounded without hiding scroll content.
 const DETAILS_MAX_HEIGHT: f32 = 144.0;
@@ -144,7 +145,7 @@ pub(crate) fn request_end(fleets: &[FleetRow], state: &mut FleetsViewState) {
     let targets = action_targets(fleets, &state.selected, state.scope);
     let members = action_members(fleets, &state.selected, state.scope);
     if !targets.is_empty() && !members_all_protected(&members) {
-        state.pending_end = Some(targets);
+        state.pending_end = Some(end_snapshot(state.scope, targets));
     }
 }
 
@@ -221,40 +222,44 @@ fn render_end_modal(
     state: &mut FleetsViewState,
     cpu_state: &mut CpuTableState,
 ) {
-    let Some(targets) = state.pending_end.clone() else {
+    let Some(snapshot) = state.pending_end.clone() else {
         return;
     };
-    let mut decision = None;
+    // Consume Escape here so the Fleets keyboard handler does not also clear
+    // the selection during the frame that closes the confirmation.
+    let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let mut confirm = false;
+    let mut cancel = false;
     egui::Window::new("End these processes?")
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
-            ui.label(format!("Scope: {}", state.scope.label()));
-            ui.label(format!("{} process(es)", targets.len()));
+            ui.label(format!("Scope: {}", snapshot.scope_label()));
+            ui.label(format!("{} process(es)", snapshot.targets.len()));
             ui.add_space(4.0);
-            for target in targets.iter().take(5) {
+            for target in snapshot.targets.iter().take(5) {
                 ui.label(format!("{} (pid {})", target.name, target.pid));
             }
-            if targets.len() > 5 {
-                ui.label(format!("and {} more", targets.len() - 5));
+            if snapshot.targets.len() > 5 {
+                ui.label(format!("and {} more", snapshot.targets.len() - 5));
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui.button("End").clicked() {
-                    decision = Some(true);
+                    confirm = true;
                 }
                 if ui.button("Cancel").clicked() {
-                    decision = Some(false);
+                    cancel = true;
                 }
             });
         });
-    match decision {
-        Some(true) => {
-            submit(ActionVerb::End, targets, Vec::new(), cpu_state);
+    match end_modal_action(confirm, cancel, escape) {
+        EndModalAction::Submit => {
+            submit(ActionVerb::End, snapshot.targets, Vec::new(), cpu_state);
             state.pending_end = None;
         }
-        Some(false) => state.pending_end = None,
-        None => {}
+        EndModalAction::Close => state.pending_end = None,
+        EndModalAction::Stay => {}
     }
 }

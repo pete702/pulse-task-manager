@@ -19,7 +19,7 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 
 - **User-mode only.** Standard Win32 APIs, no kernel drivers, no injection, no hooks. Safe to run alongside anti-cheat software.
 - **Local-first.** No telemetry, analytics or phoning home. The only optional network use is the toggleable TCP latency probe (documented in [SECURITY.md](SECURITY.md)).
-- **Group Clone Fleet Management.** Collapse duplicate processes into one row with `[Nx]` badges, then trim, eco-mode, suspend, or end the whole group at once.
+- **Fleets, not a PID list.** Every process belongs to an application fleet with an outlier member, four actions (Trim, Freeze/Thaw, Quiet/Unquiet, End), per-member results and session undo.
 - **RAM Composition.** See In Use, OS Cache, and Free RAM plus Commit Charge and Kernel Pools (paged / non-paged).
 - **Physical Disk & Top-8 I/O.** Per-disk read/write rates and the top consumers, with fresh-spike detection.
 - **Network Ping/Jitter Grade.** Live throughput plus a `TOURNAMENT READY` / `STABLE` / `BUFFERBLOAT / JITTER` / `PACKET LOSS` / `OFFLINE` / `PROBE OFF` connection grade.
@@ -32,16 +32,16 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 | Feature | PULSE | Windows 11 Task Manager | System Informer |
 | :--- | :--- | :--- | :--- |
 | Portable single exe (~6.1 MB) | Yes | No | No |
-| Clone grouping with fleet actions | Yes | No | Partial |
+| Fleet rows with outlier and per-member actions | Yes | No | Partial |
 | RAM composition + kernel pools | Yes | Partial | Yes |
 | Network ping/jitter grade | Yes | No | No |
 | Local-only, zero telemetry | Yes | No | Yes |
 
 ## Tabs
 
-- `Processes` -- nine adaptive columns (status and EcoQoS badges), search, clone grouping, trim, suspend/resume, end task
-- `Memory (RAM)` -- composition bar, commit charge, kernel pools, history chart
-- `Processor (CPU)` -- per-core grid, bottleneck alert, process CPU table
+- `Processes` -- Fleets: application rows, members, outlier, sort/filter/search, truth popovers, Trim/Freeze/Quiet/End with per-member results and undo
+- `Memory (RAM)` -- composition bar, commit charge, kernel pools, top memory consumers, history chart
+- `Processor (CPU)` -- per-core grid, bottleneck alert, top CPU consumers
 - `Storage` -- physical disks, I/O rates, freeze spike blackbox
 - `Network` -- adapter throughput, ping/jitter radar, connection grade, optional TCP probe toggle
 - `System & GPU` -- adapter VRAM telemetry, per-process GPU engine/VRAM table, stale-data badges
@@ -49,7 +49,7 @@ uploaded as `PULSE_v<version>_windows_x64.exe` with its checksum.
 ## Hotkeys
 
 - `Ctrl+1..6` -- switch tabs
-- `Ctrl+F` -- focus process search
+- `Ctrl+F` -- focus the Fleets search
 - `F5` -- force process scan
 - `F10` -- pause/resume telemetry
 - `Esc` -- clear search or selection

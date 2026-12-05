@@ -91,6 +91,26 @@ fn accepted_action_report_requests_an_immediate_rescan() {
 }
 
 #[test]
+fn undo_counts_as_pending_and_clears_the_stale_report() {
+    let fake = std::sync::Arc::new(FakeOps::new());
+    fake.set(ActionVerb::Freeze, 9, FakeReply::Ok);
+    fake.set(ActionVerb::Thaw, 9, FakeReply::Ok);
+    let mut state =
+        CpuTableState { actions: Some(ActionService::with_ops(fake)), ..Default::default() };
+
+    assert!(state.submit_action_request(request(ActionVerb::Freeze, 9, 90)));
+    wait_for_report(&mut state);
+    assert!(state.action_undo_available());
+    assert!(state.last_action_report.is_some());
+
+    assert!(state.undo_last_action().is_ok());
+    assert!(state.actions_busy(), "undo must show Working...");
+    assert!(state.last_action_report.is_none(), "the stale report must not be shown");
+    wait_for_report(&mut state);
+    assert!(!state.actions_busy(), "the undo report must clear the pending counter");
+}
+
+#[test]
 fn shutdown_actions_is_idempotent_and_rejects_later_submits() {
     let fake = std::sync::Arc::new(FakeOps::new());
     let mut state =

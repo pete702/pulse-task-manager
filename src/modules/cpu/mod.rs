@@ -14,6 +14,5 @@ pub mod proc_meta;
 pub mod quick_filter;
 pub mod table_state;
 pub mod table_tools;
-pub mod table_tree;
 pub mod top_cards;
 pub mod total_load_card;

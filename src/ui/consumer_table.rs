@@ -30,21 +30,25 @@ pub struct ConsumerTableState {
     pub selected: Option<ProcessId>,
 }
 
+/// Memory consumer delta column header. The value is
+/// `delta_bytes_per_sec` rendered in MB/s, so the unit and the number agree.
+pub const DELTA_HEADER: &str = "DELTA/s";
+
 /// Binary GiB with one decimal; a real zero is not hidden.
 pub fn gib_text(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / GIB)
 }
 
-/// Signed delta in binary MB. Zero never carries a sign.
+/// Signed delta rate in binary MB/s. Zero never carries a sign.
 pub fn delta_text(delta_bytes_per_sec: i64) -> String {
     let mb = delta_bytes_per_sec as f64 / MIB;
     let rounded = (mb * 10.0).round() / 10.0;
     if rounded > 0.0 {
-        format!("+{rounded:.1} MB")
+        format!("+{rounded:.1} MB/s")
     } else if rounded < 0.0 {
-        format!("{rounded:.1} MB")
+        format!("{rounded:.1} MB/s")
     } else {
-        "0.0 MB".to_owned()
+        "0.0 MB/s".to_owned()
     }
 }
 
