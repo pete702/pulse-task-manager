@@ -86,6 +86,8 @@ pub struct FleetMember {
     pub exe_path: Option<Arc<str>>,
     pub user: Option<Arc<str>>,
     pub parent_pid: Option<u32>,
+    /// True when the path-aware safety gate rejects this exact member.
+    pub protected: bool,
 }
 
 /// One application/fleet row with aggregated metrics and its members.
@@ -104,8 +106,15 @@ pub struct FleetRow {
     pub hog_count: usize,
     pub leak_count: usize,
     pub suspended_count: usize,
+    /// Members that the path-aware safety gate rejects.
+    pub protected_count: usize,
     /// Zero, one or two members; the first entry is the action target.
     pub outliers: Arc<[Outlier]>,
     pub members: Arc<[FleetMember]>,
     pub coverage: FleetCoverage,
+}
+
+/// A fleet is fully protected only when it has members and every member is.
+pub fn fleet_all_protected(f: &FleetRow) -> bool {
+    f.count > 0 && f.protected_count >= f.count
 }

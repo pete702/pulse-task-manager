@@ -1,5 +1,5 @@
 //! Pure formatting for the Fleets screen. No egui: every helper is testable.
-use super::model::{FleetMember, FleetRow};
+use super::model::{fleet_all_protected, FleetMember, FleetRow};
 
 const PAD: f32 = 8.0;
 const CHEVRON_W: f32 = 16.0;
@@ -156,9 +156,10 @@ pub fn rate_text(read: f32, write: f32) -> String {
     format!("{read:.1}+{write:.1} MB/s")
 }
 
-/// Fleet outlier marker. The builder caps this at two entries.
+/// Fleet outlier marker. The builder caps this at two entries, and a fully
+/// protected fleet has no actionable outlier.
 pub fn outlier_chip(f: &FleetRow) -> Option<String> {
-    if f.outliers.is_empty() {
+    if fleet_all_protected(f) || f.outliers.is_empty() {
         None
     } else {
         Some(format!("!{}", f.outliers.len()))

@@ -36,6 +36,7 @@ fn member(pid: u32, cpu: f32, ram: u64, gpu: Option<f32>) -> FleetMember {
         exe_path: None,
         user: None,
         parent_pid: None,
+        protected: false,
     }
 }
 
@@ -56,6 +57,7 @@ fn row(cpu: f32, ram: u64, gpu: Option<f32>, coverage: FleetCoverage) -> FleetRo
         hog_count: 0,
         leak_count: 0,
         suspended_count: 0,
+        protected_count: 0,
         outliers,
         members,
         coverage,

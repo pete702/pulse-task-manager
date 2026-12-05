@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use crate::modules::cpu::model::ProcessId;
 
-use super::model::{FleetCoverage, FleetKey, FleetMember, FleetRow, Outlier, OutlierKind};
+use super::model::{
+    fleet_all_protected, FleetCoverage, FleetKey, FleetMember, FleetRow, Outlier, OutlierKind,
+};
 use super::view_actions::FleetScope;
 use super::view_keys::{map_key, FleetKeyAction};
 use super::view_row::{
@@ -35,7 +37,14 @@ fn member(pid: u32, name: &str, cpu: f32, ram: u64, gpu: Option<f32>) -> FleetMe
         exe_path: None,
         user: None,
         parent_pid: None,
+        protected: false,
     }
+}
+
+fn protected_member(pid: u32, name: &str) -> FleetMember {
+    let mut m = member(pid, name, 0.0, 0, None);
+    m.protected = true;
+    m
 }
 
 fn outlier(pid: u32) -> Outlier {
@@ -56,6 +65,7 @@ fn fleet(
 ) -> FleetRow {
     let count = members.len();
     let total = count.min(u16::MAX as usize) as u16;
+    let protected_count = members.iter().filter(|m| m.protected).count();
     let cpu_pct: f32 = members.iter().map(|m| m.cpu_pct).sum();
     let ram_bytes = members.iter().fold(0u64, |acc, m| acc.saturating_add(m.ram_bytes));
     let disk_read_mb_s: f32 = members.iter().map(|m| m.disk_read_mb_s).sum();
@@ -76,6 +86,7 @@ fn fleet(
         hog_count: 0,
         leak_count: 0,
         suspended_count: 0,
+        protected_count,
         outliers: Arc::from(outliers),
         members: Arc::from(members),
         coverage: FleetCoverage {
@@ -214,6 +225,39 @@ fn outlier_chip_and_member_disk_text_use_the_same_compact_style() {
     m.disk_read_mb_s = 3.1;
     m.disk_write_mb_s = 0.4;
     assert_eq!(member_disk_text(&m), "3.1+0.4 MB/s");
+}
+
+#[test]
+fn all_protected_fleet_hides_its_outlier_chip_and_filter() {
+    let protected = fleet(
+        "svchost",
+        vec![protected_member(1, "svchost.exe"), protected_member(2, "svchost.exe")],
+        None,
+        vec![outlier(1)],
+    );
+    assert!(fleet_all_protected(&protected));
+    assert_eq!(outlier_chip(&protected), None);
+    assert!(!fleet_has_outlier(&protected));
+    assert!(!matches_filter(&protected, FleetFilter::Outliers, ""));
+
+    let normal = fleet("app", vec![member(2, "app.exe", 0.0, 0, None)], None, vec![outlier(2)]);
+    assert_eq!(outlier_chip(&normal), Some("!1".to_owned()));
+    assert!(fleet_has_outlier(&normal));
+}
+
+#[test]
+fn an_empty_or_mixed_fleet_is_not_all_protected() {
+    let empty = fleet("empty", vec![], None, vec![]);
+    assert!(!fleet_all_protected(&empty));
+
+    let mixed = fleet(
+        "app",
+        vec![protected_member(3, "app.exe"), member(4, "app.exe", 0.0, 0, None)],
+        None,
+        vec![],
+    );
+    assert_eq!(mixed.protected_count, 1);
+    assert!(!fleet_all_protected(&mixed));
 }
 
 fn names(keys: &[FleetKey]) -> Vec<&str> {

@@ -6,7 +6,7 @@ use crate::core::action::model::{
     ActionOutcome, ActionReport, ActionRequest, ActionScope, ActionStatus, ActionTarget, ActionVerb,
 };
 
-use super::model::{FleetMember, FleetRow};
+use super::model::{fleet_all_protected, FleetMember, FleetRow};
 use super::view_state::FleetSelection;
 
 /// Which rows the action bar acts on.
@@ -64,6 +64,10 @@ pub fn action_members<'a>(
             let Some(fleet) = fleet_for_selection(fleets, selected) else {
                 return Vec::new();
             };
+            // An all-protected fleet has no actionable outlier target.
+            if fleet_all_protected(fleet) {
+                return Vec::new();
+            }
             let Some(outlier) = fleet.outliers.first() else {
                 return Vec::new();
             };
@@ -125,14 +129,23 @@ pub fn request_for(
     ActionRequest { verb, scope, targets, prev_eco }
 }
 
+/// True when the targets are non-empty and every one is system protected.
+pub fn members_all_protected(members: &[&FleetMember]) -> bool {
+    !members.is_empty() && members.iter().all(|m| m.protected)
+}
+
 /// Why the action buttons are unavailable, or None when they can run.
 pub fn disabled_reason(
     scope: FleetScope,
     targets: &[ActionTarget],
     busy: bool,
+    all_protected: bool,
 ) -> Option<&'static str> {
     if busy {
         return Some("Working...");
+    }
+    if all_protected {
+        return Some("System protected - Windows blocks these actions");
     }
     if targets.is_empty() {
         return Some(match scope {

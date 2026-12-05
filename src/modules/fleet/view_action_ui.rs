@@ -9,8 +9,8 @@ use crate::ui::pill::{self, ButtonKind};
 
 use super::model::FleetRow;
 use super::view_actions::{
-    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb, outcome_line,
-    quiet_verb, report_line, request_for, FleetScope,
+    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb,
+    members_all_protected, outcome_line, quiet_verb, report_line, request_for, FleetScope,
 };
 use super::view_state::FleetsViewState;
 
@@ -40,12 +40,19 @@ fn render_scope_row(ui: &mut egui::Ui, fleets: &[FleetRow], state: &mut FleetsVi
             ("Member", FleetScope::Member),
         ] {
             let scope_targets = action_targets(fleets, &state.selected, scope);
+            let scope_members = action_members(fleets, &state.selected, scope);
             let enabled = scope == FleetScope::Fleet || !scope_targets.is_empty();
             let kind =
                 if state.scope == scope { ButtonKind::Primary } else { ButtonKind::Secondary };
             let mut response = pill::state_button(ui, label, kind, enabled);
             if !enabled {
-                if let Some(reason) = disabled_reason(scope, &scope_targets, false) {
+                let reason = disabled_reason(
+                    scope,
+                    &scope_targets,
+                    false,
+                    members_all_protected(&scope_members),
+                );
+                if let Some(reason) = reason {
                     response = response.on_hover_text(reason);
                 }
             }
@@ -73,7 +80,7 @@ fn render_buttons(
     let freeze = freeze_verb(&suspended);
     let quiet = quiet_verb(&eco);
     let busy = cpu_state.actions_busy();
-    let reason = disabled_reason(state.scope, &targets, busy);
+    let reason = disabled_reason(state.scope, &targets, busy, members_all_protected(&members));
     let can_act = reason.is_none();
     ui.horizontal_wrapped(|ui| {
         let mut trim = pill::state_button(ui, "Trim", ButtonKind::Secondary, can_act);
@@ -119,11 +126,13 @@ pub(crate) fn run_verb(
     verb: ActionVerb,
 ) {
     let targets = action_targets(fleets, &state.selected, state.scope);
-    if disabled_reason(state.scope, &targets, cpu_state.actions_busy()).is_some() {
+    let members = action_members(fleets, &state.selected, state.scope);
+    let all_protected = members_all_protected(&members);
+    if disabled_reason(state.scope, &targets, cpu_state.actions_busy(), all_protected).is_some() {
         return;
     }
     let prev_eco = if matches!(verb, ActionVerb::Quiet | ActionVerb::Unquiet) {
-        action_members(fleets, &state.selected, state.scope).iter().map(|m| m.eco).collect()
+        members.iter().map(|m| m.eco).collect()
     } else {
         Vec::new()
     };
@@ -133,7 +142,8 @@ pub(crate) fn run_verb(
 /// Opens the End confirmation for the current scope when it has targets.
 pub(crate) fn request_end(fleets: &[FleetRow], state: &mut FleetsViewState) {
     let targets = action_targets(fleets, &state.selected, state.scope);
-    if !targets.is_empty() {
+    let members = action_members(fleets, &state.selected, state.scope);
+    if !targets.is_empty() && !members_all_protected(&members) {
         state.pending_end = Some(targets);
     }
 }

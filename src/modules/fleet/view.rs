@@ -7,7 +7,7 @@ use crate::theme::colors;
 use crate::theme::typography::TextRole;
 use crate::ui::pill::{self, ButtonKind};
 
-use super::model::{FleetMember, FleetRow};
+use super::model::{fleet_all_protected, FleetMember, FleetRow};
 use super::view_action_ui::render_action_bar;
 use super::view_row::{
     coverage_text, gib_text, member_disk_text, member_name_text, outlier_chip, pct_text, rate_text,
@@ -258,7 +258,7 @@ fn draw_member_row(
     };
     ui.painter().rect_filled(rect, egui::Rounding::same(0.0_f32), fill);
     let y = rect.center().y;
-    let is_outlier = f.outliers.iter().any(|o| o.member == m.id);
+    let is_outlier = !fleet_all_protected(f) && f.outliers.iter().any(|o| o.member == m.id);
     if is_outlier {
         let border = egui::Rect::from_min_max(
             egui::pos2(rect.left(), rect.top()),
@@ -347,6 +347,9 @@ fn paint_fleet_status(ui: &egui::Ui, rect: egui::Rect, f: &FleetRow, cols: &Flee
     }
     let mut x = rect.left() + cols.status_x;
     let max_x = x + cols.status_w;
+    if fleet_all_protected(f) {
+        x = chip(ui, x, rect, "SYSTEM PROTECTED", colors::TEXT_SECONDARY, max_x);
+    }
     if f.hog_count > 0 {
         x = chip(ui, x, rect, &format!("HOG {}", f.hog_count), colors::ACCENT_RED, max_x);
     }

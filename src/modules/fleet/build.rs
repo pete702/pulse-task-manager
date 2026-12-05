@@ -98,6 +98,12 @@ pub fn build_fleets(input: &FleetInput<'_>) -> Arc<[FleetRow]> {
         let key = fleet_key(row);
         let mem = memory.get(&(row.pid, row.start_time)).copied();
         let identity = crate::util::process_identity(row.start_time, row.creation_time);
+        let protected = crate::platform::handle::verify_pid_safety_gate_ex(
+            row.pid,
+            row.name.as_ref(),
+            row.exe_path.as_deref(),
+        )
+        .is_err();
         let member = FleetMember {
             id: ProcessId::new(row.pid, row.start_time),
             pid: row.pid,
@@ -117,6 +123,7 @@ pub fn build_fleets(input: &FleetInput<'_>) -> Arc<[FleetRow]> {
             exe_path: row.exe_path.clone(),
             user: row.user.clone(),
             parent_pid: row.parent_pid,
+            protected,
         };
         groups.entry(key).or_default().push(member);
     }
@@ -156,6 +163,7 @@ pub fn build_fleets(input: &FleetInput<'_>) -> Arc<[FleetRow]> {
             hog_count: members.iter().filter(|m| m.is_hog).count(),
             leak_count: members.iter().filter(|m| m.leak_rate.is_some()).count(),
             suspended_count: members.iter().filter(|m| m.suspended).count(),
+            protected_count: members.iter().filter(|m| m.protected).count(),
             outliers: outlier_slice,
             members: Arc::from(members),
             coverage: FleetCoverage {

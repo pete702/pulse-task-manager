@@ -7,7 +7,7 @@ use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::platform::pdh_gpu_counters::ProcessGpuTelemetry;
 
 use super::build::{build_fleets, FleetInput};
-use super::model::FleetRow;
+use super::model::{fleet_all_protected, FleetRow};
 
 fn cpu(
     pid: u32,
@@ -203,4 +203,47 @@ fn fleets_are_sorted_by_cpu_then_display_name() {
 #[test]
 fn empty_input_builds_no_fleets() {
     assert!(build(&[], &[]).is_empty());
+}
+
+#[test]
+fn protected_names_produce_a_fully_protected_fleet() {
+    let rows = [
+        cpu(100, "svchost.exe", None, None, 1.0, 10),
+        cpu(101, "svchost.exe", None, None, 2.0, 10),
+        cpu(200, "csrss.exe", None, None, 1.0, 10),
+    ];
+    let fleets = build(&rows, &[]);
+    assert_eq!(fleets.len(), 2);
+    for fleet in fleets.iter() {
+        assert_eq!(fleet.protected_count, fleet.count);
+        assert_eq!(fleet.members.iter().filter(|m| m.protected).count(), fleet.count);
+        assert!(fleet_all_protected(fleet));
+    }
+}
+
+#[test]
+fn a_normal_app_fleet_is_not_protected() {
+    let rows = [
+        cpu(300, "notepad.exe", Some(r"C:\Apps\notepad.exe"), None, 1.0, 10),
+        cpu(301, "notepad.exe", Some(r"C:\Apps\notepad.exe"), None, 1.0, 10),
+    ];
+    let fleets = build(&rows, &[]);
+    assert_eq!(fleets[0].protected_count, 0);
+    assert!(fleets[0].members.iter().all(|m| !m.protected));
+    assert!(!fleet_all_protected(&fleets[0]));
+}
+
+#[test]
+fn a_mixed_fleet_is_not_all_protected() {
+    let protected_pid = std::process::id();
+    let normal_pid = protected_pid.saturating_add(1).max(5);
+    let rows = [
+        cpu(protected_pid, "app.exe", Some(r"C:\Apps\app.exe"), None, 1.0, 10),
+        cpu(normal_pid, "app.exe", Some(r"C:\Apps\app.exe"), None, 1.0, 10),
+    ];
+    let fleets = build(&rows, &[]);
+    assert_eq!(fleets.len(), 1);
+    assert_eq!(fleets[0].count, 2);
+    assert_eq!(fleets[0].protected_count, 1);
+    assert!(!fleet_all_protected(&fleets[0]));
 }

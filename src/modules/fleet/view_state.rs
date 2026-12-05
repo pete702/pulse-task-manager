@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::core::action::model::ActionTarget;
 use crate::modules::cpu::model::ProcessId;
 
-use super::model::{FleetKey, FleetRow};
+use super::model::{fleet_all_protected, FleetKey, FleetRow};
 use super::view_actions::FleetScope;
 use super::view_truth::{TruthMetric, TruthOwner};
 
@@ -82,9 +82,10 @@ pub fn fleet_is_active(f: &FleetRow) -> bool {
         || f.gpu_pct.is_some_and(|gpu| gpu >= 0.5)
 }
 
-/// A fleet has an outlier when the builder attached at least one culprit.
+/// A fleet has an actionable outlier when the builder attached a culprit and
+/// the fleet is not entirely system protected.
 pub fn fleet_has_outlier(f: &FleetRow) -> bool {
-    !f.outliers.is_empty()
+    !fleet_all_protected(f) && !f.outliers.is_empty()
 }
 
 /// How a search query matched one fleet.

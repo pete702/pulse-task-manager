@@ -5,14 +5,16 @@ use crate::core::action::model::{
     ActionOutcome, ActionReport, ActionScope, ActionStatus, ActionTarget, ActionVerb, SkipReason,
 };
 use crate::modules::cpu::model::ProcessId;
+use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::fleet::model::{
     FleetCoverage, FleetKey, FleetMember, FleetRow, Outlier, OutlierKind,
 };
-use crate::modules::fleet::view_state::FleetSelection;
+use crate::modules::fleet::view_action_ui::{request_end, run_verb};
+use crate::modules::fleet::view_state::{FleetSelection, FleetsViewState};
 
 use super::{
-    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb, outcome_line,
-    quiet_verb, report_line, request_for, FleetScope,
+    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb,
+    members_all_protected, outcome_line, quiet_verb, report_line, request_for, FleetScope,
 };
 
 fn member(pid: u32, name: &str, eco: Option<bool>, suspended: bool) -> FleetMember {
@@ -35,7 +37,14 @@ fn member(pid: u32, name: &str, eco: Option<bool>, suspended: bool) -> FleetMemb
         exe_path: Some(Arc::from("C:\\app.exe")),
         user: None,
         parent_pid: None,
+        protected: false,
     }
+}
+
+fn protected_member(pid: u32, name: &str) -> FleetMember {
+    let mut m = member(pid, name, None, false);
+    m.protected = true;
+    m
 }
 
 fn outlier(pid: u32) -> Outlier {
@@ -51,6 +60,7 @@ fn outlier(pid: u32) -> Outlier {
 fn fleet(name: &str, members: Vec<FleetMember>, outliers: Vec<Outlier>) -> FleetRow {
     let count = members.len();
     let total = count.min(u16::MAX as usize) as u16;
+    let protected_count = members.iter().filter(|m| m.protected).count();
     FleetRow {
         key: FleetKey { exe_path: None, name_lower: Arc::from(name), user: None },
         display_name: Arc::from(name),
@@ -65,6 +75,7 @@ fn fleet(name: &str, members: Vec<FleetMember>, outliers: Vec<Outlier>) -> Fleet
         hog_count: 0,
         leak_count: 0,
         suspended_count: 0,
+        protected_count,
         outliers: Arc::from(outliers),
         members: Arc::from(members),
         coverage: FleetCoverage {
@@ -190,13 +201,58 @@ fn prev_eco_alignment_follows_member_order() {
 fn disabled_reasons_cover_busy_and_empty_scopes() {
     let targets = vec![target(10, "a.exe")];
     assert_eq!(
-        disabled_reason(FleetScope::Fleet, &[], false),
+        disabled_reason(FleetScope::Fleet, &[], false, false),
         Some("Select a fleet, outlier or member")
     );
-    assert_eq!(disabled_reason(FleetScope::Outlier, &[], false), Some("No outlier"));
-    assert_eq!(disabled_reason(FleetScope::Member, &[], false), Some("No member selected"));
-    assert_eq!(disabled_reason(FleetScope::Fleet, &targets, true), Some("Working..."));
-    assert_eq!(disabled_reason(FleetScope::Fleet, &targets, false), None);
+    assert_eq!(disabled_reason(FleetScope::Outlier, &[], false, false), Some("No outlier"));
+    assert_eq!(disabled_reason(FleetScope::Member, &[], false, false), Some("No member selected"));
+    assert_eq!(disabled_reason(FleetScope::Fleet, &targets, true, false), Some("Working..."));
+    assert_eq!(disabled_reason(FleetScope::Fleet, &targets, false, false), None);
+}
+
+#[test]
+fn disabled_reason_prioritizes_busy_then_protection_then_empty() {
+    let targets = vec![target(10, "svchost.exe")];
+    assert_eq!(disabled_reason(FleetScope::Fleet, &targets, true, true), Some("Working..."));
+    assert_eq!(
+        disabled_reason(FleetScope::Fleet, &targets, false, true),
+        Some("System protected - Windows blocks these actions")
+    );
+    assert_eq!(
+        disabled_reason(FleetScope::Fleet, &[], false, true),
+        Some("System protected - Windows blocks these actions")
+    );
+}
+
+#[test]
+fn members_all_protected_needs_a_nonempty_all_protected_slice() {
+    let first = protected_member(10, "svchost.exe");
+    let second = protected_member(11, "svchost.exe");
+    let normal = member(12, "app.exe", None, false);
+    assert!(!members_all_protected(&[]));
+    assert!(members_all_protected(&[&first, &second]));
+    assert!(!members_all_protected(&[&first, &normal]));
+}
+
+#[test]
+fn all_protected_fleet_has_no_outlier_target_and_never_submits() {
+    let row = fleet(
+        "svchost",
+        vec![protected_member(10, "svchost.exe"), protected_member(11, "svchost.exe")],
+        vec![outlier(10)],
+    );
+    let selected = Some(FleetSelection::Fleet(row.key.clone()));
+    let fleets = vec![row.clone()];
+    assert!(action_targets(&fleets, &selected, FleetScope::Outlier).is_empty());
+
+    let mut state =
+        FleetsViewState { selected: Some(FleetSelection::Fleet(row.key)), ..Default::default() };
+    let mut cpu = CpuTableState::default();
+    run_verb(&fleets, &state, &mut cpu, ActionVerb::Trim);
+    assert!(!cpu.actions_busy());
+    assert!(cpu.last_action_msg.is_none());
+    request_end(&fleets, &mut state);
+    assert!(state.pending_end.is_none());
 }
 
 #[test]

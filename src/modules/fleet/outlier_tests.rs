@@ -32,6 +32,7 @@ fn member(pid: u32, cpu: f32, ram: u64, delta: i64, disk: f32, leak: Option<u32>
         exe_path: None,
         user: None,
         parent_pid: None,
+        protected: false,
     }
 }
 
