@@ -1,5 +1,9 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.38]
+- **audit**: closes the Fleets/UI debt: honest empty states, `ECO MIX`, `SYS PROT` with overflow, frozen End scope, GPU truth scope, Escape closes the modal, Inspect clears filter/search, `DELTA/s`, real Fleet/Outlier action scope, tray-hidden telemetry cadence, visible unattributed I/O and the GPU search filter.
+- **ui**: Fleets and Memory now follow the NAHLIAD look - `[00]`/`[01]` headers, active dots, bordered status chips, row separators, airy rows and uppercase metric labels.
+- **docs**: README/ARCHITECTURE describe Fleets instead of the removed PID table; `--version` prints `PULSE v0.6.38`.
 ## [0.6.37]
 - **fleets**: the Processes tab is the fleet screen; arrows, Enter, `T`/`F`/`Q`/`Delete`, `/`, `Esc` and `Ctrl+Z` drive it without the mouse.
 - **fleets**: fully protected system fleets show `SYSTEM PROTECTED` and disable all four actions before the click.
