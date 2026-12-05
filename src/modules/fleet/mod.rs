@@ -10,6 +10,7 @@ mod view_keys;
 mod view_nav;
 mod view_row;
 pub mod view_state;
+mod view_status;
 mod view_text;
 pub mod view_truth;
 mod view_truth_ui;

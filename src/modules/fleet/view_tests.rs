@@ -101,13 +101,13 @@ fn fleet(
 }
 
 #[test]
-fn defaults_keep_the_read_only_screen_compact_and_fleet_first() {
+fn defaults_keep_the_read_only_screen_airy_and_fleet_first() {
     let state = FleetsViewState::default();
     assert_eq!(state.sort, FleetSortCol::Cpu);
     assert!(!state.sort_asc);
     assert_eq!(state.filter, FleetFilter::All);
     assert!(state.search.is_empty());
-    assert!(state.compact);
+    assert!(!state.compact);
     assert!(!state.focus_search_next_frame);
     assert!(state.expanded.is_empty());
     assert!(state.selected.is_none());

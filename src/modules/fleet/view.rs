@@ -13,12 +13,12 @@ use crate::ui::pill::{self, ButtonKind};
 use super::model::{fleet_all_protected, FleetMember, FleetRow};
 use super::view_action_ui::render_action_bar;
 use super::view_row::{
-    chip_width, coverage_text, gib_text, hidden_status_labels, member_disk_text, member_name_text,
-    outlier_chip, pct_text, rate_text, status_chips, ChipKind, FleetCols,
+    coverage_text, gib_text, member_disk_text, member_name_text, outlier_chip, pct_text, rate_text,
+    FleetCols,
 };
 use super::view_state::{
-    fleet_empty_text, matches_filter, search_match, sort_fleets, FleetFilter, FleetSelection,
-    FleetSortCol, FleetsViewState, SearchMatch,
+    fleet_empty_text, fleet_is_active, matches_filter, search_match, sort_fleets, FleetFilter,
+    FleetSelection, FleetSortCol, FleetsViewState, SearchMatch,
 };
 use super::view_text::truncate;
 use super::view_truth::TruthClock;
@@ -93,11 +93,18 @@ fn render_controls(
     let processes: usize = fleets.iter().map(|f| f.count).sum();
     ui.horizontal(|ui| {
         super::view_nav::back_button(ui, back, cmds);
-        let title = format!("FLEETS  {apps} apps - {processes} processes");
+        ui.label(egui::RichText::new("[00]").monospace().size(13.0).color(colors::ACCENT_CYAN));
         ui.label(
-            egui::RichText::new(title)
+            egui::RichText::new("Fleets")
                 .font(TextRole::HeadlineSm.font())
                 .color(colors::TEXT_PRIMARY),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(format!("{apps} apps / {processes} processes"))
+                .monospace()
+                .size(10.0)
+                .color(colors::TEXT_SECONDARY),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let _ = pill::pill_toggle(ui, "Compact", &mut state.compact);
@@ -143,7 +150,7 @@ fn set_sort(state: &mut FleetsViewState, col: FleetSortCol) {
 
 fn render_column_header(ui: &mut egui::Ui, cols: &FleetCols, state: &mut FleetsViewState) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(cols.width, 22.0), egui::Sense::hover());
-    let font = egui::FontId::monospace(10.0);
+    let font = egui::FontId::monospace(9.5);
     let items = [
         ("APP", Some(FleetSortCol::App), cols.name_x, cols.name_w, true),
         ("CPU", Some(FleetSortCol::Cpu), cols.cpu_x, cols.cpu_w, true),
@@ -186,6 +193,13 @@ fn render_column_header(ui: &mut egui::Ui, cols: &FleetCols, state: &mut FleetsV
         };
         ui.painter().text(egui::pos2(tx, rect.center().y), align, text, font.clone(), color);
     }
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 8.0, rect.bottom() - 0.5),
+            egui::pos2(rect.right() - 8.0, rect.bottom() - 0.5),
+        ],
+        egui::Stroke::new(1.0_f32, colors::BORDER),
+    );
 }
 
 fn draw_fleet_row(
@@ -199,6 +213,7 @@ fn draw_fleet_row(
     let size = egui::vec2(cols.width, row_h);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let selected = matches!(&state.selected, Some(FleetSelection::Fleet(k)) if k == &f.key);
+    let active = fleet_is_active(f);
     let fill = if selected {
         colors::ACTIVE
     } else if response.hovered() {
@@ -207,6 +222,18 @@ fn draw_fleet_row(
         egui::Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, egui::Rounding::same(0.0_f32), fill);
+    if selected {
+        let bar =
+            egui::Rect::from_min_max(rect.left_top(), egui::pos2(rect.left() + 3.0, rect.bottom()));
+        ui.painter().rect_filled(bar, egui::Rounding::same(0.0_f32), colors::ACCENT_CYAN);
+    }
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 8.0, rect.bottom() - 0.5),
+            egui::pos2(rect.right() - 8.0, rect.bottom() - 0.5),
+        ],
+        egui::Stroke::new(1.0_f32, colors::BORDER_SUBTLE),
+    );
     let y = rect.center().y;
     let chev = egui::Rect::from_min_max(
         egui::pos2(rect.left() + cols.chev_x, rect.top()),
@@ -220,22 +247,28 @@ fn draw_fleet_row(
         colors::TEXT_SECONDARY,
     );
     let name_font = egui::FontId::proportional(if state.compact { 11.0 } else { 12.0 });
-    if cols.name_w > 8.0 {
+    if cols.name_w > 16.0 {
+        let dot_x = rect.left() + cols.name_x + 3.0;
+        let dot = if active { colors::EMERALD } else { colors::TEXT_MUTED };
+        ui.painter().circle_filled(egui::pos2(dot_x, y), 2.5, dot);
+        let label_x = dot_x + 8.0;
+        let avail = rect.left() + cols.name_x + cols.name_w - 4.0 - label_x;
         let label = format!("{} [{}]", f.display_name, f.count);
-        let label = truncate(ui, &label, name_font.clone(), cols.name_w - 6.0);
+        let label = truncate(ui, &label, name_font.clone(), avail);
+        let color = if active { colors::ACCENT_CYAN } else { colors::TEXT_PRIMARY };
         ui.painter().text(
-            egui::pos2(rect.left() + cols.name_x, y),
+            egui::pos2(label_x, y),
             egui::Align2::LEFT_CENTER,
             label,
             name_font,
-            colors::TEXT_PRIMARY,
+            color,
         );
     }
     paint_fleet_numbers(ui, rect, f, cols);
     if super::view_truth_ui::fleet_metric_click(ui, rect, f, state, cols) {
         return;
     }
-    paint_fleet_status(ui, rect, f, cols);
+    super::view_status::paint_fleet_status(ui, rect, f, cols);
     if let Some(chip) = outlier_chip(f) {
         ui.painter().text(
             egui::pos2(rect.left() + cols.out_x + cols.out_w - 4.0, y),
@@ -280,6 +313,18 @@ fn draw_member_row(
         egui::Color32::TRANSPARENT
     };
     ui.painter().rect_filled(rect, egui::Rounding::same(0.0_f32), fill);
+    if selected {
+        let bar =
+            egui::Rect::from_min_max(rect.left_top(), egui::pos2(rect.left() + 3.0, rect.bottom()));
+        ui.painter().rect_filled(bar, egui::Rounding::same(0.0_f32), colors::ACCENT_CYAN);
+    }
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.left() + 8.0, rect.bottom() - 0.5),
+            egui::pos2(rect.right() - 8.0, rect.bottom() - 0.5),
+        ],
+        egui::Stroke::new(1.0_f32, colors::BORDER_SUBTLE),
+    );
     let y = rect.center().y;
     let is_outlier = !fleet_all_protected(f) && f.outliers.iter().any(|o| o.member == m.id);
     if is_outlier {
@@ -321,7 +366,7 @@ fn draw_member_row(
     if super::view_truth_ui::member_metric_click(ui, rect, m, state, cols) {
         return;
     }
-    paint_member_status(ui, rect, m, cols);
+    super::view_status::paint_member_status(ui, rect, m, cols);
     if scroll_to == Some(m.id) {
         ui.scroll_to_rect(rect, Some(egui::Align::Center));
     }
@@ -367,51 +412,6 @@ fn paint_member_numbers(ui: &egui::Ui, rect: egui::Rect, m: &FleetMember, cols: 
     }
 }
 
-fn paint_fleet_status(ui: &egui::Ui, rect: egui::Rect, f: &FleetRow, cols: &FleetCols) {
-    if !cols.show_status {
-        return;
-    }
-    let mut x = rect.left() + cols.status_x;
-    let max_x = x + cols.status_w;
-    let (chips, overflow) = status_chips(f, cols.status_w);
-    for (label, kind) in &chips {
-        let (next, _) = chip(ui, x, rect, label, chip_color(*kind), max_x);
-        x = next;
-    }
-    if overflow == 0 {
-        return;
-    }
-    let (_, response) = chip(ui, x, rect, &format!("+{overflow}"), colors::TEXT_MUTED, max_x);
-    let hidden = hidden_status_labels(f, chips.len());
-    if let Some(response) = response {
-        response.on_hover_text(hidden.join(", "));
-    }
-}
-
-fn chip_color(kind: ChipKind) -> egui::Color32 {
-    match kind {
-        ChipKind::Protected => colors::TEXT_SECONDARY,
-        ChipKind::Hog | ChipKind::Leak => colors::ACCENT_RED,
-        ChipKind::Suspended => colors::ACCENT_AMBER,
-        ChipKind::Eco => colors::EMERALD,
-    }
-}
-
-fn paint_member_status(ui: &egui::Ui, rect: egui::Rect, m: &FleetMember, cols: &FleetCols) {
-    if !cols.show_status {
-        return;
-    }
-    let mut x = rect.left() + cols.status_x;
-    let max_x = x + cols.status_w;
-    if m.eco == Some(true) {
-        let (next, _) = chip(ui, x, rect, "ECO", colors::EMERALD, max_x);
-        x = next;
-    }
-    if m.suspended {
-        chip(ui, x, rect, "SUSP", colors::ACCENT_AMBER, max_x);
-    }
-}
-
 fn paint_right(ui: &egui::Ui, x: f32, w: f32, y: f32, text: &str, font: egui::FontId) {
     ui.painter().text(
         egui::pos2(x + w - 4.0, y),
@@ -420,31 +420,4 @@ fn paint_right(ui: &egui::Ui, x: f32, w: f32, y: f32, text: &str, font: egui::Fo
         font,
         colors::TEXT_PRIMARY,
     );
-}
-
-fn chip(
-    ui: &egui::Ui,
-    x: f32,
-    row: egui::Rect,
-    text: &str,
-    color: egui::Color32,
-    max_x: f32,
-) -> (f32, Option<egui::Response>) {
-    let w = chip_width(text);
-    if x + w > max_x {
-        return (x, None);
-    }
-    let r =
-        egui::Rect::from_center_size(egui::pos2(x + w * 0.5, row.center().y), egui::vec2(w, 14.0));
-    ui.painter().rect_filled(r, egui::Rounding::same(3.0_f32), color.gamma_multiply(0.16));
-    ui.painter().text(
-        r.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        egui::FontId::monospace(9.0),
-        color,
-    );
-    let id = ui.id().with((r.left().to_bits(), r.top().to_bits(), text));
-    let response = ui.interact(r, id, egui::Sense::hover());
-    (x + w + 3.0, Some(response))
 }

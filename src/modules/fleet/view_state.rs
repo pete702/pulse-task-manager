@@ -111,7 +111,7 @@ impl Default for FleetsViewState {
             sort_asc: false,
             filter: FleetFilter::All,
             search: String::new(),
-            compact: true,
+            compact: false,
             scope: FleetScope::Fleet,
             details_open: false,
             pending_end: None,
