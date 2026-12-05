@@ -162,8 +162,6 @@ impl PulseApp {
         self.prev_active_tab = self.active_tab;
         self.cpu_table_state.set_group_clones(s.group_clones);
         self.cpu_table_state.comfort_density = !s.compact_rows;
-        self.cpu_table_state.sort_col = s.sort_col;
-        self.cpu_table_state.sort_asc = s.sort_asc;
         self.cpu_table_state.quick_filter =
             crate::modules::cpu::table_state::ProcessQuickFilter::from_u8(s.process_quick_filter);
         crate::platform::hotkey::set_global_hotkey_enabled(s.global_hotkey_enabled);
@@ -182,7 +180,6 @@ impl PulseApp {
         self.network_view_state.set_window_secs(s.network_window_secs as usize);
         self.network_view_state.set_chart_mode_value(s.network_chart_mode);
         crate::modules::network::latency_probe::set_probe_enabled(s.network_probe_enabled);
-        crate::modules::cpu::table_cols::set_persisted_col_widths(s.cpu_col_widths);
         self.last_saved = s.clone();
     }
 
@@ -194,8 +191,6 @@ impl PulseApp {
             active_tab: persist::active_tab_index(self.active_tab),
             group_clones: self.cpu_table_state.group_clones,
             compact_rows: !self.cpu_table_state.comfort_density,
-            sort_col: self.cpu_table_state.sort_col,
-            sort_asc: self.cpu_table_state.sort_asc,
             cpu_show_grid: self.cpu_history.show_core_grid(),
             mem_window_secs: persist::secs_from_chart_window(self.memory_history.chart_window),
             cpu_window_secs: persist::secs_from_chart_window(self.cpu_history.chart_window),
@@ -207,7 +202,6 @@ impl PulseApp {
             global_hotkey_enabled: crate::platform::hotkey::is_global_hotkey_enabled(),
             sidebar_hidden: self.sidebar_hidden,
             close_to_tray: self.close_to_tray,
-            cpu_col_widths: crate::modules::cpu::table_cols::get_persisted_col_widths(),
             win_w: (wx.clamp(MIN_WINDOW_WIDTH, 3840.0) * 10.0).round() / 10.0,
             win_h: (wy.clamp(560.0, 2160.0) * 10.0).round() / 10.0,
             maximized: geometry().lock().unwrap_or_else(|e| e.into_inner()).was_maximized,

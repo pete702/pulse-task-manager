@@ -7,7 +7,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     PROCESS_MEMORY_COUNTERS,
 };
 #[cfg(target_os = "windows")]
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 /// Windows kernel metrics collected via K32GetPerformanceInfo.
 #[cfg(target_os = "windows")]
@@ -58,21 +58,6 @@ pub fn collect_windows_kernel_metrics() -> KernelMetrics {
         system_cache_bytes: info.SystemCache as u64 * page_size,
         is_valid: true,
     }
-}
-
-/// Queries the executable path of a process on-demand using OpenProcess + K32GetModuleFileNameExW.
-/// Used when background collector runs with `.without_exe()` and "Open Location" is clicked.
-/// Returns None if the process cannot be opened or the path cannot be retrieved.
-#[cfg(target_os = "windows")]
-pub fn query_process_exe_path(pid: u32) -> Option<String> {
-    let handle = crate::platform::handle::SafeHandle::open(PROCESS_QUERY_LIMITED_INFORMATION, pid)?;
-    crate::platform::handle::query_process_image_path(&handle)
-}
-
-/// Non-Windows fallback.
-#[cfg(not(target_os = "windows"))]
-pub fn query_process_exe_path(_pid: u32) -> Option<String> {
-    None
 }
 
 /// Trims the working set of the current process using K32EmptyWorkingSet.

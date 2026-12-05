@@ -108,18 +108,6 @@ fn rate_for(samples: &[Checkpoint]) -> Option<u32> {
     evaluate_leak_slope(samples)
 }
 
-/// Current leak rate for one verified `(pid, start_time)` identity.
-pub fn get_process_leak_mb_per_min(pid: u32, start_time: u64) -> Option<u32> {
-    let map = history().lock().unwrap_or_else(|e| e.into_inner());
-    map.get(&(pid, start_time)).and_then(|samples| rate_for(samples))
-}
-
-/// Single-lock snapshot of identities with an active leak rate.
-pub fn leak_pairs() -> Vec<(u32, u64)> {
-    let map = history().lock().unwrap_or_else(|e| e.into_inner());
-    map.iter().filter(|(_, s)| rate_for(s).is_some()).map(|(k, _)| *k).collect()
-}
-
 /// One-lock snapshot of every active leak as `(pid, identity, MB/min)`.
 /// Fleet build joins this once per scan instead of locking per member.
 pub fn leak_rates() -> Vec<(u32, u64, u32)> {

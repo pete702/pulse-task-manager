@@ -4,24 +4,9 @@ use crate::app_tabs::ActiveTab;
 use crate::modules::cpu::model::RawProcessCpuRow;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::cpu::table_tree::CpuViewMode;
-use crate::theme::colors;
 use eframe::egui;
 use std::path::PathBuf;
 use std::time::Instant;
-
-/// Draws the pick-window toggle in the process table toolbar.
-pub fn render_pick_button(ui: &mut egui::Ui) {
-    let armed = crate::platform::pick_window::is_pick_window_armed();
-    let label = if armed { "Picking... Esc" } else { "Pick Window" };
-    let color = if armed { colors::ACCENT_AMBER } else { colors::ACCENT_CYAN };
-    if crate::modules::cpu::table_menu::action_button(ui, true, label, color).clicked() {
-        if armed {
-            crate::platform::pick_window::cancel_pick_window();
-        } else {
-            crate::platform::pick_window::arm_pick_window();
-        }
-    }
-}
 
 /// Applies crosshair feedback and requests repaints while picking is armed.
 /// Continuous polling is required because a click on another window removes focus.
@@ -52,7 +37,6 @@ pub(crate) fn select_pid_with_start(
     state.selected_start_time = start_time;
     state.selected_name = None;
     state.selected_exe_path = None;
-    state.mark_dirty();
     state.last_action_msg = Some((message, Instant::now()));
 }
 

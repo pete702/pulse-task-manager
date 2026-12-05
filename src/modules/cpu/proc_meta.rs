@@ -22,15 +22,6 @@ fn lock_store() -> std::sync::MutexGuard<'static, MetaCache> {
     META.get_or_init(|| Mutex::new(new_store())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn cache_get(store: &mut MetaCache, key: (u32, u64), command_line: &str, user: &str) -> ProcMeta {
-    if let Some(meta) = store.0.get(&key) {
-        return meta.clone();
-    }
-    let meta = ProcMeta { command_line: Arc::from(command_line), user: Arc::from(user) };
-    crate::util::insert_capped_fifo(&mut store.0, &mut store.1, META_CAP, key, meta.clone());
-    meta
-}
-
 /// Pure cache lookup: returns the stored strings on a hit, otherwise runs
 /// `compute` exactly once and inserts the result into the bounded FIFO ring.
 fn cache_get_or_compute<C>(store: &mut MetaCache, key: (u32, u64), compute: C) -> ProcMeta
@@ -46,12 +37,6 @@ where
     meta
 }
 
-/// Returns cached metadata for a process identity, inserting it on first use.
-/// A bounded FIFO ring evicts the oldest identity once the cap is reached.
-pub fn get_or_cache(pid: u32, start_time: u64, command_line: &str, user: &str) -> ProcMeta {
-    cache_get(&mut lock_store(), (pid, start_time), command_line, user)
-}
-
 /// Lazily formats CommandLine/User only when the `(pid, start_time)` identity
 /// is not cached yet. Repeated calls reuse the same `Arc<str>` allocations.
 pub fn get_or_compute<C>(pid: u32, start_time: u64, compute: C) -> ProcMeta
@@ -59,18 +44,6 @@ where
     C: FnOnce() -> (Arc<str>, Arc<str>),
 {
     cache_get_or_compute(&mut lock_store(), (pid, start_time), compute)
-}
-
-/// Pure extended Ctrl+C formatter: `Name | PID | RAM | CPU | Path | CommandLine`.
-pub fn format_process_copy_line(
-    name: &str,
-    pid: u32,
-    ram: &str,
-    cpu: &str,
-    path: &str,
-    command_line: &str,
-) -> String {
-    format!("{name} | {pid} | {ram} | {cpu} | {path} | {command_line}")
 }
 
 /// Joins argv into a readable command line, quoting empty or tricky arguments
@@ -108,25 +81,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_lookup_uses_first_inserted_value() {
-        let mut store = new_store();
-        let a = cache_get(&mut store, (1, 1), "cmd-A", "user-A");
-        assert_eq!(a.command_line.as_ref(), "cmd-A");
-        let again = cache_get(&mut store, (1, 1), "changed", "changed");
-        assert_eq!(again.command_line.as_ref(), "cmd-A");
-        assert_eq!(again.user.as_ref(), "user-A");
-    }
-
-    #[test]
     fn bounded_fifo_evicts_oldest_identity() {
         let mut store = new_store();
         for i in 0u32..(META_CAP as u32) {
-            let cmd = format!("cmd-{i}");
-            cache_get(&mut store, (100 + i, 1), &cmd, "user");
+            let cmd = std::sync::Arc::<str>::from(format!("cmd-{i}"));
+            cache_get_or_compute(&mut store, (100 + i, 1), move || (cmd, Arc::from("user")));
         }
         assert_eq!(store.0.len(), META_CAP);
         assert_eq!(store.1.len(), META_CAP);
-        cache_get(&mut store, (9999, 1), "new", "user");
+        cache_get_or_compute(&mut store, (9999, 1), || (Arc::from("new"), Arc::from("user")));
         assert_eq!(store.0.len(), META_CAP);
         assert_eq!(store.1.len(), META_CAP);
         assert!(!store.0.contains_key(&(100, 1)));
@@ -149,19 +112,6 @@ mod tests {
         );
         assert_eq!(join_command_line(&[]), "");
         assert_eq!(join_command_line(&["one".to_string()]), "one");
-    }
-
-    #[test]
-    fn copy_line_formats_all_fields() {
-        let line = format_process_copy_line(
-            "app.exe",
-            42,
-            "12.0 MB",
-            "5.0%",
-            "C:\\apps\\app.exe",
-            "app.exe --flag",
-        );
-        assert_eq!(line, "app.exe | 42 | 12.0 MB | 5.0% | C:\\apps\\app.exe | app.exe --flag");
     }
 
     #[test]

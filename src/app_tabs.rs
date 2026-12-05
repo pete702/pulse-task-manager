@@ -63,37 +63,6 @@ impl ActiveTab {
     }
 }
 
-/// Applies Escape to the active tab only. Returns true if persisted/filter state changed.
-pub(crate) fn apply_escape(active_tab: ActiveTab, cpu_table_state: &mut CpuTableState) -> bool {
-    match active_tab {
-        ActiveTab::Cpu => {
-            if !cpu_table_state.search_query.is_empty() {
-                cpu_table_state.search_query.clear();
-                cpu_table_state.mark_dirty();
-                true
-            } else if cpu_table_state.selected_pid.is_some()
-                || cpu_table_state.selected_name.is_some()
-                || cpu_table_state.confirm_kill.is_some()
-            {
-                cpu_table_state.selected_pid = None;
-                cpu_table_state.selected_start_time = None;
-                cpu_table_state.selected_name = None;
-                cpu_table_state.selected_exe_path = None;
-                cpu_table_state.confirm_kill = None;
-                cpu_table_state.mark_dirty();
-                true
-            } else {
-                false
-            }
-        }
-        ActiveTab::Processes
-        | ActiveTab::Memory
-        | ActiveTab::Storage
-        | ActiveTab::Network
-        | ActiveTab::System => false,
-    }
-}
-
 /// Handles global hotkeys for the application.
 /// Returns true if a hotkey was handled and the UI should repaint immediately.
 pub fn handle_global_hotkeys(
@@ -103,7 +72,7 @@ pub fn handle_global_hotkeys(
     fleets_view: &mut FleetsViewState,
     pause_toggle: &mut bool,
 ) -> bool {
-    let (ctrl_f, ctrl_z, esc, num_idx, f5, f10) = ctx.input(|i| {
+    let (ctrl_f, ctrl_z, num_idx, f5, f10) = ctx.input(|i| {
         let ctrl = i.modifiers.ctrl;
         let keys = [
             egui::Key::Num1,
@@ -116,14 +85,7 @@ pub fn handle_global_hotkeys(
         let num_idx = if ctrl { keys.iter().position(|k| i.key_pressed(*k)) } else { None };
         let f5 = i.key_pressed(egui::Key::F5);
         let f10 = i.key_pressed(egui::Key::F10);
-        (
-            ctrl && i.key_pressed(egui::Key::F),
-            ctrl && i.key_pressed(egui::Key::Z),
-            i.key_pressed(egui::Key::Escape),
-            num_idx,
-            f5,
-            f10,
-        )
+        (ctrl && i.key_pressed(egui::Key::F), ctrl && i.key_pressed(egui::Key::Z), num_idx, f5, f10)
     });
     let mut handled = false;
     if f5 {
@@ -146,21 +108,6 @@ pub fn handle_global_hotkeys(
         let _ = cpu_table_state.undo_last_action();
         ctx.request_repaint();
         handled = true;
-    }
-    // Escape: tab-scoped clear search or selection only for active tab.
-    // The command palette consumes Escape itself when open.
-    if esc && !crate::ui::command_palette::is_open() {
-        if *active_tab == ActiveTab::Cpu {
-            ctx.memory_mut(|m| {
-                let id = egui::Id::new("cpu_search_filter");
-                if m.focused() == Some(id) {
-                    m.surrender_focus(id);
-                }
-            });
-        }
-        if apply_escape(*active_tab, cpu_table_state) {
-            handled = true;
-        }
     }
     // Ctrl+1..Ctrl+6: switch tabs quickly
     if let Some(idx) = num_idx {
@@ -210,37 +157,4 @@ pub fn handle_navigation_hotkeys(
         handled = true;
     }
     handled
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escape_is_scoped_to_active_tab() {
-        let mut cpu = CpuTableState::default();
-        cpu.search_query = "cpuq".to_owned();
-        cpu.selected_pid = Some(22);
-        cpu.selected_name = Some("proc".to_owned());
-
-        assert!(apply_escape(ActiveTab::Cpu, &mut cpu));
-        assert!(cpu.search_query.is_empty());
-
-        cpu.search_query = "cpuq".to_owned();
-        assert!(!apply_escape(ActiveTab::Storage, &mut cpu));
-        assert_eq!(cpu.search_query, "cpuq");
-    }
-
-    #[test]
-    fn escape_leaves_the_processes_table_to_the_fleet_view() {
-        let mut cpu = CpuTableState::default();
-        cpu.search_query = "fleetq".to_owned();
-        cpu.selected_pid = Some(22);
-        cpu.selected_name = Some("proc".to_owned());
-
-        assert!(!apply_escape(ActiveTab::Processes, &mut cpu));
-        assert_eq!(cpu.search_query, "fleetq");
-        assert_eq!(cpu.selected_pid, Some(22));
-        assert_eq!(cpu.selected_name.as_deref(), Some("proc"));
-    }
 }

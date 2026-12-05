@@ -1,5 +1,4 @@
 use crate::core::persist_codec;
-use crate::modules::cpu::table_state::CpuSortCol;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -109,8 +108,6 @@ pub struct PersistedState {
     pub active_tab: u8,
     pub group_clones: bool,
     pub compact_rows: bool,
-    pub sort_col: CpuSortCol,
-    pub sort_asc: bool,
     pub cpu_show_grid: bool,
     pub mem_window_secs: u32,
     pub cpu_window_secs: u32,
@@ -125,7 +122,6 @@ pub struct PersistedState {
     pub win_w: f32,
     pub win_h: f32,
     pub maximized: bool,
-    pub cpu_col_widths: Option<[f32; 9]>,
 }
 impl Default for PersistedState {
     fn default() -> Self {
@@ -133,8 +129,6 @@ impl Default for PersistedState {
             active_tab: 0,
             group_clones: true,
             compact_rows: true,
-            sort_col: CpuSortCol::default(),
-            sort_asc: false,
             cpu_show_grid: false,
             mem_window_secs: 300,
             cpu_window_secs: 300,
@@ -149,7 +143,6 @@ impl Default for PersistedState {
             win_w: 1180.0,
             win_h: 760.0,
             maximized: false,
-            cpu_col_widths: None,
         }
     }
 }
@@ -263,11 +256,11 @@ pub fn config_write_failed() -> bool {
 pub fn write_settled() -> bool {
     WRITE_PENDING.load(Ordering::Relaxed) == 0
 }
+#[cfg(test)]
+pub use crate::core::persist_codec::serialize;
 pub use crate::core::persist_codec::{
     active_tab_from_index, active_tab_index, chart_window_from_secs, parse, secs_from_chart_window,
 };
-#[cfg(test)]
-pub use crate::core::persist_codec::{parse_col_widths, serialize};
 
 #[cfg(test)]
 mod portable_tests {

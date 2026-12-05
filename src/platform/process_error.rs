@@ -15,8 +15,6 @@ pub enum ProcessError {
     IdentityMismatch,
     /// The target has exited or no longer exists.
     NotFound,
-    /// The action is unavailable on this platform.
-    Unsupported,
     /// Any other failure; the message is kept verbatim.
     Other(String),
 }
@@ -29,7 +27,6 @@ impl ProcessError {
             Self::AccessDenied => "Access denied while opening process",
             Self::IdentityMismatch => "Process identity verification failed",
             Self::NotFound => "Process not found",
-            Self::Unsupported => "Process action is not supported on this platform",
             Self::Other(message) => message,
         }
     }
@@ -69,10 +66,6 @@ mod tests {
             "Process identity verification failed"
         );
         assert_eq!(ProcessError::NotFound.to_string(), "Process not found");
-        assert_eq!(
-            ProcessError::Unsupported.to_string(),
-            "Process action is not supported on this platform"
-        );
         assert_eq!(ProcessError::Other("Trim failed".to_owned()).to_string(), "Trim failed");
     }
 

@@ -5,20 +5,16 @@ use crate::modules::cpu::chart_view::render_cpu_chart;
 use crate::modules::cpu::core_grid::render_core_grid;
 use crate::modules::cpu::history::CpuHistory;
 use crate::modules::cpu::model::CpuSnapshot;
-use crate::modules::cpu::table::render_cpu_table;
-use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
 use crate::modules::cpu::top_cards::render_cpu_cards_row;
 use crate::theme::{card_frame, colors, load_color};
 use crate::ui::primitives::pill_button;
 use eframe::egui;
 
 /// Renders the CPU hardware cockpit.
-#[allow(clippy::too_many_arguments)]
 pub fn render_cpu_page(
     ui: &mut egui::Ui,
     cpu: &CpuSnapshot,
     history: &mut CpuHistory,
-    table_state: &mut CpuTableState,
     _uptime_secs: u64,
     active_tab: &mut ActiveTab,
     _scan_generation: u64,
@@ -41,7 +37,6 @@ pub fn render_cpu_page(
                     .on_hover_text("Open the master process table")
                     .clicked()
                 {
-                    table_state.ensure_sort(CpuSortCol::CpuPct, false);
                     *active_tab = ActiveTab::Processes;
                     crate::core::request_process_scan();
                 }
@@ -50,25 +45,6 @@ pub fn render_cpu_page(
     });
     ui.add_space(6.0);
     render_overview(ui, cpu, history);
-}
-
-/// Renders the full-screen unified process table.
-pub fn render_processes_page(
-    ui: &mut egui::Ui,
-    cpu: &CpuSnapshot,
-    state: &mut CpuTableState,
-    scan_generation: u64,
-) {
-    let ctx = ui.ctx();
-    let search_id = egui::Id::new("cpu_search_filter");
-    let search_focused = ctx.memory(|m| m.has_focus(search_id));
-    if !search_focused
-        && !ctx.wants_keyboard_input()
-        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
-    {
-        state.toggle_pause();
-    }
-    render_cpu_table(ui, cpu, state, scan_generation);
 }
 
 fn render_overview(ui: &mut egui::Ui, cpu: &CpuSnapshot, history: &mut CpuHistory) {

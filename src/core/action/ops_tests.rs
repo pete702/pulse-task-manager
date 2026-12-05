@@ -22,7 +22,6 @@ fn classify_error_maps_every_structured_reason() {
     assert_eq!(classify_error(&ProcessError::AccessDenied), SkipReason::AccessDenied);
     assert_eq!(classify_error(&ProcessError::IdentityMismatch), SkipReason::IdentityMismatch);
     assert_eq!(classify_error(&ProcessError::NotFound), SkipReason::Exited);
-    assert_eq!(classify_error(&ProcessError::Unsupported), SkipReason::Unsupported);
     assert_eq!(classify_error(&ProcessError::Other("Trim failed".to_owned())), SkipReason::Other);
 }
 

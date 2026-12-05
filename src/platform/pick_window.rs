@@ -33,6 +33,7 @@ pub fn arm_pick_window() {
 }
 
 /// Cancels the picker without selecting anything.
+#[cfg(any(target_os = "windows", test))]
 pub fn cancel_pick_window() {
     ARMED.store(false, Ordering::SeqCst);
 }

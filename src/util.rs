@@ -38,6 +38,7 @@ pub fn insert_capped_fifo<K, V>(
 }
 
 /// Removes a key from a capped FIFO map and keeps its order ring in sync.
+#[cfg(any(target_os = "windows", test))]
 pub fn remove_capped_fifo<K, V>(
     map: &mut HashMap<K, V>,
     order: &mut VecDeque<K>,
@@ -90,23 +91,6 @@ pub fn sanitize_f64(v: f64, fallback: f64) -> f64 {
     } else {
         fallback
     }
-}
-
-/// Case-insensitive substring check for ASCII and Unicode strings.
-/// `needle` is matched case-insensitively (caller may pre-lowercase).
-pub fn contains_ci(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    if haystack.is_ascii() && needle.is_ascii() {
-        let nb = needle.as_bytes();
-        let hb = haystack.as_bytes();
-        if nb.len() > hb.len() {
-            return false;
-        }
-        return hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
-    }
-    haystack.to_lowercase().contains(&needle.to_lowercase())
 }
 
 /// Formats uptime in seconds into a human-readable string (days, hours, minutes, seconds).
@@ -233,17 +217,5 @@ mod tests {
         assert_ne!(process_identity(start, Some(ct)), process_identity(start, None));
         // A zero FILETIME is unknown, not an identity.
         assert_eq!(process_identity(start, Some(0)), process_identity(start, None));
-    }
-
-    #[test]
-    fn contains_ci_ascii_and_unicode() {
-        assert!(contains_ci("Chrome.exe", "chrome"));
-        assert!(contains_ci("chrome.exe", "CHROM"));
-        assert!(contains_ci("chrome.exe", "chrom"));
-        assert!(!contains_ci("chrome.exe", "edge"));
-        assert!(contains_ci("a", ""));
-        assert!(!contains_ci("ab", "abc"));
-        assert!(contains_ci("Caf\u{00e9}", "CAF\u{00c9}"));
-        assert!(!contains_ci("Caf\u{00e9}", "tea"));
     }
 }

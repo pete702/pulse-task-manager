@@ -1,11 +1,7 @@
 //! CPU collector tests.
 
-use super::{
-    apply_pending_eco, creation_probe_budget, pid_contains, should_advance_disk_baseline,
-    CpuCollector,
-};
+use super::{apply_pending_eco, creation_probe_budget, should_advance_disk_baseline, CpuCollector};
 use crate::modules::cpu::model::RawProcessCpuRow;
-use crate::modules::cpu::table_sort::contains_ci;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -86,18 +82,6 @@ fn disk_rate_uses_production_helper() {
     assert_eq!(CpuCollector::disk_rate(1_000_000, 0, 2.0), 500_000);
 }
 #[test]
-fn contains_ci_ascii_and_unicode() {
-    assert!(contains_ci("Chrome.exe", "chrome"));
-    assert!(contains_ci("CHROME.EXE", "chrome"));
-    assert!(!contains_ci("chrome.exe", "edge"));
-    assert!(contains_ci("", ""));
-    let upper = "\u{041f}\u{0440}\u{043e}\u{0446}\u{0435}\u{0441}";
-    let lower = "\u{043f}\u{0440}\u{043e}\u{0446}\u{0435}\u{0441}";
-    assert!(contains_ci(upper, lower));
-    assert!(contains_ci(lower, upper));
-    assert!(!contains_ci(lower, "other"));
-}
-#[test]
 fn is_process_cpu_hog_core_saturation_distinct_values() {
     use crate::modules::cpu::model::is_process_cpu_hog;
     assert!(is_process_cpu_hog(3.6, 100.0));
@@ -112,22 +96,11 @@ fn creation_probe_budget_cold_and_warm() {
     assert_eq!(creation_probe_budget(100), 128);
 }
 
-#[test]
-fn pid_contains_edges() {
-    assert!(pid_contains(0, "0"));
-    assert!(pid_contains(99999, "999"));
-    assert!(!pid_contains(12, "123"));
-    assert!(!pid_contains(100, "9"));
-    assert!(!pid_contains(99999, ""));
-    assert!(!pid_contains(1234, "12a"));
-}
-
 mod qos_action {
     #[cfg(target_os = "windows")]
     use crate::platform::qos::target_for;
     use crate::platform::qos::{
-        build_throttling_masks, is_system_process, open_process_file_location,
-        resolve_restore_priority, ORIG_PRIORITY,
+        build_throttling_masks, is_system_process, resolve_restore_priority, ORIG_PRIORITY,
     };
     use std::collections::{HashMap, VecDeque};
     use std::sync::Mutex;
@@ -145,10 +118,6 @@ mod qos_action {
     fn test_target_for_rejects_none_on_windows() {
         assert!(target_for(123, "app.exe", None, None).is_none());
         assert!(target_for(123, "app.exe", Some(42), None).is_some());
-    }
-    #[test]
-    fn open_location_rejects_system_pid_4() {
-        assert!(open_process_file_location(4, "System", None, None).is_err());
     }
     #[test]
     fn priority_restore_and_fifo_eviction() {
@@ -218,12 +187,11 @@ fn live_eco_qos_enable_and_restore_roundtrip() {
     let initial_prio = query_prio(pid);
     assert_ne!(initial_prio, 0);
     let ct = crate::modules::memory::query_creation_time_by_pid(pid).expect("child creation time");
-    let exe = crate::modules::memory::query_process_exe_path(pid);
-    crate::platform::qos::set_process_eco_qos(pid, "ping.exe", Some(ct), exe.clone(), true)
+    crate::platform::qos::set_process_eco_qos(pid, "ping.exe", Some(ct), None, true)
         .expect("enable EcoQoS on child");
     assert_eq!(crate::platform::qos::is_process_eco_qos(pid), Some(true));
     assert_eq!(query_prio(pid), IDLE_PRIORITY_CLASS);
-    crate::platform::qos::set_process_eco_qos(pid, "ping.exe", Some(ct), exe, false)
+    crate::platform::qos::set_process_eco_qos(pid, "ping.exe", Some(ct), None, false)
         .expect("disable EcoQoS and restore priority on child");
     assert_eq!(crate::platform::qos::is_process_eco_qos(pid), Some(false));
     assert_eq!(query_prio(pid), initial_prio);

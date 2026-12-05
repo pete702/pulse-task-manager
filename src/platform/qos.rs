@@ -4,20 +4,13 @@
 use super::eco_priority::IDLE_CLASS;
 #[cfg(target_os = "windows")]
 use super::eco_priority::{disable_priority_target, eco_key, enable_priority_target};
-#[cfg(target_os = "windows")]
-use crate::platform::actions::open_process_file_location as open_path;
 use crate::platform::actions::terminate_process_group;
 use crate::platform::handle::verify_pid_safety_gate;
 #[cfg(target_os = "windows")]
-use crate::platform::handle::{
-    is_handle_critical, query_process_image_path, verify_handle_identity, SafeHandle,
-};
+use crate::platform::handle::{is_handle_critical, verify_handle_identity, SafeHandle};
 use crate::platform::process_error::ProcessError;
 use crate::platform::target::ProcessTarget;
-use crate::platform::trim::trim_single_pid;
 use std::collections::{HashMap, VecDeque};
-#[cfg(target_os = "windows")]
-use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::System::Threading::{
@@ -170,7 +163,7 @@ pub fn set_process_eco_qos(
     _: Option<String>,
     _: bool,
 ) -> Result<(), ProcessError> {
-    Err(ProcessError::Unsupported)
+    Err(ProcessError::Other("Unsupported on this platform".to_owned()))
 }
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -204,54 +197,6 @@ pub fn is_process_eco_qos(pid: u32) -> Option<bool> {
 pub fn is_process_eco_qos(_pid: u32) -> Option<bool> {
     None
 }
-pub fn trim_process_working_set(
-    pid: u32,
-    name: &str,
-    ct: Option<u64>,
-    exe: Option<String>,
-) -> Result<(), ProcessError> {
-    if is_system_process(name) {
-        return Err(ProcessError::Protected);
-    }
-    let target = target_for(pid, name, ct, exe).ok_or(ProcessError::IdentityMismatch)?;
-    trim_single_pid(&target).map(|_| ()).map_err(ProcessError::from)
-}
-pub fn open_process_file_location(
-    pid: u32,
-    name: &str,
-    creation_time: Option<u64>,
-    exe_path: Option<&str>,
-) -> Result<(), ProcessError> {
-    if is_system_process(name) {
-        return Err(ProcessError::Protected);
-    }
-    if verify_pid_safety_gate(pid, name).is_err() {
-        return Err(ProcessError::Protected);
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let ct = creation_time.ok_or(ProcessError::IdentityMismatch)?;
-        if ct == 0 {
-            return Err(ProcessError::IdentityMismatch);
-        }
-        let handle = SafeHandle::open_process(pid).ok_or(ProcessError::AccessDenied)?;
-        let ep = exe_path.filter(|s| !s.trim().is_empty());
-        if is_handle_critical(&handle) {
-            return Err(ProcessError::Protected);
-        }
-        if !verify_handle_identity(&handle, name, Some(ct), ep) {
-            return Err(ProcessError::IdentityMismatch);
-        }
-        let live_path = query_process_image_path(&handle);
-        let path = ep.map(str::to_owned).or(live_path).ok_or(ProcessError::IdentityMismatch)?;
-        open_path(Path::new(&path)).map_err(open_location_error)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (creation_time, exe_path);
-        Err(ProcessError::Unsupported)
-    }
-}
 pub fn terminate_process(
     pid: u32,
     name: &str,
@@ -267,22 +212,6 @@ pub fn terminate_process(
         Err(terminate_error(&report))
     } else {
         Ok(())
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn open_location_error(message: String) -> ProcessError {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("does not exist") {
-        ProcessError::NotFound
-    } else if lower.contains("invalid executable path") {
-        ProcessError::IdentityMismatch
-    } else if lower.contains("failed to launch") {
-        ProcessError::AccessDenied
-    } else if lower.contains("only supported on windows") || lower.contains("unavailable") {
-        ProcessError::Unsupported
-    } else {
-        ProcessError::Other(message)
     }
 }
 

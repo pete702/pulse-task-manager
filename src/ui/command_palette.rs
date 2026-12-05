@@ -92,7 +92,6 @@ fn execute(
             cpu_state.selected_start_time = Some(id.start_time);
             cpu_state.selected_name = None;
             cpu_state.selected_exe_path = None;
-            cpu_state.mark_dirty();
         }
     }
     ctx.request_repaint();

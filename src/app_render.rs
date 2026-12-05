@@ -46,9 +46,6 @@ pub fn render_central_panel(
     cmds: &mut Vec<AppCommand>,
 ) {
     ui.add_space(4.0);
-    // The legacy PID table has no UI entry in this release. Referencing its
-    // renderer keeps the old modules compiled until step 5b deletes them.
-    let _legacy_table = cpu_page::render_processes_page;
     match *active_tab {
         ActiveTab::Processes => {
             let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
@@ -71,15 +68,7 @@ pub fn render_central_panel(
             let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
             let Some((snap, cpu)) = pair else { return render_awaiting(ui) };
             let gen = s_cpu_scan_id(snap);
-            cpu_page::render_cpu_page(
-                ui,
-                cpu,
-                cpu_history,
-                cpu_table_state,
-                uptime_secs,
-                active_tab,
-                gen,
-            );
+            cpu_page::render_cpu_page(ui, cpu, cpu_history, uptime_secs, active_tab, gen);
         }
         ActiveTab::Storage => {
             let Some(snap) = snapshot.as_deref() else { return render_awaiting(ui) };

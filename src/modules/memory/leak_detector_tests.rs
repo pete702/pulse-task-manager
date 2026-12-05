@@ -86,7 +86,6 @@ fn pid_reuse_does_not_inherit_ram_history() {
         assert!(!map.contains_key(&(7, 100)));
         assert_eq!(map[&(7, 200)].len(), 1);
     }
-    assert_eq!(get_process_leak_mb_per_min(7, 100), None);
 }
 
 #[test]

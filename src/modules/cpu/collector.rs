@@ -197,27 +197,6 @@ impl Default for CpuCollector {
         Self::new()
     }
 }
-pub(crate) fn pid_contains(pid: u32, needle: &str) -> bool {
-    if needle.is_empty() || !needle.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    let mut buf = [0u8; 10];
-    let mut n = pid;
-    let mut len = 0usize;
-    if n == 0 {
-        buf[0] = b'0';
-        len = 1;
-    } else {
-        while n > 0 {
-            buf[len] = b'0' + (n % 10) as u8;
-            n /= 10;
-            len += 1;
-        }
-        buf[..len].reverse();
-    }
-    let s = std::str::from_utf8(&buf[..len]).unwrap_or("");
-    s.contains(needle)
-}
 pub(crate) fn creation_probe_budget(cached_len: usize) -> usize {
     if cached_len < 32 {
         256

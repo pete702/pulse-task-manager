@@ -119,6 +119,7 @@ pub(crate) fn matches_suspended_entry(e: &SuspendedEntry, pid: u32, ct: u64) -> 
     e.pid == pid && ct != 0 && e.creation_time == ct
 }
 /// True only for a (pid, creation_time) pair frozen by PULSE; never badges a reused pid.
+#[cfg(any(target_os = "windows", test))]
 pub fn is_process_suspended(pid: u32, ct: u64) -> bool {
     let mut reg = lock();
     let found = reg.iter().any(|e| matches_suspended_entry(e, pid, ct));

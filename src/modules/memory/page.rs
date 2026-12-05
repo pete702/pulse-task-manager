@@ -4,7 +4,7 @@ use eframe::egui;
 
 use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::table_state::{CpuSortCol, CpuTableState};
+use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::MemorySnapshot;
 use crate::modules::memory::view;
@@ -61,7 +61,6 @@ pub fn render_memory_page(
                     .on_hover_text("Open the master process table")
                     .clicked()
                 {
-                    cpu_table_state.ensure_sort(CpuSortCol::RamBytes, false);
                     *active_tab = ActiveTab::Processes;
                     crate::core::request_process_scan();
                 }

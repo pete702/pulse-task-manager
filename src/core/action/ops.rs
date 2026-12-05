@@ -103,7 +103,6 @@ pub fn classify_error(error: &ProcessError) -> SkipReason {
         ProcessError::AccessDenied => SkipReason::AccessDenied,
         ProcessError::IdentityMismatch => SkipReason::IdentityMismatch,
         ProcessError::NotFound => SkipReason::Exited,
-        ProcessError::Unsupported => SkipReason::Unsupported,
         ProcessError::Other(message) => classify_legacy_message(message),
     }
 }

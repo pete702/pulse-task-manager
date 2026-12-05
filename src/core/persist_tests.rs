@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::table_state::CpuSortCol;
 use crate::modules::memory::model::ChartWindow;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,8 +16,6 @@ fn roundtrip_custom() {
         active_tab: 2,
         group_clones: false,
         compact_rows: false,
-        sort_col: CpuSortCol::RamBytes,
-        sort_asc: true,
         cpu_show_grid: true,
         mem_window_secs: 900,
         cpu_window_secs: 300,
@@ -33,7 +30,6 @@ fn roundtrip_custom() {
         win_w: 1920.0,
         win_h: 1080.0,
         maximized: true,
-        cpu_col_widths: None,
     };
     assert_eq!(parse(&serialize(&s)), s);
 }
@@ -62,24 +58,6 @@ fn active_tab_is_persisted_by_slug_with_legacy_numbers() {
 }
 
 #[test]
-fn column_widths_are_persisted_by_slug() {
-    let widths = [52.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0];
-    let s = PersistedState { cpu_col_widths: Some(widths), ..Default::default() };
-    let text = serialize(&s);
-    assert!(text.contains("cpu_col_widths=pid:52.0,name:210.0"), "{text}");
-    assert_eq!(parse(&text).cpu_col_widths, Some(widths));
-
-    let mut iss = 0u32;
-    let reordered = "eco:50.0,disk:88.0,delta:96.0,ram:140.0,cpu:78.0,clones:64.0,status:92.0,name:210.0,pid:52.0";
-    assert_eq!(parse_col_widths(reordered, &mut iss), Some(widths), "names, not positions");
-    assert_eq!(iss, 0);
-
-    let mut unknown = 0u32;
-    let parsed = parse_col_widths("pid:52.0,future:10.0", &mut unknown).expect("known column kept");
-    assert_eq!(parsed[0], 52.0);
-    assert!(unknown > 0, "an unknown slug is counted, not fatal");
-}
-#[test]
 fn parse_clamps_invalid() {
     let s = parse("active_tab=99\nmem_window_secs=42\nwin_w=1.0\nwin_h=9999.0\n");
     assert_eq!(s.active_tab, 5);
@@ -102,8 +80,7 @@ fn parse_ignores_garbage() {
     let s = parse("");
     assert_eq!(s, PersistedState::default());
     let s2 = parse("unknown=1\nbadline\nsort_col=delta\nsort_asc=1\n");
-    assert_eq!(s2.sort_col, CpuSortCol::Delta);
-    assert!(s2.sort_asc);
+    assert_eq!(s2, PersistedState::default(), "legacy table keys are ignored");
 }
 #[test]
 fn tab_and_window_maps() {
@@ -124,19 +101,8 @@ fn parse_nan_inf_win_fallback() {
     assert_eq!((s.win_w, s.win_h), (1180.0, 760.0));
 }
 #[test]
-fn roundtrip_cpu_col_widths() {
-    let s = PersistedState {
-        cpu_col_widths: Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
-        ..Default::default()
-    };
-    assert_eq!(parse(&serialize(&s)).cpu_col_widths, s.cpu_col_widths);
-}
-#[test]
 fn version1_roundtrip_and_v0_compat() {
-    let s = PersistedState {
-        cpu_col_widths: Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
-        ..Default::default()
-    };
+    let s = PersistedState { cpu_show_grid: true, ..Default::default() };
     let text = serialize(&s);
     assert!(text.starts_with("version=1\n"));
     assert_eq!(parse(&text), s);
@@ -150,55 +116,6 @@ fn parse_unknown_key_and_coercion_handling() {
     let bad = format!("version=9\n{base}unknown_key=1\nactive_tab=99\n");
     let c = parse(&bad);
     assert_eq!(c.active_tab, 5);
-    assert_eq!(c.cpu_col_widths, s.cpu_col_widths);
-}
-#[test]
-fn parse_col_widths_accepts_valid() {
-    let mut iss = 0u32;
-    assert_eq!(
-        parse_col_widths("56,210,64,78,140,96,88", &mut iss),
-        Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0]),
-        "seven old columns migrate into the new order"
-    );
-    assert_eq!(
-        parse_col_widths("56,210,92,64,78,140,96,88,50", &mut iss),
-        Some([56.0, 210.0, 92.0, 64.0, 78.0, 140.0, 96.0, 88.0, 50.0])
-    );
-    assert_eq!(iss, 0);
-}
-#[test]
-fn parse_col_widths_scales_migrated_set_instead_of_resetting() {
-    let mut iss = 0u32;
-    let w = parse_col_widths("1500,1500,1500,1500,10,10,10", &mut iss)
-        .expect("a migrated layout must survive the two new columns");
-    let sum: f32 = w.iter().sum();
-    assert!(sum <= 6000.5, "scaled into the sanity ceiling, got {sum}");
-    assert!(w[0] > w[5], "relative order is preserved");
-    assert!(w.iter().all(|x| *x > 0.0), "no column disappears");
-    assert_eq!(iss, 0, "scaling is a migration, not a correction");
-}
-#[test]
-fn parse_col_widths_accepts_a_wide_name_column_on_4k() {
-    let mut iss = 0u32;
-    let w = parse_col_widths("52,3200,92,64,78,140,96,88,50", &mut iss)
-        .expect("a maximized NAME column must survive a relaunch");
-    assert_eq!(w[1], 3200.0);
-    assert_eq!(iss, 0, "a legitimate 4K layout is not a correction");
-}
-
-#[test]
-fn parse_col_widths_rejects_invalid() {
-    let mut iss = 0u32;
-    assert!(parse_col_widths("56,NaN,64,78,140,96,88", &mut iss).is_none());
-    assert!(parse_col_widths("56,inf,64,78,140,96,88", &mut iss).is_none());
-    assert!(parse_col_widths("52,4096.1,92,64,78,140,96,88,50", &mut iss).is_none());
-    assert!(parse_col_widths("56,210,92,64,78,140,96,88", &mut iss).is_none());
-    assert!(parse_col_widths("-1,210,64,78,140,96,88", &mut iss).is_none());
-    assert!(
-        parse_col_widths("56,210,0,64,78,140,96,88,0", &mut iss).is_some(),
-        "hidden columns persist as zero widths"
-    );
-    assert!(iss > 0);
 }
 #[test]
 fn write_config_file_rejects_tmp_collision() {

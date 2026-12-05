@@ -20,7 +20,6 @@ pub mod top_cards;
 pub mod view;
 
 pub use crate::platform::handle::query_creation_time_by_pid;
-pub use crate::platform::win32_api::query_process_exe_path;
 
 #[cfg(test)]
 mod chart_tests;
