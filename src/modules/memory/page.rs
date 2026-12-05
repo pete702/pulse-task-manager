@@ -8,7 +8,7 @@ use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::MemorySnapshot;
 use crate::modules::memory::view;
-use crate::theme::{card_frame, colors, load_color};
+use crate::theme::{card_frame, colors};
 use crate::ui::primitives::pill_button;
 
 /// Renders the Memory hardware cockpit.
@@ -22,21 +22,15 @@ pub fn render_memory_page(
     cpu_table_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
-    let pct = mem.ram_usage_percent();
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("[01]").monospace().size(13.0).color(colors::ACCENT_CYAN));
             ui.label(
-                egui::RichText::new("01 Memory (RAM)")
+                egui::RichText::new("Memory (RAM)")
                     .font(egui::FontId::proportional(14.0))
                     .color(colors::TEXT_PRIMARY),
             );
             ui.separator();
-            ui.label(
-                egui::RichText::new(format!("{:.1}%", pct))
-                    .monospace()
-                    .size(13.0)
-                    .color(load_color(pct)),
-            );
             ui.label(
                 egui::RichText::new(format!(
                     "{:.2} / {:.2} GB",
@@ -44,8 +38,14 @@ pub fn render_memory_page(
                     mem.ram_total_gib()
                 ))
                 .monospace()
-                .size(11.0)
+                .size(10.0)
                 .color(colors::TEXT_SECONDARY),
+            );
+            ui.label(
+                egui::RichText::new(format!("Available {:.2} GB", mem.ram_available_gib()))
+                    .monospace()
+                    .size(10.0)
+                    .color(colors::EMERALD),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if pill_button(ui, "Trim inactive").clicked() {

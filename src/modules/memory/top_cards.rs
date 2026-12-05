@@ -35,7 +35,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             ui.horizontal(|ui| {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new("Physical Memory (RAM)")
+                        egui::RichText::new("PHYSICAL MEMORY (RAM)")
                             .font(egui::FontId::proportional(13.5))
                             .color(colors::TEXT_PRIMARY),
                     )
@@ -89,13 +89,13 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
             egui::Grid::new("ram_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
                 metric_cell(
                     ui,
-                    "Used / Total",
+                    "USED / TOTAL",
                     &format!("{:.2} / {:.2} GB", m.ram_used_gib(), m.ram_total_gib()),
                     colors::TEXT_PRIMARY,
                 );
                 metric_cell(
                     ui,
-                    "Available RAM",
+                    "AVAILABLE RAM",
                     &format!(
                         "{:.2} GB ({:.1}%)",
                         m.ram_available_gib(),
@@ -105,7 +105,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                 );
                 metric_cell(
                     ui,
-                    "System Cache / Peak",
+                    "SYSTEM CACHE / PEAK",
                     &format!(
                         "{:.2} GB | {} {:.1}%",
                         m.ram_cached_gib(),
@@ -139,7 +139,7 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let hdr = egui::Label::new(
-                    egui::RichText::new("Commit Charge & Kernel Pools").font(egui::FontId::proportional(13.5)).color(colors::TEXT_PRIMARY),
+                    egui::RichText::new("COMMIT CHARGE & KERNEL POOLS").font(egui::FontId::proportional(13.5)).color(colors::TEXT_PRIMARY),
                 )
                 .wrap(false);
                 ui.add(hdr).on_hover_text(
@@ -171,9 +171,9 @@ fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
             });
             ui.add_space(10.0);
             egui::Grid::new("commit_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
-                metric_cell(ui, "Commit / Limit", &commit_text, colors::ACCENT_PURPLE);
-                metric_cell(ui, "Kernel Pools", &pools_text, colors::ACCENT_AMBER);
-                metric_cell(ui, "Available Commit", &avail_text, colors::TEXT_PRIMARY);
+                metric_cell(ui, "COMMIT / LIMIT", &commit_text, colors::ACCENT_PURPLE);
+                metric_cell(ui, "KERNEL POOLS", &pools_text, colors::ACCENT_AMBER);
+                metric_cell(ui, "AVAILABLE COMMIT", &avail_text, colors::TEXT_PRIMARY);
                 ui.end_row();
             });
         });
