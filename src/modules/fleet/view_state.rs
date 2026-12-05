@@ -2,6 +2,7 @@
 //! No egui and no snapshots: everything here is testable in isolation.
 use std::collections::HashSet;
 
+use crate::app_tabs::ActiveTab;
 use crate::core::action::model::ActionTarget;
 use crate::modules::cpu::model::ProcessId;
 
@@ -52,6 +53,8 @@ pub struct FleetsViewState {
     pub pending_end: Option<Vec<ActionTarget>>,
     /// Requests keyboard focus for the search field on the next frame.
     pub focus_search_next_frame: bool,
+    /// Member that the next render should scroll into view.
+    pub scroll_to_member: Option<ProcessId>,
     /// Metric cell whose truth popover is open, if any.
     pub truth: Option<(TruthOwner, TruthMetric)>,
 }
@@ -70,9 +73,31 @@ impl Default for FleetsViewState {
             details_open: false,
             pending_end: None,
             focus_search_next_frame: false,
+            scroll_to_member: None,
             truth: None,
         }
     }
+}
+
+impl FleetsViewState {
+    /// Reveals one exact process: expands its owning fleet, selects the member
+    /// and asks the next render to center its row. A vanished process is a
+    /// silent no-op, never a stale scroll.
+    pub fn focus_member(&mut self, fleets: &[FleetRow], id: ProcessId) -> bool {
+        let Some(fleet) = fleets.iter().find(|f| f.members.iter().any(|m| m.id == id)) else {
+            return false;
+        };
+        self.expanded.insert(fleet.key.clone());
+        self.selected = Some(FleetSelection::Member(id));
+        self.scroll_to_member = Some(id);
+        true
+    }
+}
+
+/// Consumes the stored Back target. Returning it from the only call site means
+/// a single click cannot leave the control armed for a later frame.
+pub fn take_back_target(back: &mut Option<ActiveTab>) -> Option<ActiveTab> {
+    back.take()
 }
 
 /// A fleet is active when any of its live metrics is visibly above idle.

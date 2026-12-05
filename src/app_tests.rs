@@ -351,6 +351,37 @@ fn duplicate_snapshot_does_not_reset_accepted_age() {
 }
 
 #[test]
+fn inspect_in_fleets_stores_origin_focus_and_target_tab() {
+    use crate::app::PulseApp;
+    use crate::app_cmd::AppCommand;
+    use crate::core::persist::PersistedState;
+    use crate::core::spawn_telemetry_worker;
+    use crate::modules::cpu::model::ProcessId;
+    use std::sync::mpsc;
+
+    let (worker, _rx) = spawn_telemetry_worker();
+    let (_tx, rx) = mpsc::sync_channel(8);
+    let mut app = PulseApp::with_worker_and_state(worker, rx, PersistedState::default());
+    app.active_tab = ActiveTab::Storage;
+    let id = ProcessId::new(4242, 7);
+    app.apply_command(AppCommand::InspectInFleets(id));
+    assert_eq!(app.fleet_back_tab, Some(ActiveTab::Storage));
+    assert_eq!(app.fleet_focus, Some(id));
+    assert_eq!(app.active_tab, ActiveTab::Processes);
+}
+
+#[test]
+fn leaving_fleets_clears_the_back_target() {
+    use crate::app::clear_back_when_leaving_fleets;
+
+    let mut back = Some(ActiveTab::Storage);
+    clear_back_when_leaving_fleets(ActiveTab::Processes, &mut back);
+    assert_eq!(back, Some(ActiveTab::Storage), "staying on Fleets keeps the origin");
+    clear_back_when_leaving_fleets(ActiveTab::System, &mut back);
+    assert_eq!(back, None);
+}
+
+#[test]
 fn stale_gpu_is_separate_from_snapshot_age() {
     use crate::app::PulseApp;
     use crate::core::persist::PersistedState;

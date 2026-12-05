@@ -1,5 +1,5 @@
 //! GPU consumer row model, filtering and sorting (split from system_gpu_table.rs).
-use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::{detect_ai_model_tag, GpuTelemetrySnapshot};
 
@@ -19,6 +19,8 @@ pub(crate) const COL_PAGED: u8 = 5;
 #[derive(Clone, Default)]
 pub(crate) struct GpuRow {
     pub pid: u32,
+    /// Exact process identity, present whenever this row came from a real scan.
+    pub id: Option<ProcessId>,
     pub name: String,
     pub name_lower: String,
     pub gpu: Option<f32>,
@@ -55,6 +57,24 @@ pub(crate) fn is_active(r: &GpuRow) -> bool {
         || r.gpu.is_some_and(|g| g >= ACTIVE_GPU)
 }
 
+/// One click only selects. A double click or the row's Inspect button asks the
+/// app to reveal the process in Fleets; a double click wins over selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RowClick {
+    Select,
+    Inspect,
+}
+
+pub(crate) fn row_click(clicked: bool, double: bool, inspect: bool) -> Option<RowClick> {
+    if inspect || double {
+        Some(RowClick::Inspect)
+    } else if clicked {
+        Some(RowClick::Select)
+    } else {
+        None
+    }
+}
+
 fn discrete_for_luid(luid: Option<u64>, adapters: &[DxgiGpuAdapter]) -> bool {
     luid.is_some_and(|l| adapters.iter().any(|a| a.luid == l && !a.integrated))
 }
@@ -76,6 +96,7 @@ pub(crate) fn build_rows(
                 .unwrap_or_default();
             GpuRow {
                 pid: p.pid,
+                id: Some(p.id()),
                 name: p.name.to_string(),
                 name_lower: p.name.to_ascii_lowercase(),
                 flag,
@@ -170,6 +191,14 @@ mod tests {
             local: Some(local),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn plain_click_selects_but_double_or_inspect_navigates() {
+        assert_eq!(row_click(true, false, false), Some(RowClick::Select));
+        assert_eq!(row_click(true, true, false), Some(RowClick::Inspect));
+        assert_eq!(row_click(false, false, true), Some(RowClick::Inspect));
+        assert_eq!(row_click(false, false, false), None);
     }
 
     #[test]

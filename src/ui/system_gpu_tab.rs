@@ -7,7 +7,6 @@ use eframe::egui;
 use crate::app_cmd::AppCommand;
 use crate::core::SystemSnapshot;
 use crate::modules::cpu::model::RawProcessCpuRow;
-use crate::modules::cpu::table_state::CpuTableState;
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::{card_frame, colors, OPTIMAL_EMERALD};
@@ -197,7 +196,6 @@ fn upper_column_widths(available: f32, gap: f32) -> (f32, f32) {
 pub fn render_system_gpu_tab(
     ui: &mut egui::Ui,
     snapshot: &Option<Arc<SystemSnapshot>>,
-    cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
     let adapters = background_adapters();
@@ -223,14 +221,7 @@ pub fn render_system_gpu_tab(
         );
     });
     ui.add_space(6.0);
-    system_gpu_table::render_gpu_table(
-        ui,
-        raw_processes(snapshot),
-        &snap,
-        &adapters,
-        cpu_state,
-        cmds,
-    );
+    system_gpu_table::render_gpu_table(ui, raw_processes(snapshot), &snap, &adapters, cmds);
 }
 
 fn raw_processes(snapshot: &Option<Arc<SystemSnapshot>>) -> &[RawProcessCpuRow] {

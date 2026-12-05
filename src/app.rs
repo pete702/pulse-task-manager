@@ -37,6 +37,10 @@ pub struct PulseApp {
     pub(crate) fleets: Option<Arc<[FleetRow]>>,
     pub(crate) fleets_scan_id: u64,
     pub(crate) fleets_view: FleetsViewState,
+    /// Exact process to reveal on the Fleets screen, consumed by the next render.
+    pub(crate) fleet_focus: Option<crate::modules::cpu::model::ProcessId>,
+    /// Tab the user came from, so Fleets can offer a Back control.
+    pub(crate) fleet_back_tab: Option<crate::app_tabs::ActiveTab>,
     pub(crate) was_minimized: bool,
     pub(crate) startup_frames: u8,
     pub(crate) telemetry_paused: bool,
@@ -97,6 +101,17 @@ pub(crate) fn repaint_delay(tray_hidden: bool, minimized: bool) -> Option<Durati
     }
 }
 
+/// Leaving the Fleets tab drops the Back target. The Back control clears it
+/// itself, so this only matters for a normal sidebar or hotkey tab switch.
+pub(crate) fn clear_back_when_leaving_fleets(
+    tab: crate::app_tabs::ActiveTab,
+    back: &mut Option<crate::app_tabs::ActiveTab>,
+) {
+    if tab != crate::app_tabs::ActiveTab::Processes {
+        *back = None;
+    }
+}
+
 impl PulseApp {
     pub fn with_worker_and_state(
         worker: crate::core::TelemetryWorker,
@@ -119,6 +134,8 @@ impl PulseApp {
             fleets: None,
             fleets_scan_id: 0,
             fleets_view: FleetsViewState::default(),
+            fleet_focus: None,
+            fleet_back_tab: None,
             was_minimized: false,
             startup_frames: 0,
             telemetry_paused: false,
@@ -323,6 +340,8 @@ impl eframe::App for PulseApp {
             &mut self.network_view_state,
             &self.fleets,
             &mut self.fleets_view,
+            &mut self.fleet_focus,
+            &mut self.fleet_back_tab,
             &latest_snapshot,
             uptime,
             &mut self.telemetry_paused,
@@ -336,6 +355,7 @@ impl eframe::App for PulseApp {
         for cmd in cmds {
             self.apply_command(cmd);
         }
+        clear_back_when_leaving_fleets(self.active_tab, &mut self.fleet_back_tab);
         if let Some(decision) =
             crate::app_memory_trim::render_confirm_modal(ctx, &self.memory_trim_pending)
         {

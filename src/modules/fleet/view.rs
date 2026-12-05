@@ -2,6 +2,9 @@
 //! Rendering only; all selection, filter and sort logic lives in `view_state`.
 use eframe::egui;
 
+use crate::app_cmd::AppCommand;
+use crate::app_tabs::ActiveTab;
+use crate::modules::cpu::model::ProcessId;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::theme::colors;
 use crate::theme::typography::TextRole;
@@ -17,18 +20,26 @@ use super::view_state::{
     matches_filter, search_match, sort_fleets, FleetFilter, FleetSelection, FleetSortCol,
     FleetsViewState, SearchMatch,
 };
+use super::view_text::truncate;
 use super::view_truth::TruthClock;
 
 /// Header, filters, action bar and the vertically scrolling fleet list.
+#[allow(clippy::too_many_arguments)]
 pub fn render_fleets(
     ui: &mut egui::Ui,
     fleets: &[FleetRow],
     state: &mut FleetsViewState,
     cpu_state: &mut CpuTableState,
     clock: TruthClock,
+    focus: &mut Option<ProcessId>,
+    back: &mut Option<ActiveTab>,
+    cmds: &mut Vec<AppCommand>,
 ) {
+    if let Some(id) = focus.take() {
+        state.focus_member(fleets, id);
+    }
     super::view_keys::handle_keys(ui.ctx(), fleets, state, cpu_state);
-    render_controls(ui, fleets, state);
+    render_controls(ui, fleets, state, back, cmds);
     ui.add_space(4.0);
     render_action_bar(ui, fleets, state, cpu_state);
     ui.add_space(4.0);
@@ -36,6 +47,7 @@ pub fn render_fleets(
     sort_fleets(&mut sorted, state.sort, state.sort_asc);
     let visible: Vec<&FleetRow> =
         sorted.iter().filter(|f| matches_filter(f, state.filter, &state.search)).collect();
+    let scroll_to = state.scroll_to_member;
     let mut expanded = state.expanded.clone();
     if !state.search.trim().is_empty() {
         for f in &sorted {
@@ -59,18 +71,26 @@ pub fn render_fleets(
             draw_fleet_row(ui, f, state, &cols, fleet_h, is_expanded);
             if is_expanded {
                 for m in f.members.iter() {
-                    draw_member_row(ui, f, m, state, &cols, member_h);
+                    draw_member_row(ui, f, m, state, &cols, member_h, scroll_to);
                 }
             }
         }
     });
+    state.scroll_to_member = None;
     super::view_truth_ui::render_truth_popover(ui.ctx(), fleets, state, clock);
 }
 
-fn render_controls(ui: &mut egui::Ui, fleets: &[FleetRow], state: &mut FleetsViewState) {
+fn render_controls(
+    ui: &mut egui::Ui,
+    fleets: &[FleetRow],
+    state: &mut FleetsViewState,
+    back: &mut Option<ActiveTab>,
+    cmds: &mut Vec<AppCommand>,
+) {
     let apps = fleets.len();
     let processes: usize = fleets.iter().map(|f| f.count).sum();
     ui.horizontal(|ui| {
+        super::view_nav::back_button(ui, back, cmds);
         let title = format!("FLEETS  {apps} apps - {processes} processes");
         ui.label(
             egui::RichText::new(title)
@@ -245,6 +265,7 @@ fn draw_member_row(
     state: &mut FleetsViewState,
     cols: &FleetCols,
     row_h: f32,
+    scroll_to: Option<ProcessId>,
 ) {
     let size = egui::vec2(cols.width, row_h);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -299,6 +320,9 @@ fn draw_member_row(
         return;
     }
     paint_member_status(ui, rect, m, cols);
+    if scroll_to == Some(m.id) {
+        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+    }
     if response.clicked() {
         state.selected = Some(FleetSelection::Member(m.id));
     }
@@ -413,23 +437,4 @@ fn chip(
         color,
     );
     x + w + 3.0
-}
-
-fn truncate(ui: &egui::Ui, text: &str, font: egui::FontId, max_w: f32) -> String {
-    let fits = |value: &str| {
-        ui.painter().layout_no_wrap(value.to_owned(), font.clone(), egui::Color32::WHITE).size().x
-            <= max_w
-    };
-    if fits(text) {
-        return text.to_owned();
-    }
-    let mut out: String = text.chars().collect();
-    while !out.is_empty() {
-        out.pop();
-        let candidate = format!("{out}~");
-        if fits(&candidate) {
-            return candidate;
-        }
-    }
-    "~".to_owned()
 }

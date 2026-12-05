@@ -29,12 +29,11 @@ fn gpu_tab_headless_render_is_not_blank() {
     let mut input = egui::RawInput::default();
     let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 800.0));
     input.screen_rect = Some(rect);
-    let mut cpu_state = CpuTableState::default();
     let mut cmds = Vec::new();
     let snapshot: Option<Arc<SystemSnapshot>> = None;
     let output = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            render_system_gpu_tab(ui, &snapshot, &mut cpu_state, &mut cmds);
+            render_system_gpu_tab(ui, &snapshot, &mut cmds);
         });
     });
     assert!(output.shapes.len() >= 20, "cockpit collapsed to a blank view");

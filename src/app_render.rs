@@ -8,6 +8,7 @@ use crate::app_cmd::AppCommand;
 use crate::app_tabs::ActiveTab;
 use crate::core::SystemSnapshot;
 use crate::modules::cpu::history::CpuHistory;
+use crate::modules::cpu::model::ProcessId;
 use crate::modules::cpu::page as cpu_page;
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::modules::fleet::model::FleetRow;
@@ -39,6 +40,8 @@ pub fn render_central_panel(
     network_state: &mut crate::modules::network::view::NetworkViewState,
     fleets: &Option<Arc<[FleetRow]>>,
     fleets_view: &mut FleetsViewState,
+    fleet_focus: &mut Option<ProcessId>,
+    fleet_back: &mut Option<ActiveTab>,
     snapshot: &Option<Arc<SystemSnapshot>>,
     uptime_secs: u64,
     _telemetry_paused: &mut bool,
@@ -49,7 +52,16 @@ pub fn render_central_panel(
     match *active_tab {
         ActiveTab::Processes => {
             let rows: &[FleetRow] = fleets.as_deref().unwrap_or(&[]);
-            fleet_view::render_fleets(ui, rows, fleets_view, cpu_table_state, fleet_clock);
+            fleet_view::render_fleets(
+                ui,
+                rows,
+                fleets_view,
+                cpu_table_state,
+                fleet_clock,
+                fleet_focus,
+                fleet_back,
+                cmds,
+            );
         }
         ActiveTab::Memory => {
             let mem = snapshot.as_deref().and_then(|s| s.memory.as_ref());
@@ -79,6 +91,7 @@ pub fn render_central_panel(
                 raw,
                 s_cpu_scan_id(snap),
                 storage_state,
+                cmds,
             );
         }
         ActiveTab::Network => {
@@ -86,7 +99,7 @@ pub fn render_central_panel(
             crate::modules::network::view::render_network_tab(ui, &snap.network, network_state);
         }
         ActiveTab::System => {
-            crate::ui::system_gpu_tab::render_system_gpu_tab(ui, snapshot, cpu_table_state, cmds);
+            crate::ui::system_gpu_tab::render_system_gpu_tab(ui, snapshot, cmds);
         }
     }
 }
@@ -165,6 +178,8 @@ pub fn render_chrome(
     network_state: &mut crate::modules::network::view::NetworkViewState,
     fleets: &Option<Arc<[FleetRow]>>,
     fleets_view: &mut FleetsViewState,
+    fleet_focus: &mut Option<ProcessId>,
+    fleet_back: &mut Option<ActiveTab>,
     snapshot: &Option<Arc<SystemSnapshot>>,
     uptime_secs: u64,
     telemetry_paused: &mut bool,
@@ -282,6 +297,8 @@ pub fn render_chrome(
                     network_state,
                     fleets,
                     fleets_view,
+                    fleet_focus,
+                    fleet_back,
                     snapshot,
                     uptime_secs,
                     telemetry_paused,

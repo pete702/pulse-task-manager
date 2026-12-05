@@ -63,6 +63,11 @@ impl PulseApp {
     pub fn apply_command(&mut self, cmd: AppCommand) {
         match cmd {
             AppCommand::SetTab(tab) => self.active_tab = tab,
+            AppCommand::InspectInFleets(id) => {
+                self.fleet_back_tab = Some(self.active_tab);
+                self.fleet_focus = Some(id);
+                self.active_tab = crate::app_tabs::ActiveTab::Processes;
+            }
             AppCommand::TogglePause => self.toggle_pause(),
             AppCommand::RequestProcessScan => {
                 self.worker.request_process_scan();

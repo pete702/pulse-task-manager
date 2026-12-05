@@ -4,17 +4,39 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 
 #[derive(Clone)]
 pub struct Grouped {
     pub name: String,
+    /// Exact identity of the busiest process in this name group.
+    pub id: ProcessId,
     pub read: f32,
     pub write: f32,
     pub ram_bytes: u64,
     pub count: usize,
     pub total: f32,
     pub drive: Option<char>,
+    /// I/O of the member currently holding `id`; drives top-contributor choice.
+    top_io: f32,
+}
+
+/// Single click selects a consumer row; a double click or its Inspect button
+/// asks the app to reveal that process in Fleets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConsumerClick {
+    Select,
+    Inspect,
+}
+
+pub(crate) fn consumer_click(clicked: bool, double: bool, inspect: bool) -> Option<ConsumerClick> {
+    if inspect || double {
+        Some(ConsumerClick::Inspect)
+    } else if clicked {
+        Some(ConsumerClick::Select)
+    } else {
+        None
+    }
 }
 
 type CacheKey = (u64, bool, u64);
@@ -104,11 +126,8 @@ fn group(raw: &[RawProcessCpuRow], filter: Option<&[char]>) -> Vec<Grouped> {
     let filter_set: Option<HashSet<char>> = filter.map(|letters| letters.iter().copied().collect());
     let mut map: HashMap<String, Grouped> = HashMap::new();
     for row in raw {
-        let drive = if row.disk_read_mb_s + row.disk_write_mb_s >= 0.05 {
-            row.drive_letter.map(|b| b as char)
-        } else {
-            None
-        };
+        let io = row.disk_read_mb_s + row.disk_write_mb_s;
+        let drive = if io >= 0.05 { row.drive_letter.map(|b| b as char) } else { None };
         if let Some(ref letters) = filter_set {
             let matches = drive.is_some_and(|d| letters.contains(&d));
             if !matches {
@@ -117,13 +136,19 @@ fn group(raw: &[RawProcessCpuRow], filter: Option<&[char]>) -> Vec<Grouped> {
         }
         let entry = map.entry(row.name.to_string()).or_insert(Grouped {
             name: row.name.to_string(),
+            id: row.id(),
             read: 0.0,
             write: 0.0,
             ram_bytes: 0,
             count: 0,
             total: 0.0,
             drive: None,
+            top_io: io,
         });
+        if io > entry.top_io {
+            entry.top_io = io;
+            entry.id = row.id();
+        }
         entry.read += row.disk_read_mb_s;
         entry.write += row.disk_write_mb_s;
         entry.ram_bytes = entry.ram_bytes.saturating_add(row.ram_bytes);
@@ -171,11 +196,31 @@ mod tests {
         }
     }
     #[test]
+    fn plain_click_selects_but_double_or_inspect_navigates() {
+        assert_eq!(consumer_click(true, false, false), Some(ConsumerClick::Select));
+        assert_eq!(consumer_click(true, true, false), Some(ConsumerClick::Inspect));
+        assert_eq!(consumer_click(false, false, true), Some(ConsumerClick::Inspect));
+        assert_eq!(consumer_click(false, false, false), None);
+    }
+
+    #[test]
     fn only_new_scans_refresh_the_timestamp() {
         assert!(should_mark_scan(0, 1));
         assert!(should_mark_scan(7, 8));
         assert!(!should_mark_scan(7, 7), "filter toggles reuse the same scan");
         assert!(!should_mark_scan(7, 0), "a missing scan id never marks");
+    }
+
+    #[test]
+    fn group_keeps_the_busiest_member_exact_identity() {
+        let mut slow = r(1, "same.exe", 1.0, 0.0);
+        slow.start_time = 10;
+        let mut busy = r(2, "same.exe", 5.0, 1.0);
+        busy.start_time = 20;
+        let g = group(&[slow, busy], None);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].count, 2);
+        assert_eq!(g[0].id, ProcessId::new(2, 20));
     }
 
     #[test]

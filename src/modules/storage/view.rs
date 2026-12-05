@@ -1,6 +1,7 @@
 //! Live `[03] Storage` HUD: master-detail cockpit split.
+use crate::app_cmd::AppCommand;
 use crate::core::SystemSnapshot;
-use crate::modules::cpu::model::RawProcessCpuRow;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::modules::storage::chart_view::render_storage_chart;
 use crate::modules::storage::inspector::render_selection_split;
 use crate::modules::storage::model::{rate_key_for_volume, StorageHistory, StorageSnapshot};
@@ -18,6 +19,8 @@ pub struct StorageViewState {
     pub window_secs: usize,
     pub last_sample_ts: Option<f64>,
     pub selected_mount: Option<Arc<str>>,
+    /// Exact process selected in the top disk-activity table.
+    pub selected_pid: Option<ProcessId>,
     pub show_read: bool,
     pub show_write: bool,
 }
@@ -99,6 +102,7 @@ pub fn render_storage_tab(
     raw_processes: &[RawProcessCpuRow],
     scan_id: u64,
     state: &mut StorageViewState,
+    cmds: &mut Vec<AppCommand>,
 ) {
     let mut selected = state.selected_mount.clone();
     let sel_initial = selected.clone();
@@ -167,7 +171,15 @@ pub fn render_storage_tab(
                         state,
                     );
                     ui.add_space(8.0);
-                    render_selection_split(ui, snap, raw_processes, scan_id, &selected);
+                    render_selection_split(
+                        ui,
+                        snap,
+                        raw_processes,
+                        scan_id,
+                        &selected,
+                        &mut state.selected_pid,
+                        cmds,
+                    );
                 },
             );
         });
@@ -194,7 +206,15 @@ pub fn render_storage_tab(
             ui.add_space(8.0);
             render_volume_cards(ui, &snap.volumes, &mut selected);
             ui.add_space(8.0);
-            render_selection_split(ui, snap, raw_processes, scan_id, &selected);
+            render_selection_split(
+                ui,
+                snap,
+                raw_processes,
+                scan_id,
+                &selected,
+                &mut state.selected_pid,
+                cmds,
+            );
         });
     }
     state.selected_mount = selected;

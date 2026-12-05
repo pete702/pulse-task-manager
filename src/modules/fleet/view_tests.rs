@@ -1,6 +1,7 @@
 //! Tests for the pure Fleets view state and formatting helpers.
 use std::sync::Arc;
 
+use crate::app_tabs::ActiveTab;
 use crate::modules::cpu::model::ProcessId;
 
 use super::model::{
@@ -13,8 +14,8 @@ use super::view_row::{
 };
 use super::view_state::{
     fleet_has_outlier, fleet_is_active, matches_filter, ordered_keys, search_match,
-    selection_fleet_key, sort_fleets, step_selection, FleetFilter, FleetSelection, FleetSortCol,
-    FleetsViewState, SearchMatch,
+    selection_fleet_key, sort_fleets, step_selection, take_back_target, FleetFilter,
+    FleetSelection, FleetSortCol, FleetsViewState, SearchMatch,
 };
 
 fn member(pid: u32, name: &str, cpu: f32, ram: u64, gpu: Option<f32>) -> FleetMember {
@@ -349,6 +350,33 @@ fn member_selection_steps_from_its_fleet() {
 fn step_selection_on_an_empty_list_is_none() {
     assert_eq!(step_selection(&[], &None, 1), None);
     assert_eq!(step_selection(&[], &None, -1), None);
+}
+
+#[test]
+fn focus_member_expands_and_selects_the_exact_process() {
+    let rows = vec![
+        fleet("alpha", vec![member(1, "a.exe", 0.0, 0, None)], None, vec![]),
+        fleet("beta", vec![member(2, "b.exe", 0.0, 0, None)], None, vec![]),
+    ];
+    let mut state = FleetsViewState::default();
+    let id = ProcessId::new(2, 1);
+    assert!(state.focus_member(&rows, id));
+    assert_eq!(state.selected, Some(FleetSelection::Member(id)));
+    assert!(state.expanded.contains(&rows[1].key));
+    assert!(!state.expanded.contains(&rows[0].key));
+    assert_eq!(state.scroll_to_member, Some(id));
+    assert!(
+        !state.focus_member(&rows, ProcessId::new(2, 999)),
+        "the same pid with another start time must not match"
+    );
+    assert!(!state.focus_member(&rows, ProcessId::new(99, 1)), "missing member is a no-op");
+}
+
+#[test]
+fn back_target_is_returned_once_and_then_cleared() {
+    let mut back = Some(ActiveTab::Storage);
+    assert_eq!(take_back_target(&mut back), Some(ActiveTab::Storage));
+    assert_eq!(take_back_target(&mut back), None, "the target cannot survive a second click");
 }
 
 #[test]

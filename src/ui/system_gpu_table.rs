@@ -1,12 +1,10 @@
 //! Full-width sortable per-process GPU and VRAM consumer table.
 use super::system_gpu_table_rows::{
-    build_rows, filter_rows, flags_for, mib_partial, sort_rows, GpuSortCol, COL_GPU, COL_LOCAL,
-    COL_NAME, COL_PAGED, COL_PID, COL_SHARED,
+    build_rows, filter_rows, flags_for, mib_partial, row_click, sort_rows, GpuSortCol, RowClick,
+    COL_GPU, COL_LOCAL, COL_NAME, COL_PAGED, COL_PID, COL_SHARED,
 };
 use crate::app_cmd::AppCommand;
-use crate::app_tabs::ActiveTab;
-use crate::modules::cpu::model::RawProcessCpuRow;
-use crate::modules::cpu::table_state::CpuTableState;
+use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
 use crate::platform::dxgi_gpu::DxgiGpuAdapter;
 use crate::platform::pdh_gpu::GpuTelemetrySnapshot;
 use crate::theme::{card_frame, colors};
@@ -21,11 +19,18 @@ struct TableUi {
     asc: bool,
     active_only: bool,
     search: String,
+    selected: Option<ProcessId>,
 }
 
 impl TableUi {
     fn new() -> Self {
-        Self { sort: COL_LOCAL, asc: false, active_only: false, search: String::new() }
+        Self {
+            sort: COL_LOCAL,
+            asc: false,
+            active_only: false,
+            search: String::new(),
+            selected: None,
+        }
     }
     fn set_sort(&mut self, col: GpuSortCol) {
         self.asc = if self.sort == col { !self.asc } else { matches!(col, COL_PID | COL_NAME) };
@@ -55,10 +60,11 @@ fn sort_header(
     ui.add(egui::Button::new(text).frame(false)).clicked()
 }
 
-fn pid_pill(ui: &mut egui::Ui, pid: u32) -> bool {
+fn pid_pill(ui: &mut egui::Ui, pid: u32, selected: bool) -> egui::Response {
     let text =
         egui::RichText::new(pid.to_string()).font(egui::FontId::monospace(10.0)).color(ACCENT_CYAN);
-    ui.add(egui::Button::new(text).rounding(egui::Rounding::same(colors::PILL_RADIUS))).clicked()
+    let fill = if selected { colors::ACTIVE } else { egui::Color32::TRANSPARENT };
+    ui.add(egui::Button::new(text).fill(fill).rounding(egui::Rounding::same(colors::PILL_RADIUS)))
 }
 
 /// Records a header click without touching the shared table state.
@@ -68,30 +74,20 @@ fn note_click(pending: &mut Option<GpuSortCol>, hit: bool, col: GpuSortCol) {
     }
 }
 
-fn jump_to_process(pid: u32, cpu_state: &mut CpuTableState, cmds: &mut Vec<AppCommand>) {
-    crate::modules::cpu::table_tools::select_pid(
-        cpu_state,
-        pid,
-        format!("GPU consumer -> PID {pid}"),
-    );
-    cmds.push(AppCommand::SetTab(ActiveTab::Processes));
-    cmds.push(AppCommand::RequestProcessScan);
-}
-
 pub fn render_gpu_table(
     ui: &mut egui::Ui,
     processes: &[RawProcessCpuRow],
     snap: &GpuTelemetrySnapshot,
     adapters: &[DxgiGpuAdapter],
-    cpu_state: &mut CpuTableState,
     cmds: &mut Vec<AppCommand>,
 ) {
     // Copy the view state and drop the guard BEFORE rendering: the grid must never
     // re-enter this mutex through a header click (critical deadlock C1).
-    let (sort, asc, active_only, search) = {
+    let (sort, asc, active_only, search, stored_selected) = {
         let st = table_ui().lock().unwrap_or_else(|e| e.into_inner());
-        (st.sort, st.asc, st.active_only, st.search.clone())
+        (st.sort, st.asc, st.active_only, st.search.clone(), st.selected)
     };
+    let mut selected = stored_selected;
     let mut rows = filter_rows(build_rows(processes, snap, adapters), active_only, &search);
     sort_rows(&mut rows, sort, asc);
     let total_rows = rows.len();
@@ -134,7 +130,7 @@ pub fn render_gpu_table(
             ui,
             |ui| {
                 let grid =
-                    egui::Grid::new("system_gpu_consumers_grid").striped(true).num_columns(8);
+                    egui::Grid::new("system_gpu_consumers_grid").striped(true).num_columns(9);
                 grid.spacing([10.0, 4.0]).show(ui, |ui| {
                     note_click(
                         &mut pending_sort,
@@ -167,20 +163,27 @@ pub fn render_gpu_table(
                         COL_PAGED,
                     );
                     ui.label(egui::RichText::new("FLAGS / AI").size(10.5));
+                    ui.label(egui::RichText::new("ACTION").size(10.5));
                     // Grid cells must be allocated widgets, otherwise the last column collapses.
                     ui.allocate_exact_size(egui::vec2(1.0, 1.0), egui::Sense::hover());
                     ui.end_row();
                     for r in &rows {
-                        let pid_click = pid_pill(ui, r.pid);
+                        let selected_here = r.id.is_some_and(|id| selected == Some(id));
+                        let pid = pid_pill(ui, r.pid, selected_here);
                         let name = ui.add(
                             egui::Button::new(
-                                egui::RichText::new(&r.name).font(egui::FontId::proportional(10.5)),
+                                egui::RichText::new(&r.name)
+                                    .font(egui::FontId::proportional(10.5))
+                                    .color(if selected_here {
+                                        ACCENT_CYAN
+                                    } else {
+                                        colors::TEXT_PRIMARY
+                                    }),
                             )
                             .frame(false),
                         );
-                        if pid_click || name.clicked() {
-                            jump_to_process(r.pid, cpu_state, cmds);
-                        }
+                        let clicked = pid.clicked() || name.clicked();
+                        let double = pid.double_clicked() || name.double_clicked();
                         let gc = if r.gpu.is_some_and(|g| g >= 0.5) {
                             ACCENT_CYAN
                         } else {
@@ -215,15 +218,41 @@ pub fn render_gpu_table(
                                     .color(ACCENT_CYAN),
                             );
                         }
+                        let inspect = ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("Inspect")
+                                        .font(egui::FontId::proportional(10.0)),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text("Inspect this exact process in Fleets")
+                            .clicked();
+                        if let Some(id) = r.id {
+                            match row_click(clicked, double, inspect) {
+                                Some(RowClick::Select) => selected = Some(id),
+                                Some(RowClick::Inspect) => {
+                                    selected = Some(id);
+                                    cmds.push(AppCommand::InspectInFleets(id));
+                                }
+                                None => {}
+                            }
+                        }
+                        ui.allocate_exact_size(egui::vec2(1.0, 1.0), egui::Sense::hover());
                         ui.end_row();
                     }
                 });
             },
         );
     });
-    // Apply the header click under one very short lock, after the grid has finished.
-    if let Some(col) = pending_sort {
-        table_ui().lock().unwrap_or_else(|e| e.into_inner()).set_sort(col);
+    // Apply the header click and selection under one very short lock, after the
+    // grid has finished. The guard never spans rendering or a callback.
+    {
+        let mut st = table_ui().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(col) = pending_sort {
+            st.set_sort(col);
+        }
+        st.selected = selected;
     }
 }
 
