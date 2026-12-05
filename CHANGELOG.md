@@ -1,5 +1,10 @@
 # Changelog
 All notable PULSE changes are in this file. Entries up to 0.6.23 are in CHANGELOG_ARCHIVE.md.
+## [0.6.37]
+- **fleets**: the Processes tab is the fleet screen; arrows, Enter, `T`/`F`/`Q`/`Delete`, `/`, `Esc` and `Ctrl+Z` drive it without the mouse.
+- **fleets**: fully protected system fleets show `SYSTEM PROTECTED` and disable all four actions before the click.
+- **ui**: GPU, Storage, Memory and Processor consumers share one inspect rule - a click selects, Inspect or double click opens the exact `(pid, start_time)` in Fleets with a `<- Back` control.
+- **cpu**: the legacy PID table pipeline is deleted; `CpuTableState` keeps the action runner for the remaining tabs.
 ## [0.6.36]
 - **fleets**: the Processes tab opens a fleet screen with app rows, members, outlier chips, sorting, filters and search; a temporary `Table` switch keeps the old table until parity.
 - **fleets**: Trim, Freeze/Thaw, Quiet/Unquiet and End run through the owned action service with per-member results, details and undo.
