@@ -13,8 +13,9 @@ use crate::modules::fleet::view_action_ui::{request_end, run_verb};
 use crate::modules::fleet::view_state::{FleetSelection, FleetsViewState};
 
 use super::{
-    action_members, action_targets, anchor_scope, disabled_reason, freeze_verb,
-    members_all_protected, outcome_line, quiet_verb, report_line, request_for, FleetScope,
+    action_members, action_targets, disabled_reason, fleet_scope_id, freeze_verb,
+    members_all_protected, outcome_line, quiet_verb, report_line, request_for, request_scope,
+    FleetScope,
 };
 
 fn member(pid: u32, name: &str, eco: Option<bool>, suspended: bool) -> FleetMember {
@@ -256,16 +257,28 @@ fn all_protected_fleet_has_no_outlier_target_and_never_submits() {
 }
 
 #[test]
-fn request_for_keeps_the_anchor_and_eco_alignment() {
+fn request_for_keeps_scope_and_eco_alignment() {
     let one = target(10, "a.exe");
-    let scope = anchor_scope(std::slice::from_ref(&one)).expect("a target anchors a scope");
-    assert_eq!(scope, ActionScope::Member(one.id));
+    let scope = ActionScope::Fleet(42);
     let request = request_for(ActionVerb::Quiet, scope, vec![one.clone()], vec![Some(true)]);
     assert_eq!(request.verb, ActionVerb::Quiet);
-    assert_eq!(request.scope, ActionScope::Member(one.id));
+    assert_eq!(request.scope, ActionScope::Fleet(42));
     assert_eq!(request.targets.len(), 1);
     assert_eq!(request.prev_eco, vec![Some(true)]);
-    assert!(anchor_scope(&[]).is_none());
+    assert!(request_scope(&[], &None, FleetScope::Fleet).is_none());
+
+    let rows = vec![fleet("app", vec![member(10, "a.exe", None, false)], vec![])];
+    let selected = Some(FleetSelection::Fleet(rows[0].key.clone()));
+    assert_eq!(
+        request_scope(&rows, &selected, FleetScope::Fleet),
+        Some(ActionScope::Fleet(fleet_scope_id(&rows[0].key)))
+    );
+    assert!(request_scope(&rows, &selected, FleetScope::Outlier).is_none());
+    let member_selected = Some(FleetSelection::Member(ProcessId::new(10, 1)));
+    assert_eq!(
+        request_scope(&rows, &member_selected, FleetScope::Member),
+        Some(ActionScope::Member(ProcessId::new(10, 1)))
+    );
 }
 
 #[test]

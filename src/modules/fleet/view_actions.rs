@@ -114,9 +114,31 @@ pub fn quiet_verb(eco: &[Option<bool>]) -> ActionVerb {
     }
 }
 
-/// The report anchor required by the runner: the first target identity.
-pub fn anchor_scope(targets: &[ActionTarget]) -> Option<ActionScope> {
-    targets.first().map(|target| ActionScope::Member(target.id))
+/// Stable session identity for a fleet's action report and journal entry.
+pub fn fleet_scope_id(key: &super::model::FleetKey) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The scope the runner records. Fleet and Outlier keep their real identity
+/// instead of pretending the first member is the whole action.
+pub fn request_scope(
+    fleets: &[FleetRow],
+    selected: &Option<FleetSelection>,
+    scope: FleetScope,
+) -> Option<ActionScope> {
+    let fleet = fleet_for_selection(fleets, selected)?;
+    match scope {
+        FleetScope::Fleet => Some(ActionScope::Fleet(fleet_scope_id(&fleet.key))),
+        FleetScope::Outlier => (!fleet.outliers.is_empty() && !fleet_all_protected(fleet))
+            .then(|| ActionScope::Outlier(fleet_scope_id(&fleet.key))),
+        FleetScope::Member => match selected {
+            Some(FleetSelection::Member(id)) => Some(ActionScope::Member(*id)),
+            _ => None,
+        },
+    }
 }
 
 /// Thin request builder so the UI and its tests share one shape.

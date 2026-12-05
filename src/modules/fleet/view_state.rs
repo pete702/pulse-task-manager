@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use crate::app_tabs::ActiveTab;
-use crate::core::action::model::ActionTarget;
+use crate::core::action::model::{ActionScope, ActionTarget};
 use crate::modules::cpu::model::ProcessId;
 
 use super::model::{fleet_all_protected, FleetKey, FleetRow};
@@ -40,6 +40,7 @@ pub enum FleetSelection {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EndSnapshot {
     pub scope: FleetScope,
+    pub action_scope: ActionScope,
     pub targets: Vec<ActionTarget>,
 }
 
@@ -49,8 +50,12 @@ impl EndSnapshot {
     }
 }
 
-pub fn end_snapshot(scope: FleetScope, targets: Vec<ActionTarget>) -> EndSnapshot {
-    EndSnapshot { scope, targets }
+pub fn end_snapshot(
+    scope: FleetScope,
+    action_scope: ActionScope,
+    targets: Vec<ActionTarget>,
+) -> EndSnapshot {
+    EndSnapshot { scope, action_scope, targets }
 }
 
 /// Message for the fleet list when nothing is drawn. `awaiting` is true while

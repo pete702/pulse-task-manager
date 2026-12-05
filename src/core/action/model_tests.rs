@@ -23,7 +23,9 @@ fn verb_and_scope_labels_are_stable() {
     assert_eq!(ActionVerb::Unquiet.label(), "Unquiet");
     assert_eq!(ActionVerb::End.label(), "End");
     let id = ProcessId::new(7, 11);
-    assert_eq!(ActionScope::Member(id).primary(), id);
+    assert_eq!(ActionScope::Member(id).primary(), Some(id));
+    assert_eq!(ActionScope::Fleet(9).primary(), None);
+    assert_eq!(ActionScope::Outlier(9).primary(), None);
 }
 
 #[test]

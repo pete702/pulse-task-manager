@@ -223,7 +223,7 @@ fn freeze_undo_submits_thaw_for_successful_targets() {
         .expect("request must queue");
     let reports = wait_reports(&svc, 1);
     let undo = reports[0].undo.clone().expect("freeze must be undoable");
-    assert_eq!(undo, UndoToken::Resume(vec![target(1)]));
+    assert_eq!(undo, UndoToken::Resume(ActionScope::Member(target(1).id), vec![target(1)]));
 
     svc.undo_last().expect("undo must queue");
     let undos = wait_reports(&svc, 1);
@@ -252,11 +252,10 @@ fn quiet_undo_restores_previous_eco_state_in_one_report_and_skips_unknown() {
     let undo = reports[0].undo.clone().expect("quiet must be undoable");
     assert_eq!(
         undo,
-        UndoToken::RestoreEco(vec![
-            (target(1), Some(false)),
-            (target(2), Some(true)),
-            (target(3), None),
-        ])
+        UndoToken::RestoreEco(
+            ActionScope::Member(target(1).id),
+            vec![(target(1), Some(false)), (target(2), Some(true)), (target(3), None),]
+        )
     );
 
     svc.undo_last().expect("undo must queue");
@@ -301,7 +300,7 @@ fn journal_keeps_only_the_last_eight_undo_tokens() {
         let journal = svc.journal.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(journal.len(), UNDO_JOURNAL_CAP);
         let first = journal.front().expect("journal must not be empty");
-        let UndoToken::RestoreEco(pairs) = first else { panic!("expected restore token") };
+        let UndoToken::RestoreEco(_, pairs) = first else { panic!("expected restore token") };
         assert_eq!(pairs[0].0.pid, 2, "oldest two entries must be evicted");
     }
     svc.shutdown_and_join();

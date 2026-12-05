@@ -2,7 +2,7 @@
 //! inspection visibility. No egui windows are opened.
 use std::sync::Arc;
 
-use crate::core::action::model::ActionTarget;
+use crate::core::action::model::{ActionScope, ActionTarget};
 use crate::modules::cpu::model::ProcessId;
 
 use super::model::{FleetCoverage, FleetKey, FleetMember, FleetRow};
@@ -155,13 +155,13 @@ fn end_snapshot_keeps_its_scope_when_the_live_scope_changes() {
         (FleetScope::Outlier, "Outlier"),
         (FleetScope::Member, "Member"),
     ] {
-        let snapshot = end_snapshot(scope, vec![target(10, "a.exe")]);
+        let snapshot = end_snapshot(scope, ActionScope::Fleet(7), vec![target(10, "a.exe")]);
         assert_eq!(snapshot.scope_label(), label);
     }
 
     let targets = vec![target(10, "a.exe"), target(11, "b.exe")];
     let mut state = FleetsViewState {
-        pending_end: Some(end_snapshot(FleetScope::Fleet, targets.clone())),
+        pending_end: Some(end_snapshot(FleetScope::Fleet, ActionScope::Fleet(7), targets.clone())),
         ..Default::default()
     };
     state.scope = FleetScope::Member;

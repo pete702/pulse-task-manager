@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use self::service_exec::{
-    execute_request, execute_restore, panic_request_report, panic_restore_report, scope_for,
+    execute_request, execute_restore, panic_request_report, panic_restore_report,
 };
-use super::model::{ActionReport, ActionRequest, ActionTarget, ActionVerb, UndoToken};
+use super::model::{ActionReport, ActionRequest, ActionScope, ActionTarget, ActionVerb, UndoToken};
 use super::ops::{ProcessOps, RealOps};
 
 #[path = "service_exec.rs"]
@@ -21,7 +21,7 @@ type LegacyJob = Box<dyn FnOnce() -> ActionMsg + Send + 'static>;
 enum JobKind {
     Legacy(LegacyJob),
     Request(ActionRequest),
-    RestoreEco(Vec<(ActionTarget, Option<bool>)>),
+    RestoreEco(ActionScope, Vec<(ActionTarget, Option<bool>)>),
 }
 
 /// Queue depth: enough to absorb a burst, small enough to reject visibly.
@@ -167,29 +167,37 @@ impl ActionService {
 
     fn submit_undo(&self, token: &UndoToken) -> Result<(), SubmitError> {
         match token {
-            UndoToken::Resume(targets) => self.submit_resume(targets),
-            UndoToken::RestoreEco(pairs) => self.submit_restore(pairs),
+            UndoToken::Resume(scope, targets) => self.submit_resume(*scope, targets),
+            UndoToken::RestoreEco(scope, pairs) => self.submit_restore(*scope, pairs),
         }
     }
 
-    fn submit_resume(&self, targets: &[ActionTarget]) -> Result<(), SubmitError> {
+    fn submit_resume(
+        &self,
+        scope: ActionScope,
+        targets: &[ActionTarget],
+    ) -> Result<(), SubmitError> {
         if targets.is_empty() {
             return Ok(());
         }
         self.submit_request(ActionRequest {
             verb: ActionVerb::Thaw,
-            scope: scope_for(targets),
+            scope,
             targets: targets.to_vec(),
             prev_eco: vec![None; targets.len()],
         })
     }
 
     /// A mixed EcoQoS undo stays one job so every target is restored by one report.
-    fn submit_restore(&self, pairs: &[(ActionTarget, Option<bool>)]) -> Result<(), SubmitError> {
+    fn submit_restore(
+        &self,
+        scope: ActionScope,
+        pairs: &[(ActionTarget, Option<bool>)],
+    ) -> Result<(), SubmitError> {
         if pairs.is_empty() {
             return Ok(());
         }
-        self.enqueue(JobKind::RestoreEco(pairs.to_vec()))
+        self.enqueue(JobKind::RestoreEco(scope, pairs.to_vec()))
     }
 
     /// Stops accepting work and joins the worker; safe to call more than once.
@@ -230,12 +238,12 @@ fn worker_loop(
                     break;
                 }
             }
-            JobKind::RestoreEco(pairs) => {
+            JobKind::RestoreEco(scope, pairs) => {
                 let fallback = pairs.clone();
                 let executed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    execute_restore(ops.as_ref(), pairs)
+                    execute_restore(ops.as_ref(), scope, pairs)
                 }));
-                let report = executed.unwrap_or_else(|_| panic_restore_report(fallback));
+                let report = executed.unwrap_or_else(|_| panic_restore_report(scope, fallback));
                 if report_tx.send(report).is_err() {
                     break;
                 }

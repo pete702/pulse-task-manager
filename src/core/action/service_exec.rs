@@ -61,8 +61,10 @@ pub(super) fn execute_request(ops: &dyn ProcessOps, request: ActionRequest) -> A
     }
 
     let undo = match request.verb {
-        ActionVerb::Freeze if !frozen.is_empty() => Some(UndoToken::Resume(frozen)),
-        ActionVerb::Quiet if !quieted.is_empty() => Some(UndoToken::RestoreEco(quieted)),
+        ActionVerb::Freeze if !frozen.is_empty() => Some(UndoToken::Resume(request.scope, frozen)),
+        ActionVerb::Quiet if !quieted.is_empty() => {
+            Some(UndoToken::RestoreEco(request.scope, quieted))
+        }
         _ => None,
     };
     let summary =
@@ -86,10 +88,10 @@ pub(super) fn execute_request(ops: &dyn ProcessOps, request: ActionRequest) -> A
 /// Unknown previous states are skipped instead of guessing a direction.
 pub(super) fn execute_restore(
     ops: &dyn ProcessOps,
+    scope: ActionScope,
     pairs: Vec<(ActionTarget, Option<bool>)>,
 ) -> ActionReport {
     let total = pairs.len();
-    let scope = scope_for_pairs(&pairs);
     let known: Vec<bool> = pairs.iter().filter_map(|(_, prev)| *prev).collect();
     let (verb, eco_enable) = restore_mode(&known);
     let mut outcomes = Vec::with_capacity(total);
@@ -179,7 +181,9 @@ fn restore_mode(known: &[bool]) -> (ActionVerb, Option<bool>) {
 fn validate_request(request: &ActionRequest) {
     debug_assert!(ActionVerb::ALL.contains(&request.verb));
     if let Some(first) = request.targets.first() {
-        debug_assert_eq!(request.scope.primary(), first.id);
+        if let Some(id) = request.scope.primary() {
+            debug_assert_eq!(id, first.id);
+        }
     }
     debug_assert!(request.prev_eco.is_empty() || request.prev_eco.len() == request.targets.len());
 }
@@ -237,9 +241,11 @@ pub(super) fn panic_request_report(request: ActionRequest) -> ActionReport {
     }
 }
 
-pub(super) fn panic_restore_report(pairs: Vec<(ActionTarget, Option<bool>)>) -> ActionReport {
+pub(super) fn panic_restore_report(
+    scope: ActionScope,
+    pairs: Vec<(ActionTarget, Option<bool>)>,
+) -> ActionReport {
     let total = pairs.len();
-    let scope = scope_for_pairs(&pairs);
     let known: Vec<bool> = pairs.iter().filter_map(|(_, prev)| *prev).collect();
     let (verb, eco_enable) = restore_mode(&known);
     let outcomes = pairs
@@ -297,18 +303,4 @@ fn build_restore_summary(total: usize, ok: usize, skipped: usize, failed: usize)
         summary.push_str(&format!(", {failed} failed"));
     }
     summary
-}
-
-pub(super) fn scope_for(targets: &[ActionTarget]) -> ActionScope {
-    let id = targets
-        .first()
-        .map_or_else(|| crate::modules::cpu::model::ProcessId::new(0, 0), |target| target.id);
-    ActionScope::Member(id)
-}
-
-fn scope_for_pairs(pairs: &[(ActionTarget, Option<bool>)]) -> ActionScope {
-    let id = pairs
-        .first()
-        .map_or_else(|| crate::modules::cpu::model::ProcessId::new(0, 0), |(target, _)| target.id);
-    ActionScope::Member(id)
 }

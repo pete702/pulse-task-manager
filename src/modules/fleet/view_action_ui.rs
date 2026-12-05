@@ -2,16 +2,16 @@
 //! All actions go through the existing owned ActionService via CpuTableState.
 use eframe::egui;
 
-use crate::core::action::model::{ActionTarget, ActionVerb};
+use crate::core::action::model::{ActionScope, ActionTarget, ActionVerb};
 use crate::modules::cpu::table_state::CpuTableState;
 use crate::theme::colors;
 use crate::ui::pill::{self, ButtonKind};
 
 use super::model::FleetRow;
 use super::view_actions::{
-    action_members, action_targets, anchor_scope, disabled_reason, end_modal_action, freeze_verb,
-    members_all_protected, outcome_line, quiet_verb, report_line, request_for, EndModalAction,
-    FleetScope,
+    action_members, action_targets, disabled_reason, end_modal_action, freeze_verb,
+    members_all_protected, outcome_line, quiet_verb, report_line, request_for, request_scope,
+    EndModalAction, FleetScope,
 };
 use super::view_state::{end_snapshot, FleetsViewState};
 
@@ -137,27 +137,28 @@ pub(crate) fn run_verb(
     } else {
         Vec::new()
     };
-    submit(verb, targets, prev_eco, cpu_state);
+    let Some(scope) = request_scope(fleets, &state.selected, state.scope) else { return };
+    submit(verb, scope, targets, prev_eco, cpu_state);
 }
 
 /// Opens the End confirmation for the current scope when it has targets.
 pub(crate) fn request_end(fleets: &[FleetRow], state: &mut FleetsViewState) {
     let targets = action_targets(fleets, &state.selected, state.scope);
     let members = action_members(fleets, &state.selected, state.scope);
+    let Some(scope) = request_scope(fleets, &state.selected, state.scope) else { return };
     if !targets.is_empty() && !members_all_protected(&members) {
-        state.pending_end = Some(end_snapshot(state.scope, targets));
+        state.pending_end = Some(end_snapshot(state.scope, scope, targets));
     }
 }
 
 fn submit(
     verb: ActionVerb,
+    scope: ActionScope,
     targets: Vec<ActionTarget>,
     prev_eco: Vec<Option<bool>>,
     cpu_state: &mut CpuTableState,
 ) {
-    if let Some(scope) = anchor_scope(&targets) {
-        cpu_state.submit_action_request(request_for(verb, scope, targets, prev_eco));
-    }
+    cpu_state.submit_action_request(request_for(verb, scope, targets, prev_eco));
 }
 
 fn render_result_strip(
@@ -256,7 +257,7 @@ fn render_end_modal(
         });
     match end_modal_action(confirm, cancel, escape) {
         EndModalAction::Submit => {
-            submit(ActionVerb::End, snapshot.targets, Vec::new(), cpu_state);
+            submit(ActionVerb::End, snapshot.action_scope, snapshot.targets, Vec::new(), cpu_state);
             state.pending_end = None;
         }
         EndModalAction::Close => state.pending_end = None,

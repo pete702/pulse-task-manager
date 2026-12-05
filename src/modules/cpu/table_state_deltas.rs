@@ -109,9 +109,7 @@ impl CpuTableState {
             self.pending_actions = self.pending_actions.saturating_sub(1);
             self.last_action_report = Some(report.clone());
             self.apply_action_report(&report);
-            if report.verb == ActionVerb::Trim
-                && self.memory_trim_scope == Some(report.scope.primary())
-            {
+            if report.verb == ActionVerb::Trim && report.scope.primary() == self.memory_trim_scope {
                 self.memory_trim_msg = Some(crate::app_memory_trim::format_trim_result(&report));
                 self.memory_trim_scope = None;
             }

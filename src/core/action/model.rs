@@ -32,18 +32,21 @@ impl ActionVerb {
     }
 }
 
-/// What the user selected. Member is the only shape for now; the enum keeps
-/// group/fleet scopes additive without changing the runner contract.
+/// What the user selected. Fleet and Outlier carry a stable 64-bit fleet id so
+/// the report and journal name the real scope instead of the first member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionScope {
     Member(ProcessId),
+    Fleet(u64),
+    Outlier(u64),
 }
 
 impl ActionScope {
-    /// Stable identity of the row that produced this scope.
-    pub fn primary(self) -> ProcessId {
+    /// The member identity this scope anchors, when it is a single process.
+    pub fn primary(self) -> Option<ProcessId> {
         match self {
-            Self::Member(id) => id,
+            Self::Member(id) => Some(id),
+            Self::Fleet(_) | Self::Outlier(_) => None,
         }
     }
 }
@@ -108,8 +111,8 @@ pub struct ActionOutcome {
 /// Enough information to reverse the successful half of an action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UndoToken {
-    Resume(Vec<ActionTarget>),
-    RestoreEco(Vec<(ActionTarget, Option<bool>)>),
+    Resume(ActionScope, Vec<ActionTarget>),
+    RestoreEco(ActionScope, Vec<(ActionTarget, Option<bool>)>),
 }
 
 /// One report per submitted request, including per-target outcomes.
