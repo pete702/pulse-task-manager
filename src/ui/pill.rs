@@ -95,6 +95,28 @@ pub fn draw_status_dot(ui: &egui::Ui, center: egui::Pos2, color: Color32) {
     ui.painter().circle_filled(center, 3.0_f32, color);
 }
 
+/// Bordered status pill with a leading dot, as in the NAHLIAD mocks.
+pub fn status_chip(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
+    let font = egui::FontId::monospace(9.5);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(galley.size().x + 26.0, 18.0), egui::Sense::hover());
+    let rounding = egui::Rounding::same(9.0_f32);
+    ui.painter().rect_filled(rect, rounding, color.gamma_multiply(0.10));
+    ui.painter().rect_stroke(
+        rect,
+        rounding,
+        egui::Stroke::new(1.0_f32, color.gamma_multiply(0.45)),
+    );
+    ui.painter().circle_filled(egui::pos2(rect.left() + 9.0, rect.center().y), 2.5, color);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 15.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        color,
+    );
+    response
+}
+
 fn button_colors(
     kind: ButtonKind,
     hovered: bool,

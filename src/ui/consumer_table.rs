@@ -5,7 +5,6 @@ use std::sync::Arc;
 use eframe::egui;
 
 use crate::modules::cpu::model::{ProcessId, RawProcessCpuRow};
-use crate::modules::memory::model::RawProcessRow;
 use crate::theme::{card_frame, colors};
 
 const MAX_ROWS: usize = 10;
@@ -14,7 +13,6 @@ const ROW_H: f32 = 18.0;
 const GAP: f32 = 10.0;
 const INSPECT_LABEL: &str = "Inspect";
 const GIB: f64 = 1_073_741_824.0;
-const MIB: f64 = 1_048_576.0;
 
 /// One rendered consumer row. `cells` has the same length as the column list.
 pub struct ConsumerRow {
@@ -30,26 +28,9 @@ pub struct ConsumerTableState {
     pub selected: Option<ProcessId>,
 }
 
-/// Memory consumer delta column header. The value is
-/// `delta_bytes_per_sec` rendered in MB/s, so the unit and the number agree.
-pub const DELTA_HEADER: &str = "DELTA/s";
-
 /// Binary GiB with one decimal; a real zero is not hidden.
 pub fn gib_text(bytes: u64) -> String {
     format!("{:.1} GiB", bytes as f64 / GIB)
-}
-
-/// Signed delta rate in binary MB/s. Zero never carries a sign.
-pub fn delta_text(delta_bytes_per_sec: i64) -> String {
-    let mb = delta_bytes_per_sec as f64 / MIB;
-    let rounded = (mb * 10.0).round() / 10.0;
-    if rounded > 0.0 {
-        format!("+{rounded:.1} MB/s")
-    } else if rounded < 0.0 {
-        format!("{rounded:.1} MB/s")
-    } else {
-        "0.0 MB/s".to_owned()
-    }
 }
 
 /// One-decimal single-core percentage. Non-finite samples are missing, not zero.
@@ -69,20 +50,6 @@ fn cpu_sort_key(value: f32) -> f32 {
     }
 }
 
-fn memory_row(p: &RawProcessRow) -> ConsumerRow {
-    ConsumerRow {
-        id: ProcessId::new(p.pid, p.start_time),
-        pid: p.pid,
-        name: Arc::clone(&p.name),
-        cells: vec![
-            p.pid.to_string(),
-            p.name.to_string(),
-            gib_text(p.ram_bytes),
-            delta_text(p.delta_bytes_per_sec),
-        ],
-    }
-}
-
 fn cpu_row(p: &RawProcessCpuRow) -> ConsumerRow {
     ConsumerRow {
         id: p.id(),
@@ -95,18 +62,6 @@ fn cpu_row(p: &RawProcessCpuRow) -> ConsumerRow {
             gib_text(p.ram_bytes),
         ],
     }
-}
-
-/// Top ten by resident RAM; ties break by name then PID for a stable table.
-pub fn build_memory_rows(processes: &[RawProcessRow]) -> Vec<ConsumerRow> {
-    let mut sorted: Vec<&RawProcessRow> = processes.iter().collect();
-    sorted.sort_by(|a, b| {
-        b.ram_bytes
-            .cmp(&a.ram_bytes)
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.pid.cmp(&b.pid))
-    });
-    sorted.into_iter().take(MAX_ROWS).map(memory_row).collect()
 }
 
 /// Top ten by raw single-core CPU; ties break by name then PID.

@@ -1,209 +1,187 @@
-//! Memory top cards: Physical RAM + Commit Charge / Kernel Pools.
-
+//! Memory KPI tier: four NAHLIAD-style cards derived only from real counters.
 use crate::app_persist::MIN_WINDOW_WIDTH;
 use crate::modules::memory::formatters::format_bytes;
-use crate::modules::memory::formatters::{os_activity, system_cache_subtitle};
 use crate::modules::memory::history::MemoryHistory;
 use crate::modules::memory::model::MemorySnapshot;
 use crate::theme::{card_frame, colors, load_color};
-use crate::ui::primitives::{cyber_accent, draw_cyber_corner_brackets, draw_segmented_led_bar};
+use crate::ui::primitives::status_chip;
 use eframe::egui;
 
+const GIB: f64 = 1_073_741_824.0;
 const TOP_CARDS_SIDEBAR_OFFSET: f32 = 40.0;
+const FOUR_ACROSS_MIN_W: f32 = 900.0;
 
-pub fn render_memory_top_cards(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory) {
+/// Four-card KPI tier. Two-by-two when the cockpit is narrow.
+pub fn render_memory_top_cards(ui: &mut egui::Ui, m: &MemorySnapshot, _h: &MemoryHistory) {
     let avail = ui.available_width();
-    if avail < MIN_WINDOW_WIDTH - TOP_CARDS_SIDEBAR_OFFSET {
-        ui.vertical(|ui| {
-            render_ram_top_card(ui, m, h);
-            ui.add_space(10.0);
-            render_commit_top_card(ui, m);
+    if avail < FOUR_ACROSS_MIN_W.max(MIN_WINDOW_WIDTH - TOP_CARDS_SIDEBAR_OFFSET) {
+        ui.columns(2, |c| {
+            card_in_use(&mut c[0], m);
+            card_cache(&mut c[1], m);
+        });
+        ui.add_space(8.0);
+        ui.columns(2, |c| {
+            card_free(&mut c[0], m);
+            card_commit(&mut c[1], m);
         });
     } else {
-        ui.columns(2, |c| {
-            render_ram_top_card(&mut c[0], m, h);
-            render_commit_top_card(&mut c[1], m);
+        ui.columns(4, |c| {
+            card_in_use(&mut c[0], m);
+            card_cache(&mut c[1], m);
+            card_free(&mut c[2], m);
+            card_commit(&mut c[3], m);
         });
     }
 }
 
-fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory) {
-    let p = m.ram_usage_percent();
-    let c = load_color(p);
-    let resp = card_frame().show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new("PHYSICAL MEMORY (RAM)")
-                            .font(egui::FontId::proportional(13.5))
-                            .color(colors::TEXT_PRIMARY),
-                    )
-                    .wrap(false),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        egui::RichText::new(format!("{:.1}%", p)).monospace().size(28.0).color(c),
-                    );
-                });
-            });
-            ui.add_space(8.0);
-            let t = m.ram_total_bytes.max(1) as f64;
-            let (iu, ca, fr) = m.ram_breakdown_bytes();
-            let pf = |v: f64| (v / t * 100.0) as f32;
-            let parts = [iu, ca, fr];
-            // In use is the bright accent; standby/cache is muted; free is the
-            // dark track itself, so the bar reads as "filled / cached / empty".
-            let fill =
-                [load_color(pf(iu)), colors::ACCENT_CYAN.gamma_multiply(0.38), colors::ELEVATED];
-            let label = [colors::TEXT_PRIMARY, colors::TEXT_SECONDARY, colors::TEXT_MUTED];
-            let names = ["In Use", "OS Cache", "Free"];
-            let bw = ui.available_width().max(80.0);
-            let (r, rs) = ui.allocate_exact_size(egui::vec2(bw, 12.0), egui::Sense::hover());
-            rs.on_hover_text(cached_memory_tooltip());
-            ui.painter().rect_filled(r, egui::Rounding::same(3.0), colors::ELEVATED);
-            let mut x = r.left();
-            for (i, &v) in parts.iter().enumerate() {
-                let end = (x + r.width() * (v / t).clamp(0.0, 1.0) as f32).min(r.right());
-                if end > x {
-                    fill_seg(ui, r, x, end, fill[i]);
-                }
-                x = end;
-            }
-            ui.painter().rect_stroke(
-                r,
-                egui::Rounding::same(3.0),
-                egui::Stroke::new(1.0_f32, colors::BORDER),
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                for (i, &v) in parts.iter().enumerate() {
-                    crate::ui::primitives::pill_badge(
-                        ui,
-                        &format!("{} {:.1} GB", names[i], v / 1_073_741_824.0),
-                        label[i],
-                    );
-                }
-            });
-            ui.add_space(10.0);
-            egui::Grid::new("ram_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
-                metric_cell(
-                    ui,
-                    "USED / TOTAL",
-                    &format!("{:.2} / {:.2} GB", m.ram_used_gib(), m.ram_total_gib()),
-                    colors::TEXT_PRIMARY,
-                );
-                metric_cell(
-                    ui,
-                    "AVAILABLE RAM",
-                    &format!(
-                        "{:.2} GB ({:.1}%)",
-                        m.ram_available_gib(),
-                        (m.ram_available_bytes as f64 / m.ram_total_bytes.max(1) as f64) * 100.0
-                    ),
-                    colors::TEXT_PRIMARY,
-                );
-                metric_cell(
-                    ui,
-                    "SYSTEM CACHE / PEAK",
-                    &format!(
-                        "{:.2} GB | {} {:.1}%",
-                        m.ram_cached_gib(),
-                        "Peak",
-                        h.peak_ram_percent
-                    ),
-                    colors::ACCENT_CYAN,
-                )
-                .on_hover_text(system_cache_subtitle(
-                    (m.ram_cached_bytes() as f64 / t * 100.0).clamp(0.0, 100.0),
-                ));
-                ui.end_row();
-            });
-        });
-    });
-    draw_cyber_corner_brackets(ui, resp.response.rect, cyber_accent(p));
+fn card_in_use(ui: &mut egui::Ui, m: &MemorySnapshot) {
+    let p = percent(m.ram_used_bytes, m.ram_total_bytes);
+    let color = p.map_or(colors::TEXT_MUTED, load_color);
+    kpi_card(
+        ui,
+        "IN USE (RAM)",
+        &format!("ACTIVE {}", percent_text(p)),
+        color,
+        &format!("{:.1}", m.ram_used_gib()),
+        &format!("/ {:.1} GB", m.ram_total_gib()),
+        "Physical RAM + working sets",
+        color,
+        "Physical memory currently in use across all processes.",
+    );
 }
 
-fn render_commit_top_card(ui: &mut egui::Ui, m: &MemorySnapshot) {
-    let v = m.kernel_metrics_valid;
-    let cp = if v && m.commit_limit_bytes > 0 {
-        ((m.commit_total_bytes as f64 / m.commit_limit_bytes as f64 * 100.0) as f32)
-            .clamp(0.0, 100.0)
+fn card_cache(ui: &mut egui::Ui, m: &MemorySnapshot) {
+    let p = percent(m.ram_cached_bytes(), m.ram_total_bytes);
+    let color = colors::ACCENT_PURPLE;
+    kpi_card(
+        ui,
+        "SYSTEM CACHE",
+        &format!("CACHE {}", percent_text(p)),
+        color,
+        &format!("{:.1}", m.ram_cached_gib()),
+        "GB Cached",
+        "File cache; may differ from standby",
+        color,
+        cached_memory_tooltip(),
+    );
+}
+
+fn card_free(ui: &mut egui::Ui, m: &MemorySnapshot) {
+    let p = percent(m.ram_free_bytes, m.ram_total_bytes);
+    let color = colors::EMERALD;
+    let subtitle = format!("Free pages: {:.1} GB", m.ram_free_bytes as f64 / GIB);
+    kpi_card(
+        ui,
+        "FREE HARDWARE RAM",
+        &format!("FREE {}", percent_text(p)),
+        color,
+        &format!("{:.1}", m.ram_available_gib()),
+        "GB Available",
+        &subtitle,
+        color,
+        "Available = free pages + reclaimable cache. Free is strictly unallocated.",
+    );
+}
+
+fn card_commit(ui: &mut egui::Ui, m: &MemorySnapshot) {
+    let p = m.commit_metrics_available().then(|| m.commit_usage_percent());
+    let swap = percent(m.swap_used_bytes, m.swap_total_bytes);
+    let color = p.map_or(colors::TEXT_MUTED, load_color);
+    let value = if m.commit_metrics_available() {
+        format!("{:.1}", m.commit_total_gib())
     } else {
-        0.0
+        "--".to_owned()
     };
-    let pct_text = if v { format!("{cp:.1}%") } else { "--".to_owned() };
-    let (commit_text, pools_text, avail_text) = commit_metrics_texts(m);
-    let c = load_color(cp);
-    let resp2 = card_frame().show(ui, |ui| {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                let hdr = egui::Label::new(
-                    egui::RichText::new("COMMIT CHARGE & KERNEL POOLS").font(egui::FontId::proportional(13.5)).color(colors::TEXT_PRIMARY),
+    let unit = if m.commit_metrics_available() {
+        format!("/ {:.1} GB", m.commit_limit_gib())
+    } else {
+        "--".to_owned()
+    };
+    let subtitle = if m.commit_metrics_available() {
+        "Virtual commit (RAM + pagefile)"
+    } else {
+        "Kernel commit counters unavailable"
+    };
+    kpi_card(
+        ui,
+        "COMMIT & PAGING",
+        &format!("SWAP {}", percent_text(swap)),
+        colors::ACCENT_AMBER,
+        &value,
+        &unit,
+        subtitle,
+        color,
+        "Commit Charge is virtual memory; the badge shows pagefile usage.",
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn kpi_card(
+    ui: &mut egui::Ui,
+    title: &str,
+    badge: &str,
+    badge_color: egui::Color32,
+    value: &str,
+    unit: &str,
+    subtitle: &str,
+    accent: egui::Color32,
+    hover: &str,
+) {
+    let resp = card_frame().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(title)
+                        .monospace()
+                        .size(9.5)
+                        .strong()
+                        .color(colors::TEXT_SECONDARY),
                 )
-                .wrap(false);
-                ui.add(hdr).on_hover_text(
-                    "Commit Charge = virtual memory committed by programs (RAM + Pagefile). Kernel Pools = memory used by Windows core (paged/non-paged).",
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(&pct_text).monospace().size(28.0).color(c));
-                });
+                .wrap(false),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                status_chip(ui, badge, badge_color);
             });
-            ui.add_space(8.0);
-            let pv = if v { cp / 100.0 } else { 0.0 };
-            let bw = ui.available_width().max(80.0);
-            let (r, rs) = ui.allocate_exact_size(egui::vec2(bw, 16.0), egui::Sense::hover());
-            rs.on_hover_text("Virtual Commit Charge vs system Commit Limit (RAM + Pagefile). >85% = OOM risk.");
-            draw_segmented_led_bar(ui, r, pv, 28, colors::ACCENT_PURPLE);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Pagefile Swap:").font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
-                ui.add(egui::Label::new(egui::RichText::new(format!("{:.1}%", m.swap_usage_percent())).monospace().size(11.0).color(colors::TEXT_PRIMARY)).wrap(false));
-                ui.label(egui::RichText::new("|").font(egui::FontId::proportional(11.0)).color(colors::TEXT_SECONDARY));
+        });
+        ui.add_space(7.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(value).monospace().size(25.0).strong().color(accent));
+            if !unit.is_empty() {
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(system_counts_text(m))
-                            .font(egui::FontId::proportional(11.0))
-                            .color(colors::TEXT_PRIMARY),
+                        egui::RichText::new(unit)
+                            .monospace()
+                            .size(10.5)
+                            .color(colors::TEXT_SECONDARY),
                     )
                     .wrap(false),
                 );
-            });
-            ui.add_space(10.0);
-            egui::Grid::new("commit_top_grid").num_columns(3).spacing([16.0, 6.0]).show(ui, |ui| {
-                metric_cell(ui, "COMMIT / LIMIT", &commit_text, colors::ACCENT_PURPLE);
-                metric_cell(ui, "KERNEL POOLS", &pools_text, colors::ACCENT_AMBER);
-                metric_cell(ui, "AVAILABLE COMMIT", &avail_text, colors::TEXT_PRIMARY);
-                ui.end_row();
-            });
+            }
         });
-    });
-    draw_cyber_corner_brackets(ui, resp2.response.rect, cyber_accent(cp));
-}
-
-fn metric_cell(ui: &mut egui::Ui, cap: &str, val: &str, vc: egui::Color32) -> egui::Response {
-    ui.vertical(|ui| {
+        ui.add_space(2.0);
         ui.add(
             egui::Label::new(
-                egui::RichText::new(cap)
-                    .font(egui::FontId::proportional(11.0))
+                egui::RichText::new(subtitle)
+                    .font(egui::FontId::proportional(10.0))
                     .color(colors::TEXT_SECONDARY),
             )
-            .wrap(false),
+            .wrap(false)
+            .truncate(true),
         );
-        ui.add(
-            egui::Label::new(egui::RichText::new(val).monospace().size(12.0).color(vc)).wrap(false),
-        )
-    })
-    .inner
+    });
+    resp.response.on_hover_text(hover);
 }
 
-fn fill_seg(ui: &egui::Ui, r: egui::Rect, x0: f32, x1: f32, c: egui::Color32) {
-    ui.painter().rect_filled(
-        egui::Rect::from_min_max(egui::pos2(x0, r.top()), egui::pos2(x1, r.bottom())),
-        egui::Rounding::same(3.0),
-        c,
-    );
+fn percent(part: u64, total: u64) -> Option<f32> {
+    if total == 0 {
+        None
+    } else {
+        Some(((part as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32)
+    }
+}
+
+fn percent_text(p: Option<f32>) -> String {
+    p.map_or_else(|| "--".to_owned(), |p| format!("{p:.1}%"))
 }
 
 pub(crate) fn cached_memory_tooltip() -> &'static str {
@@ -233,7 +211,14 @@ pub(crate) fn system_counts_text(m: &MemorySnapshot) -> String {
     if !m.kernel_metrics_valid {
         return format!("{prefix}: -- processes | -- threads | -- handles");
     }
-    format!("{prefix}: {}", os_activity(m.system_processes, m.system_threads, m.system_handles))
+    format!(
+        "{prefix}: {}",
+        crate::modules::memory::formatters::os_activity(
+            m.system_processes,
+            m.system_threads,
+            m.system_handles,
+        )
+    )
 }
 
 #[cfg(test)]
@@ -263,5 +248,13 @@ mod tests {
         let (commit, pools, avail) = commit_metrics_texts(&m);
         assert!(commit.ends_with("GB") && pools.contains("GB") && avail.ends_with("GB"));
         assert_eq!(system_counts_text(&m), "OS Activity: 200 processes | 0 threads | 0 handles");
+    }
+
+    #[test]
+    fn percent_is_missing_without_a_total() {
+        assert_eq!(percent(1, 0), None);
+        assert_eq!(percent_text(None), "--");
+        assert_eq!(percent_text(Some(45.52)), "45.5%");
+        assert_eq!(percent(1, 4), Some(25.0));
     }
 }

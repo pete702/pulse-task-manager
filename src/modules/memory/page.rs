@@ -24,30 +24,47 @@ pub fn render_memory_page(
 ) {
     card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("[01]").monospace().size(13.0).color(colors::ACCENT_CYAN));
+            ui.label(
+                egui::RichText::new("[01]")
+                    .monospace()
+                    .size(12.0)
+                    .strong()
+                    .color(colors::ACCENT_CYAN),
+            );
             ui.label(
                 egui::RichText::new("Memory (RAM)")
-                    .font(egui::FontId::proportional(14.0))
+                    .font(egui::FontId::proportional(13.0))
+                    .strong()
                     .color(colors::TEXT_PRIMARY),
             );
-            ui.separator();
+            ui.label(egui::RichText::new("-").monospace().size(10.5).color(colors::TEXT_MUTED));
             ui.label(
-                egui::RichText::new(format!(
-                    "{:.2} / {:.2} GB",
-                    mem.ram_used_gib(),
-                    mem.ram_total_gib()
-                ))
-                .monospace()
-                .size(10.0)
-                .color(colors::TEXT_SECONDARY),
+                egui::RichText::new(format!("{:.1} GB", mem.ram_total_gib()))
+                    .monospace()
+                    .size(10.5)
+                    .color(colors::TEXT_SECONDARY),
+            );
+            ui.label(egui::RichText::new("|").monospace().size(10.5).color(colors::TEXT_MUTED));
+            ui.label(
+                egui::RichText::new("Available:")
+                    .font(egui::FontId::proportional(10.0))
+                    .color(colors::TEXT_SECONDARY),
             );
             ui.label(
-                egui::RichText::new(format!("Available {:.2} GB", mem.ram_available_gib()))
+                egui::RichText::new(format!("{:.1} GB", mem.ram_available_gib()))
                     .monospace()
-                    .size(10.0)
+                    .size(10.5)
+                    .strong()
                     .color(colors::EMERALD),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if pill_button(ui, "View Processes ->")
+                    .on_hover_text("Open the master process table")
+                    .clicked()
+                {
+                    *active_tab = ActiveTab::Processes;
+                    crate::core::request_process_scan();
+                }
                 if pill_button(ui, "Trim inactive").clicked() {
                     cmds.push(AppCommand::TrimInactiveProcesses);
                 }
@@ -56,13 +73,6 @@ pub fn render_memory_page(
                     crate::platform::handle::is_app_elevated(),
                 ) {
                     cmds.push(AppCommand::DeepCleanMemory);
-                }
-                if pill_button(ui, "View Processes ->")
-                    .on_hover_text("Open the master process table")
-                    .clicked()
-                {
-                    *active_tab = ActiveTab::Processes;
-                    crate::core::request_process_scan();
                 }
             });
         });

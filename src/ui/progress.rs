@@ -5,40 +5,6 @@ use eframe::egui::{self, Color32};
 use crate::theme::layout;
 use crate::theme::tokens::{colors, with_alpha};
 
-pub fn draw_segmented_led_bar(ui: &egui::Ui, rect: egui::Rect, ratio: f32, _s: usize, ac: Color32) {
-    if !rect.width().is_finite()
-        || !rect.height().is_finite()
-        || !(rect.width() > 4.0 && rect.height() > 4.0)
-    {
-        return;
-    }
-    let r = if ratio.is_finite() { ratio.clamp(0.0, 1.0) } else { 0.0 };
-    let tc = if r >= 0.85 {
-        colors::ACCENT_RED
-    } else if r >= 0.70 {
-        colors::ACCENT_AMBER
-    } else {
-        ac
-    };
-    let track = with_alpha(colors::BG_WINDOW, 220);
-    ui.painter().rect_filled(rect, egui::Rounding::same(3.0), track);
-    ui.painter().rect_stroke(
-        rect,
-        egui::Rounding::same(3.0),
-        egui::Stroke::new(colors::BORDER_WIDTH, with_alpha(colors::BORDER, 140)),
-    );
-    if r > 0.002 {
-        let w = (rect.width() * r).max(2.0).min(rect.width());
-        let fr = egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + w, rect.max.y));
-        let fc = with_alpha(tc, 215);
-        ui.painter().rect_filled(fr, egui::Rounding::same(3.0), fc);
-        let cw = 2.0_f32.min(w);
-        let cr = egui::Rect::from_min_max(egui::pos2(fr.max.x - cw, fr.min.y), fr.max);
-        ui.painter().rect_filled(cr, egui::Rounding::ZERO, colors::TEXT_PRIMARY);
-    }
-    draw_tactical_ticks(ui, rect);
-}
-
 pub fn draw_tactical_ticks(ui: &egui::Ui, rect: egui::Rect) {
     if !rect.width().is_finite()
         || !rect.height().is_finite()

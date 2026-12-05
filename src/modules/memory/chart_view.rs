@@ -116,7 +116,7 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
                 note.clone().unwrap_or_else(|| "BLACKBOX: ARMED (85% trigger)".to_owned());
             let note_color = if note.is_some() { colors::ACCENT_RED } else { colors::EMERALD };
             extra.push(HeaderChip { text: note_text, color: note_color });
-            if draw_header(ui, "MEMORY UTILIZATION HISTORY", &mut selected, &extra) {
+            if draw_header(ui, "REAL-TIME MEMORY TRAJECTORY & PRESSURE", &mut selected, &extra) {
                 set_window(ui.ctx(), selected);
             }
             ui.add_space(6.0);
@@ -130,7 +130,9 @@ pub fn render_memory_chart(ui: &mut egui::Ui, h: &mut MemoryHistory, s: &MemoryS
             let purple_scan = scanner_points(purple_raw);
 
             let screen_h = ui.ctx().screen_rect().height();
-            let plot_height = crate::theme::layout::chart_plot_h(ui.available_height(), screen_h);
+            // Fixed trajectory height: the mock keeps it compact so the
+            // composition strip and diagnostics stay on screen.
+            let plot_height = crate::theme::layout::chart_plot_h(246.0, screen_h);
             let plot_width = ui.available_width().max(120.0);
             let ram_id = egui::Id::new("mem_chart_show_ram");
             let commit_id = egui::Id::new("mem_chart_show_commit");
