@@ -105,7 +105,7 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                 );
                 metric_cell(
                     ui,
-                    "OS Cache / Peak",
+                    "System Cache / Peak",
                     &format!(
                         "{:.2} GB | {} {:.1}%",
                         m.ram_cached_gib(),
@@ -114,7 +114,9 @@ fn render_ram_top_card(ui: &mut egui::Ui, m: &MemorySnapshot, h: &MemoryHistory)
                     ),
                     colors::ACCENT_CYAN,
                 )
-                .on_hover_text(system_cache_subtitle((ca / t * 100.0).clamp(0.0, 100.0)));
+                .on_hover_text(system_cache_subtitle(
+                    (m.ram_cached_bytes() as f64 / t * 100.0).clamp(0.0, 100.0),
+                ));
                 ui.end_row();
             });
         });

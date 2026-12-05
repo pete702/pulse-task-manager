@@ -10,6 +10,9 @@ const COL_GPU_W: f32 = 58.0;
 const COL_STATUS_W: f32 = 150.0;
 const COL_OUT_W: f32 = 36.0;
 const NAME_MIN_W: f32 = 90.0;
+/// egui floats the scrollbar over the content; keeping the last column clear of
+/// it is what makes the outlier chip visible at the minimum window width.
+const SCROLLBAR_ALLOW: f32 = 14.0;
 
 /// Resolved column geometry for one frame. Fixed metric widths never shrink,
 /// so numbers are never clipped; only the name cell truncates with `~`.
@@ -38,6 +41,7 @@ pub(crate) struct FleetCols {
 
 impl FleetCols {
     pub(crate) fn new(width: f32) -> Self {
+        let width = (width - SCROLLBAR_ALLOW).max(200.0);
         let fixed = |status: bool, gpu: bool, disk: bool| {
             PAD + COL_OUT_W
                 + COL_CPU_W

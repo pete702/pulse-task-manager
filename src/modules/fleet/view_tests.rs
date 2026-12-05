@@ -10,7 +10,7 @@ use super::model::{
 use super::view_actions::FleetScope;
 use super::view_keys::{map_key, FleetKeyAction};
 use super::view_row::{
-    coverage_text, gib_text, member_disk_text, outlier_chip, pct_text, rate_text,
+    coverage_text, gib_text, member_disk_text, outlier_chip, pct_text, rate_text, FleetCols,
 };
 use super::view_state::{
     fleet_has_outlier, fleet_is_active, matches_filter, ordered_keys, search_match,
@@ -396,4 +396,18 @@ fn keyboard_map_keeps_letters_plain_and_navigation_global() {
     assert_eq!(map_key(egui::Key::Delete, false, false), Some(FleetKeyAction::End));
     assert_eq!(map_key(egui::Key::Escape, false, false), Some(FleetKeyAction::Escape));
     assert_eq!(map_key(egui::Key::A, false, false), None);
+}
+
+#[test]
+fn outlier_column_stays_inside_the_scroll_area() {
+    for w in [520.0_f32, 600.0, 700.0, 900.0, 1249.0] {
+        let cols = FleetCols::new(w);
+        assert!(
+            cols.out_x + cols.out_w <= w - 14.0 + 0.5,
+            "width {w}: outlier column ends at {}",
+            cols.out_x + cols.out_w
+        );
+    }
+    // At the 860px window width STATUS hides before the outlier chip disappears.
+    assert!(!FleetCols::new(600.0).show_status);
 }
