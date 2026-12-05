@@ -88,5 +88,5 @@ pub fn render_memory_page(
     ui.add_space(6.0);
 
     // Two-level cockpit (top cards + full-height chart), no vertical scrollbar.
-    view::render_memory_cards(ui, mem, history);
+    view::render_memory_cards(ui, mem, history, cmds);
 }

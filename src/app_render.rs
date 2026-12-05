@@ -80,7 +80,7 @@ pub fn render_central_panel(
             let pair = snapshot.as_deref().and_then(|s| s.cpu.as_ref().map(|c| (s, c)));
             let Some((snap, cpu)) = pair else { return render_awaiting(ui) };
             let gen = s_cpu_scan_id(snap);
-            cpu_page::render_cpu_page(ui, cpu, cpu_history, uptime_secs, active_tab, gen);
+            cpu_page::render_cpu_page(ui, cpu, cpu_history, uptime_secs, active_tab, gen, cmds);
         }
         ActiveTab::Storage => {
             let Some(snap) = snapshot.as_deref() else { return render_awaiting(ui) };
